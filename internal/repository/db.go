@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,16 +28,35 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
-// Open opens the SQLite database at the given path with WAL journaling and
-// foreign key enforcement.
+// Open opens the SQLite database at the given path with WAL journaling,
+// foreign key enforcement, and a busy timeout.
+//
+// The pragmas go in the DSN, NOT through db.Exec. `foreign_keys` and
+// `busy_timeout` are per-connection settings, and database/sql keeps a pool:
+// running them as a statement configures whichever single connection happened
+// to serve it and leaves every other one at SQLite's defaults (foreign keys
+// OFF, no busy timeout). Measured on a pool of 8, exactly one connection had
+// foreign keys enabled. In the DSN, the driver applies them to each new
+// connection as it is opened.
+//
+// journal_mode is a persistent database-level property, so it happened to
+// survive the old approach — which is exactly what made the bug hard to spot.
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	dsn := "file:" + url.PathEscape(path) +
+		"?_pragma=journal_mode(WAL)" +
+		"&_pragma=foreign_keys(1)" +
+		// Three background jobs write concurrently. Without a busy timeout,
+		// SQLite returns SQLITE_BUSY the instant two of them overlap instead
+		// of waiting for the lock.
+		"&_pragma=busy_timeout(5000)"
+
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
-	if _, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`); err != nil {
-		return nil, fmt.Errorf("db pragmas: %w", err)
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("open db %s: %w", path, err)
 	}
 
 	return db, nil

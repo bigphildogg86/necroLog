@@ -150,10 +150,16 @@ Gotchas worth knowing:
 
 ```bash
 make test            # go test -race ./...
+make kill-stale      # free port 8080 if a previous dev server is stuck
 make sqlc            # regenerate query code after editing SQL
 make discover        # list the live server's log files
 make fixtures        # re-capture test fixtures after a game update
 ```
+
+**Seeing data flicker in and out, or no backend logs?** You're probably
+talking to a leftover server from a previous run that never released port
+8080, while Vite keeps the frontend looking healthy. `make dev-backend` now
+refuses to start when the port is taken; `make kill-stale` clears it.
 
 Schema changes are new numbered files in `internal/repository/migrations/`.
 Editing an already-applied migration is a startup error by design — the

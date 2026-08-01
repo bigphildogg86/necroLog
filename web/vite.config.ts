@@ -5,6 +5,11 @@ import { resolve } from 'path'
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // `make dev` runs this and the Go server in the same terminal. Vite clears
+  // the screen on start and on every HMR update by default, which wipes the
+  // backend's log output — including the "address already in use" error that
+  // tells you the backend never started.
+  clearScreen: false,
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),

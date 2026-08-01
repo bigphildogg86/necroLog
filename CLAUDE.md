@@ -75,6 +75,14 @@ callbacks ran inline while the sync lock was held; one slow webhook wedged
 syncing permanently and every subsequent manual sync returned 409. The outbox
 is what keeps this honest — enqueueing is a local insert.
 
+**Connection pragmas belong in the DSN, never in `db.Exec`.** `foreign_keys`
+and `busy_timeout` are per-connection, and `database/sql` pools connections —
+running them as a statement configures exactly one connection and leaves the
+rest at SQLite's defaults. This shipped: measured on a pool of 8, one
+connection had foreign keys on. `journal_mode` is database-level so it
+survived either way, which is what made it hard to notice. There is a
+regression test that forces the pool open concurrently.
+
 **Migrations are immutable.** Editing an already-applied file is a startup
 error (checksum mismatch), by design. Add a new numbered file instead.
 
@@ -188,6 +196,26 @@ Standard library `testing` only, no frameworks. `-race` is on by default in
 - `internal/repository/db_test.go` covers migration idempotency, checksum
   rejection, foreign-key enforcement, and event dedupe.
 - Notification tests use a fake `Sink` — never a real webhook.
+
+## Local development
+
+`make dev` runs the Go server and Vite in one terminal.
+
+**If the dashboard shows data that appears and disappears, or you see no
+backend logs, you are almost certainly talking to a stale server.** The
+failure mode, which has bitten this project already:
+
+1. Ctrl-C on `make dev`. With `go run`, the compiled child survives and keeps
+   holding :8080. `dev-backend` now builds and `exec`s instead, so Ctrl-C
+   reaches the real process — but a server started some other way can still
+   linger.
+2. The next `make dev` can't bind, logs "address already in use", and exits.
+3. Vite keeps running, so the frontend still serves and everything looks fine.
+4. The browser is served by the old binary, with its own older database state.
+
+`make dev-backend` now refuses to start if the port is taken, and
+`make kill-stale` clears it. Vite has `clearScreen: false` so the backend's
+logs and errors are no longer wiped from the terminal.
 
 ## Discovery
 
