@@ -73,7 +73,8 @@ func parsePerkLine(line string, loc *time.Location) (Event, bool) {
 		return base, true
 
 	case payload == "Login":
-		base.Kind = KindPlayerConnected
+		// Deliberately NOT KindPlayerConnected: see the KindPlayerLogin doc.
+		base.Kind = KindPlayerLogin
 		return base, true
 
 	default:

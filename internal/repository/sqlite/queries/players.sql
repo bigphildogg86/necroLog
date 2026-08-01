@@ -40,6 +40,14 @@ WHERE id = sqlc.arg(id);
 -- name: ClearAllOnline :exec
 UPDATE players SET online = 0;
 
+-- name: RecomputeAllPlayerTotals :exec
+-- Bulk form, used after closing stale sessions in one sweep rather than
+-- recomputing per player.
+UPDATE players SET
+    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.player_id = players.id),
+    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.player_id = players.id),
+    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.player_id = players.id);
+
 -- name: RecomputePlayerTotals :exec
 -- Totals are derived from the session and death tables rather than
 -- incremented in place, so a re-ingest or a corrected parse converges on the

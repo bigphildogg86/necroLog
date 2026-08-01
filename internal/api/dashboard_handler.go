@@ -1,0 +1,351 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+)
+
+// Pagination bounds. Every list endpoint is paginated from day one: a year of
+// event history is not a SELECT *, and the predecessor project shipped
+// unbounded list queries that were fine at hundreds of rows and would not have
+// been at tens of thousands.
+const (
+	defaultLimit = 50
+	maxLimit     = 200
+)
+
+// DashboardHandler serves the read side of the dashboard.
+type DashboardHandler struct {
+	q *sqlitedb.Queries
+}
+
+func NewDashboardHandler(db *sql.DB) *DashboardHandler {
+	return &DashboardHandler{q: sqlitedb.New(db)}
+}
+
+// page reads limit/offset query params, clamped to sane bounds.
+func page(r *http.Request) (limit, offset int64) {
+	limit, offset = defaultLimit, 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			limit = min(n, maxLimit)
+		}
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	return limit, offset
+}
+
+// Stats returns the dashboard summary tiles.
+func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
+	stats, err := h.q.DashboardStats(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total_players":     stats.TotalPlayers,
+		"online_players":    stats.OnlinePlayers,
+		"total_deaths":      stats.TotalDeaths,
+		"total_sessions":    stats.TotalSessions,
+		"total_playtime_ms": stats.TotalPlaytimeMs,
+	})
+}
+
+// ServerStatus reports whether the server is up and who is on it.
+func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	resp := map[string]any{"online": false, "known": false}
+
+	ping, err := h.q.LatestServerPing(ctx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// No poll has run yet. Reporting "offline" would be a lie — we simply
+		// don't know, and the UI shows a different state for that.
+		writeJSON(w, http.StatusOK, resp)
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	resp["known"] = true
+	resp["online"] = ping.Online == 1
+	resp["checked_at"] = ping.Ts
+	resp["player_count"] = ping.PlayerCount
+	if ping.LatencyMs.Valid {
+		resp["latency_ms"] = ping.LatencyMs.Int64
+	}
+	if ping.Error != "" {
+		resp["error"] = ping.Error
+	}
+
+	players, err := h.q.ListOnlinePlayers(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	online := make([]map[string]any, 0, len(players))
+	for _, p := range players {
+		online = append(online, map[string]any{
+			"id":                p.ID,
+			"display_name":      p.DisplayName,
+			"death_count":       p.DeathCount,
+			"total_playtime_ms": p.TotalPlaytimeMs,
+		})
+	}
+	resp["players"] = online
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ServerHistory returns the uptime timeseries behind the dashboard strip.
+func (h *DashboardHandler) ServerHistory(w http.ResponseWriter, r *http.Request) {
+	hours := int64(24)
+	if v := r.URL.Query().Get("hours"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 && n <= 24*30 {
+			hours = n
+		}
+	}
+	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+
+	pings, err := h.q.ListServerPingsSince(r.Context(), since)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	out := make([]map[string]any, 0, len(pings))
+	for _, p := range pings {
+		out = append(out, map[string]any{
+			"ts":           p.Ts,
+			"online":       p.Online == 1,
+			"player_count": p.PlayerCount,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// Players lists the roster.
+func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
+	limit, offset := page(r)
+
+	rows, err := h.q.ListPlayers(r.Context(), sqlitedb.ListPlayersParams{Limit: limit, Offset: offset})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	total, err := h.q.CountPlayers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, p := range rows {
+		items = append(items, playerJSON(p))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+// Player returns one player with their sessions, skills, and deaths.
+func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+
+	p, err := h.q.GetPlayer(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no such player")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	sessions, err := h.q.ListSessionsForPlayer(ctx, sqlitedb.ListSessionsForPlayerParams{
+		PlayerID: id, Limit: 50,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	skills, err := h.q.ListSkillsForPlayer(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	deaths, err := h.q.ListDeathsForPlayer(ctx, sqlitedb.ListDeathsForPlayerParams{
+		PlayerID: id, Limit: 50,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	sessionItems := make([]map[string]any, 0, len(sessions))
+	for _, s := range sessions {
+		item := map[string]any{"started_at": s.StartedAt, "end_reason": s.EndReason}
+		if s.EndedAt.Valid {
+			item["ended_at"] = s.EndedAt.Int64
+		}
+		if s.DurationMs.Valid {
+			item["duration_ms"] = s.DurationMs.Int64
+		}
+		sessionItems = append(sessionItems, item)
+	}
+
+	skillItems := make([]map[string]any, 0, len(skills))
+	for _, s := range skills {
+		skillItems = append(skillItems, map[string]any{"perk": s.Perk, "level": s.Level})
+	}
+
+	deathItems := make([]map[string]any, 0, len(deaths))
+	for _, d := range deaths {
+		deathItems = append(deathItems, deathJSON(d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y))
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"player":   playerJSON(p),
+		"sessions": sessionItems,
+		"skills":   skillItems,
+		"deaths":   deathItems,
+	})
+}
+
+// Deaths is the obituary list.
+func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
+	limit, offset := page(r)
+
+	rows, err := h.q.ListDeaths(r.Context(), sqlitedb.ListDeathsParams{Limit: limit, Offset: offset})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	total, err := h.q.CountDeaths(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, d := range rows {
+		item := deathJSON(d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y)
+		item["player_id"] = d.PlayerID
+		item["display_name"] = d.DisplayName
+		items = append(items, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+// Events is the raw activity feed.
+func (h *DashboardHandler) Events(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	limit, offset := page(r)
+
+	var rows []sqlitedb.Event
+	var err error
+	if kind := r.URL.Query().Get("kind"); kind != "" {
+		rows, err = h.q.ListEventsByKind(ctx, sqlitedb.ListEventsByKindParams{
+			Kind: kind, Limit: limit, Offset: offset,
+		})
+	} else {
+		rows, err = h.q.ListEvents(ctx, sqlitedb.ListEventsParams{Limit: limit, Offset: offset})
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	total, err := h.q.CountEvents(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, e := range rows {
+		items = append(items, map[string]any{
+			"id":      e.ID,
+			"ts":      e.Ts,
+			"kind":    e.Kind,
+			"actor":   e.Actor,
+			"payload": e.Payload,
+			"source":  e.Source,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+// IngestRuns is the operational history on the admin page.
+func (h *DashboardHandler) IngestRuns(w http.ResponseWriter, r *http.Request) {
+	limit, _ := page(r)
+
+	rows, err := h.q.ListIngestRuns(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, run := range rows {
+		item := map[string]any{
+			"id":              run.ID,
+			"source":          run.Source,
+			"trigger":         run.TriggerSource,
+			"started_at":      run.StartedAt,
+			"status":          run.Status,
+			"events_ingested": run.EventsIngested,
+		}
+		if run.FinishedAt.Valid {
+			item["finished_at"] = run.FinishedAt.Int64
+		}
+		if run.Error != "" {
+			item["error"] = run.Error
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func playerJSON(p sqlitedb.Player) map[string]any {
+	return map[string]any{
+		"id":                p.ID,
+		"display_name":      p.DisplayName,
+		"steam_id":          p.SteamID,
+		"first_seen_at":     p.FirstSeenAt,
+		"last_seen_at":      p.LastSeenAt,
+		"total_playtime_ms": p.TotalPlaytimeMs,
+		"session_count":     p.SessionCount,
+		"death_count":       p.DeathCount,
+		"online":            p.Online == 1,
+	}
+}
+
+func deathJSON(diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64) map[string]any {
+	item := map[string]any{
+		"died_at": diedAt,
+		"is_pvp":  isPvP == 1,
+	}
+	if cause != "" {
+		item["cause"] = cause
+	}
+	if hours.Valid {
+		item["hours_alive"] = hours.Float64
+	}
+	if x.Valid && y.Valid {
+		item["x"], item["y"] = x.Float64, y.Float64
+	}
+	return item
+}

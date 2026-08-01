@@ -18,6 +18,7 @@ type Deps struct {
 	Sessions    *api.SessionStore
 	AuthHandler *api.AuthHandler
 	OpsHandler  *api.OpsHandler
+	Dashboard   *api.DashboardHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -51,6 +52,22 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/", d.OpsHandler.Jobs)
 				r.Post("/{name}/run", d.OpsHandler.RunJob)
 			})
+
+			r.Get("/stats", d.Dashboard.Stats)
+			r.Get("/ingest/runs", d.Dashboard.IngestRuns)
+
+			r.Route("/server", func(r chi.Router) {
+				r.Get("/status", d.Dashboard.ServerStatus)
+				r.Get("/history", d.Dashboard.ServerHistory)
+			})
+
+			r.Route("/players", func(r chi.Router) {
+				r.Get("/", d.Dashboard.Players)
+				r.Get("/{id}", d.Dashboard.Player)
+			})
+
+			r.Get("/deaths", d.Dashboard.Deaths)
+			r.Get("/events", d.Dashboard.Events)
 		})
 	})
 

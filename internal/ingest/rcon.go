@@ -118,6 +118,12 @@ func (p *RCONPoller) apply(
 		}); err != nil {
 			return fmt.Errorf("close stale sessions: %w", err)
 		}
+		// Closing a stale session changes someone's playtime, so the derived
+		// totals have to catch up in the same transaction — otherwise the
+		// roster shows a duration the sessions table disagrees with.
+		if err := q.RecomputeAllPlayerTotals(ctx); err != nil {
+			return fmt.Errorf("recompute totals: %w", err)
+		}
 
 		return p.checkHealth(ctx, q, tx, now, true)
 	})

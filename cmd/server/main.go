@@ -114,6 +114,7 @@ func main() {
 	sessions := api.NewSessionStore()
 	authHandler := api.NewAuthHandler(authCfg, sessions)
 	opsHandler := api.NewOpsHandler(bgCtx, jobs)
+	dashboard := api.NewDashboardHandler(db)
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
 	router := server.NewRouter(server.Deps{
@@ -121,6 +122,7 @@ func main() {
 		Sessions:    sessions,
 		AuthHandler: authHandler,
 		OpsHandler:  opsHandler,
+		Dashboard:   dashboard,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

@@ -172,7 +172,10 @@ func TestParseUser_IgnoresNoise(t *testing.T) {
 
 func TestParsePerk_Fixture(t *testing.T) {
 	want := map[string]int{
-		KindPlayerConnected:  2,
+		// PerkLog's [Login] is KindPlayerLogin, never KindPlayerConnected:
+		// only user.txt starts a session. Emitting both opened two sessions
+		// per connect and inflated everyone's playtime.
+		KindPlayerLogin:      2,
 		KindSkillSnapshot:    2,
 		KindPlayerDied:       3,
 		KindCharacterCreated: 2,
@@ -258,6 +261,24 @@ func TestParsePerk_MalformedPairSkipsOnlyThatPerk(t *testing.T) {
 	}
 	if len(e.Skills) != 2 || e.Skills["Fitness"] != 6 || e.Skills["Strength"] != 5 {
 		t.Errorf("one bad pair cost more than itself: %v", e.Skills)
+	}
+}
+
+func TestParsePerk_LoginIsNotASessionStart(t *testing.T) {
+	// Regression guard: user.txt "fully connected" and PerkLog "[Login]"
+	// describe the same connect a second or two apart. If both mapped to
+	// KindPlayerConnected, every connect would open two sessions.
+	line := `[31-07-26 03:08:57.293] [76561198010785339][dmetrikx][10770,10271,0][Login][Hours Survived: 0].`
+
+	e, ok := ParseLine(FamilyPerk, line, time.UTC)
+	if !ok {
+		t.Fatal("line not recognised")
+	}
+	if e.Kind == KindPlayerConnected {
+		t.Fatal("PerkLog [Login] must not be KindPlayerConnected — it would double-open sessions")
+	}
+	if e.Kind != KindPlayerLogin {
+		t.Errorf("Kind = %q, want %q", e.Kind, KindPlayerLogin)
 	}
 }
 

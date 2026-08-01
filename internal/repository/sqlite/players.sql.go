@@ -734,6 +734,20 @@ func (q *Queries) OpenSession(ctx context.Context, arg OpenSessionParams) (int64
 	return result.RowsAffected()
 }
 
+const recomputeAllPlayerTotals = `-- name: RecomputeAllPlayerTotals :exec
+UPDATE players SET
+    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.player_id = players.id),
+    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.player_id = players.id),
+    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.player_id = players.id)
+`
+
+// Bulk form, used after closing stale sessions in one sweep rather than
+// recomputing per player.
+func (q *Queries) RecomputeAllPlayerTotals(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, recomputeAllPlayerTotals)
+	return err
+}
+
 const recomputePlayerTotals = `-- name: RecomputePlayerTotals :exec
 UPDATE players SET
     session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.player_id = players.id),

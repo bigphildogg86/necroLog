@@ -32,12 +32,21 @@ const (
 
 // Event kinds produced by these parsers.
 const (
+	// KindPlayerConnected is the authoritative session start, and comes only
+	// from user.txt's "fully connected" line.
 	KindPlayerConnected    = "player.connected"
 	KindPlayerDisconnected = "player.disconnected"
-	KindPlayerDied         = "player.died"
-	KindSkillSnapshot      = "skill.snapshot"
-	KindCharacterCreated   = "character.created"
-	KindAccessDenied       = "access.denied"
+
+	// KindPlayerLogin is PerkLog.txt's [Login] marker. It records the same
+	// real event as KindPlayerConnected but is emitted a second or two later
+	// and by a different file, so treating it as a session start too would
+	// open two sessions for every connect. It is kept as an event for the
+	// activity feed and for its hours-survived field, and nothing else.
+	KindPlayerLogin      = "player.login"
+	KindPlayerDied       = "player.died"
+	KindSkillSnapshot    = "skill.snapshot"
+	KindCharacterCreated = "character.created"
+	KindAccessDenied     = "access.denied"
 )
 
 // Position is a world coordinate triple.
