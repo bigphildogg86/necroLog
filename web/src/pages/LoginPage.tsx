@@ -26,7 +26,7 @@ export default function LoginPage({ onLogin }: Props) {
   return (
     <div className={styles.wrap}>
       <form className={styles.card} onSubmit={submit}>
-        <h1 className={styles.title}>__PROJECT_NAME__</h1>
+        <h1 className={styles.title}>necrolog</h1>
         <p className={styles.subtitle}>Enter the dashboard password to continue.</p>
         <input
           className={styles.input}

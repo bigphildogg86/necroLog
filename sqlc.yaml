@@ -2,7 +2,9 @@ version: "2"
 sql:
   - engine: "sqlite"
     queries: "internal/repository/sqlite/queries/"
-    schema: "internal/repository/sqlite/schema.sql"
+    # The migration directory is the schema source of truth. sqlc applies the
+    # files in order, so generated code always matches what Migrate() produced.
+    schema: "internal/repository/migrations/"
     gen:
       go:
         package: "sqlitedb"

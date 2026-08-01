@@ -13,17 +13,17 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /app/web/dist ./web/dist
-RUN go build -o bin/__PROJECT_NAME__ ./cmd/server
+RUN go build -o bin/necrolog ./cmd/server
 
 # ── Stage 3: Runtime image ────────────────────────────────────────────────────
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
-COPY --from=backend /app/bin/__PROJECT_NAME__ .
+COPY --from=backend /app/bin/necrolog .
 
 EXPOSE 8080
 ENV PORT=8080
-ENV DATABASE_PATH=/data/__PROJECT_NAME__.db
+ENV DATABASE_PATH=/data/necrolog.db
 ENV ENV=production
 
-CMD ["./__PROJECT_NAME__"]
+CMD ["./necrolog"]

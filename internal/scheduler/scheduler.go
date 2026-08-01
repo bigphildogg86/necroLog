@@ -1,23 +1,22 @@
-// Package scheduler runs a func on a fixed interval — the shape needed for
-// apps that periodically pull from an external source (poll an API, fetch a
-// file over FTP/SFTP, etc.) rather than only reacting to HTTP requests. It's
-// not wired into this template's example resource, which has nothing to
-// poll; add it when a real resource does.
+// Package scheduler runs named funcs on fixed intervals — the shape needed
+// for apps that periodically pull from an external source (poll RCON, fetch
+// log deltas over SFTP, drain a notification outbox) rather than only
+// reacting to HTTP requests.
 //
-// Wiring it in looks like:
+// A Job is one overlap-safe unit of work. A Registry holds many of them, each
+// with its own interval, and exposes them collectively so the dashboard can
+// list their status and trigger them by name:
 //
-//	job := scheduler.New("sync", syncFn, logger)
-//	go job.RunLoop(ctx, cfg.SyncInterval)              // background loop
-//	r.Post("/sync", func(w http.ResponseWriter, r *http.Request) {
-//		if err := job.Run(r.Context()); err != nil { ... }
-//	})
-//	r.Get("/sync/status", func(w http.ResponseWriter, r *http.Request) {
-//		writeJSON(w, http.StatusOK, job.Status())
-//	})
+//	reg := scheduler.NewRegistry(logger)
+//	reg.Register("rcon-poll", cfg.RCON.PollInterval, syncFn)
+//	reg.Register("log-sync", cfg.Files.SyncInterval, ingestFn)
+//	reg.Start(ctx)                       // one goroutine per job
+//	reg.RunNow(ctx, "log-sync")          // manual trigger from an endpoint
+//	reg.Statuses()                       // for GET /api/jobs
 //
-// If the loop needs to tick while nobody has the dashboard open, set
+// If the loops need to tick while nobody has the dashboard open, set
 // `min_machines_running = 1` in fly.toml — scale-to-zero otherwise stops the
-// loop along with the machine.
+// loops along with the machine.
 package scheduler
 
 import (
@@ -34,6 +33,8 @@ var ErrAlreadyRunning = errors.New("job already running")
 // Status is a snapshot of a Job's most recent run, suitable for exposing
 // over a status endpoint.
 type Status struct {
+	Name        string        `json:"name"`
+	Interval    string        `json:"interval,omitempty"`
 	Running     bool          `json:"running"`
 	LastStarted time.Time     `json:"last_started,omitempty"`
 	LastError   string        `json:"last_error,omitempty"`
@@ -93,7 +94,7 @@ func (j *Job) Run(ctx context.Context) error {
 	err := j.fn(ctx)
 
 	dur := time.Since(start)
-	status := Status{LastStarted: start, LastDur: dur}
+	status := Status{Name: j.name, LastStarted: start, LastDur: dur}
 	if err != nil {
 		status.LastError = err.Error()
 		j.logger.Error("job failed", "job", j.name, "err", err, "duration", dur)
@@ -113,9 +114,14 @@ func (j *Job) setRunning(running bool) {
 	j.stateMu.Unlock()
 }
 
+// Name returns the job's identifier.
+func (j *Job) Name() string { return j.name }
+
 // Status returns a snapshot of the job's current/last run.
 func (j *Job) Status() Status {
 	j.stateMu.Lock()
 	defer j.stateMu.Unlock()
-	return j.status
+	s := j.status
+	s.Name = j.name
+	return s
 }

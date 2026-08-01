@@ -8,8 +8,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"__MODULE_PATH__/internal/api"
-	webstatic "__MODULE_PATH__/web"
+	"github.com/Dmetrikx/necrolog/internal/api"
+	webstatic "github.com/Dmetrikx/necrolog/web"
 )
 
 // Deps holds everything the router serves.
@@ -17,7 +17,7 @@ type Deps struct {
 	Auth        api.AuthConfig
 	Sessions    *api.SessionStore
 	AuthHandler *api.AuthHandler
-	ItemHandler *api.ItemHandler
+	OpsHandler  *api.OpsHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -45,15 +45,11 @@ func NewRouter(d Deps) http.Handler {
 
 			r.Post("/logout", d.AuthHandler.Logout)
 
-			r.Route("/items", func(r chi.Router) {
-				r.Get("/", d.ItemHandler.List)
-				r.Post("/", d.ItemHandler.Create)
+			r.Get("/version", d.OpsHandler.Version)
 
-				r.Route("/{id}", func(r chi.Router) {
-					r.Get("/", d.ItemHandler.Get)
-					r.Put("/", d.ItemHandler.Update)
-					r.Delete("/", d.ItemHandler.Delete)
-				})
+			r.Route("/jobs", func(r chi.Router) {
+				r.Get("/", d.OpsHandler.Jobs)
+				r.Post("/{name}/run", d.OpsHandler.RunJob)
 			})
 		})
 	})
@@ -64,7 +60,10 @@ func NewRouter(d Deps) http.Handler {
 		w.Write([]byte("ok")) //nolint:errcheck
 	})
 
-	// Serve embedded frontend (SPA fallback: unknown paths → index.html)
+	// Serve embedded frontend (SPA fallback: unknown paths → index.html).
+	//
+	// This route deliberately sits OUTSIDE the RequireAuth group. The login
+	// page is served by it, so gating it would make logging in impossible.
 	dist, _ := fs.Sub(webstatic.Static, "dist")
 	fileServer := http.FileServer(http.FS(dist))
 	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +72,11 @@ func NewRouter(d Deps) http.Handler {
 			path = "index.html"
 		}
 		if _, err := dist.Open(path); err != nil {
-			r.URL.Path = "/index.html"
+			// Rewrite to "/" rather than "/index.html": http.FileServer
+			// redirects a request for "/index.html" to "./", which on a
+			// nested route like /players/abc resolves to /players/ and
+			// misses again, looping until the browser gives up.
+			r.URL.Path = "/"
 		}
 		fileServer.ServeHTTP(w, r)
 	})

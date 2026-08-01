@@ -10,7 +10,7 @@ export default function Navbar({ onLogout }: Props) {
     <header className={styles.header}>
       <nav className={styles.nav}>
         <Link to="/" className={styles.brand}>
-          __PROJECT_NAME__
+          necrolog
         </Link>
         <div className={styles.links}>
           <NavLink
@@ -18,7 +18,7 @@ export default function Navbar({ onLogout }: Props) {
             end
             className={({ isActive }) => isActive ? `${styles.link} ${styles.active}` : styles.link}
           >
-            Items
+            System
           </NavLink>
         </div>
         {onLogout && (

@@ -1,212 +1,203 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository.
+
+## What this is
+
+necroLog is a dashboard for a **Project Zomboid Build 42** dedicated server
+hosted on IndifferentBroccoli. It reads two sources and never writes to
+either:
+
+- **RCON** — live state. Who's online right now, is the server up.
+- **Server log files over FTP/SFTP** — history. Sessions, deaths, skill gains.
+
+**Safety invariant: necroLog is strictly read-only against the game server.**
+The RCON client must never expose a mutating command (no kick, ban, save,
+quit). The file client must never grow a write method. Both invariants are
+stated in their package doc comments; keep them there. A dashboard that can
+brick a live server is not worth the convenience.
+
+There is no save-file parsing. That was palTracker's approach and it is not
+needed here — Project Zomboid logs everything we want in plain text.
 
 ## Quick Start Commands
 
 ```bash
-make dev              # Run backend + frontend concurrently (port 8080 + 5173)
-make dev-backend      # Go API server only (port 8080)
-make dev-frontend     # Vite dev server only (port 5173)
-make test             # Run all Go tests
-make test-v            # Run tests with verbose output
-make sqlc              # Regenerate sqlc query code after modifying SQL
-make build              # Production build (frontend compiled into binary)
-make clean              # Remove build artifacts (bin/, web/dist/)
+make dev              # Backend + frontend concurrently (8080 + 5173)
+make dev-backend      # Go API server only
+make dev-frontend     # Vite dev server only
+make test             # go test -race ./...
+make sqlc             # Regenerate sqlc query code after modifying SQL
+make build            # Production build (frontend compiled into the binary)
 ```
 
-## Architecture Overview
-
-This is a Go + React starter template: a Go REST API backend + React TypeScript frontend, wired with a working example resource (`item`) demonstrating the intended architecture. Delete/rename `item` and its frontend equivalents once you add real domain logic — see "Adding a New Resource" in README.md.
-
-### Technology Stack
-- **Backend**: Go 1.25+ with chi HTTP router
-- **Database**: SQLite (modernc/sqlite, CGO-free) with sqlc for type-safe queries
-- **Frontend**: React 18 + TypeScript with Vite
-
-### Key Design Decisions
-
-**Handler Package Placement**
-- HTTP handlers live in `internal/api/` (not in domain packages like `internal/item/`)
-- Keep handlers as thin wrappers around the service layer
-
-**Code Generation**
-- sqlc is the source of truth for database queries
-- **Never edit** `internal/repository/sqlite/*.sql.go` files directly
-- Modify SQL in `internal/repository/sqlite/queries/` or `schema.sql`, then run `make sqlc`
-
-**Auth**
-- `internal/api/auth.go` + `auth_handler.go` implement single-shared-password auth (no per-user accounts): an in-memory `SessionStore`, a `RequireAuth` middleware, and login/logout/me handlers.
-- Gated by `DASHBOARD_PASSWORD` — empty (the default) disables auth and `RequireAuth` becomes a pass-through, so local dev needs no login.
-- All `/api/*` routes except `POST /login` and `GET /auth/me` sit behind `RequireAuth` in `router.go`.
-
-**Background jobs**
-- `internal/scheduler` provides a generic `Job` (see its doc comment) for anything that needs to run on a timer — the shape used by e.g. a dashboard that periodically pulls from an external source. It's a standalone package, not wired into the `item` example since there's nothing for `item` to poll; wire it in once a real resource needs it.
-
-### Dependency Injection Flow
-```
-cmd/server/main.go
-  ├─ config.Load()
-  ├─ repository.Open() → *sql.DB
-  ├─ repository.Migrate()
-  ├─ sqlitedb.NewItemRepository(db)
-  ├─ item.NewService(itemRepo)
-  ├─ api.NewItemHandler(itemSvc)
-  ├─ api.NewSessionStore() + api.NewAuthHandler()
-  ├─ server.NewRouter(server.Deps{...})
-  └─ server.New() + server.Start()
-```
-
-## Project Structure
+## Architecture
 
 ```
-cmd/server/main.go                   # Entry point, wires all dependencies
+RCON ──────────┐
+               ├──> ingest ──> events (append-only) ──> projections ──> API ──> React SPA
+FTP/SFTP logs ─┘                    │
+                                    └──> notifications (outbox) ──> drain job ──> Discord
+```
+
+Everything on a timer is a registered job in `internal/scheduler`. Everything
+ingested lands in `events` first. Everything sent lands in `notifications`
+first. Those three sentences describe the whole system.
+
+### Invariants
+
+Each of these exists because the alternative caused a concrete problem in
+palTracker, the predecessor project (`~/GolandProjects/palTracker`).
+
+**Timestamps are INTEGER epoch milliseconds. Never DATETIME or TEXT.**
+SQLite drops column type affinity through aggregates like `MAX()`, which
+forced palTracker's `Stats()` to type-switch on `any` and try three different
+time layouts. Integers survive aggregates intact.
+
+**`events` is append-only and `(source, source_ref)` is its idempotency key.**
+Re-reading a log file, re-running a sync, or replaying a range must insert
+nothing new. Use `INSERT OR IGNORE`. Every projection table
+(`players`, `sessions`, `deaths`, `skill_levels`) is derivable from `events`;
+keep it that way so a parser fix can be applied retroactively.
+
+**Notifications go through the outbox, never straight to a sink.** Write the
+row inside the same transaction as the ingest that produced it, then let the
+`notify-drain` job deliver it. palTracker held alert state in memory, so a
+deploy during an outage re-posted the outage alert and a crash between
+"recorded" and "posted" lost it silently.
+
+**`dedupe_key` identifies the real-world occurrence, not the moment we
+noticed it.** `server.down:<outage-start-ms>` is correct.
+`server.down:<now>` re-alerts on every single poll.
+
+**Never do I/O on the ingest goroutine's critical path.** palTracker's notify
+callbacks ran inline while the sync lock was held; one slow webhook wedged
+syncing permanently and every subsequent manual sync returned 409. The outbox
+is what keeps this honest — enqueueing is a local insert.
+
+**Migrations are immutable.** Editing an already-applied file is a startup
+error (checksum mismatch), by design. Add a new numbered file instead.
+
+**The `/*` SPA route stays outside the `RequireAuth` group.** It serves the
+login page; gating it makes logging in impossible. It also rewrites misses to
+`/`, not `/index.html` — `http.FileServer` redirects `/index.html` to `./`,
+which loops forever on a nested route like `/players/abc`.
+
+### Code generation
+
+- sqlc is the source of truth for queries. **Never edit
+  `internal/repository/sqlite/*.sql.go`.**
+- The schema source of truth is `internal/repository/migrations/`, which both
+  `Migrate()` and `sqlc.yaml` read. Add a migration, add queries in
+  `internal/repository/sqlite/queries/`, then `make sqlc`.
+- Keep query comments ASCII. sqlc miscomputes edit offsets when a comment
+  contains multi-byte runes and silently corrupts the generated SQL.
+
+## Project structure
+
+```
+cmd/server/main.go              # All wiring: config → db → jobs → handlers → server
 
 internal/
-  api/                               # HTTP handlers (thin layer)
-    item_handler.go                  # Item CRUD
-    auth.go                          # SessionStore + RequireAuth middleware
-    auth_handler.go                  # login/logout/me handlers
-    response.go                      # Common response types
+  config/       Grouped config with hard-fail validation. Load() returns an error.
+  repository/
+    db.go       Open() + versioned migration runner (checksummed, transactional)
+    migrations/ Numbered .sql files — the schema source of truth
+    sqlite/     sqlc-generated code + hand-written repository implementations
+  scheduler/
+    scheduler.go  Job: one overlap-safe unit of work (TryLock, Status)
+    registry.go   Registry: many named jobs, per-job interval, startup jitter
+  api/          Thin HTTP handlers. writeJSON/writeError are unexported, so
+                every handler must live in package api.
+  server/       chi router + http.Server with graceful shutdown
+  version/      Build version, injected via -ldflags
 
-  item/                              # Example domain — rename/delete once you add real domain logic
-    service.go                       # ItemService
-    item.go                          # Item type
-
-  scheduler/                         # Generic ticker + overlap-safe job runner for background polling — see its doc comment
-    scheduler.go
-
-  config/                            # Environment-based config
-    config.go                        # Loads PORT, DATABASE_PATH, ENV, DASHBOARD_PASSWORD
-
-  repository/                        # Repository abstraction
-    item_repository.go               # ItemRepository interface
-    db.go                            # Open(path), Migrate(db)
-    sqlite/
-      schema.sql                     # Source of truth for DDL
-      queries/
-        items.sql                    # Item queries
-      item_repository.go             # SQLite implementation
-      *.sql.go                       # sqlc-generated (DO NOT EDIT)
-
-  server/                            # HTTP server wiring
-    router.go                        # chi router, route definitions
-    server.go                        # http.Server, graceful shutdown
-
-web/
-  src/
-    api/
-      client.ts                      # Base HTTP client
-      items.ts                       # Item API methods
-      auth.ts                        # login/logout/me API methods
-    types/
-      item.ts                        # TypeScript Item interface
-      auth.ts                        # AuthState interface
-    pages/
-      ItemsPage.tsx                  # List + create + delete
-      LoginPage.tsx                  # Password form, shown when auth_required && !authenticated
-    components/
-      layout/                        # Nav, layout wrapper (Navbar takes an optional onLogout)
-    hooks/
-      useItems.ts                    # Fetch + manage item list
-      useAuth.ts                     # GET /api/auth/me on mount + login/logout
+web/            React 18 + TS + Vite SPA, embedded via //go:embed dist
+  src/styles/shared.module.css   The design system: .page .card .statGrid
+                                 .statTile .table .badge .button
+  src/hooks/useFetch.ts          Shared loader: loading/error/unauthorized/reload
 ```
 
 ## Database
 
-**Schema** is defined in `internal/repository/sqlite/schema.sql`. Migrations run automatically on startup.
+Schema lives in `internal/repository/migrations/`. Tables:
 
-**Tables**:
-- `items(id, name, description, created_at, updated_at)`
+| Table | Purpose |
+|---|---|
+| `events` | Append-only spine. Everything ingested lands here first. |
+| `players` | Roster projection: playtime, session count, death count, online |
+| `sessions` | One row per connect; `ended_at IS NULL` means still connected |
+| `deaths` | The necroLog proper: cause, killer, location, time survived |
+| `skill_levels` / `skill_events` | Current perk levels + the timeline behind them |
+| `server_pings` | Uptime timeseries. A failed dial is a row, not just a log line. |
+| `ingest_files` | Per-file byte-offset checkpoint for log tailing |
+| `ingest_runs` | Operational history shown on the admin page |
+| `notifications` | Delivery outbox with a unique `dedupe_key` |
 
-**Modifying Queries**:
-1. Edit SQL in `internal/repository/sqlite/queries/` (`.sql` files)
-2. Run `make sqlc` to regenerate `*.sql.go` files
-3. Update `internal/repository/sqlite/item_repository.go` if method signatures changed
+## API routes
 
-## API Routes
+Under `/api`. Everything except `GET /auth/me` and `POST /login` sits behind
+`RequireAuth`, which is a pass-through when `DASHBOARD_PASSWORD` is unset.
 
-All routes are under `/api`. Everything except `Auth` (`Me`/`Login`) sits behind `RequireAuth` (a pass-through when `DASHBOARD_PASSWORD` is unset):
+- `GET /auth/me` → `{auth_required, authenticated}`
+- `POST /login` / `POST /logout`
+- `GET /version` → `{version}`
+- `GET /jobs` → job statuses
+- `POST /jobs/{name}/run` → trigger a job (404 unknown, 409 already running)
+- `GET /health` → `200 "ok"` (unauthenticated, outside `/api`)
 
-**Auth**
-- `GET /auth/me` — `{auth_required, authenticated}`; unauthenticated, used by the SPA to decide what to show
-- `POST /login` — `{password}` → sets session cookie
-- `POST /logout` — revokes the session cookie
-
-**Items**
-- `GET /items` — list all items
-- `POST /items` — create item
-- `GET /items/:id` — get item
-- `PUT /items/:id` — update item
-- `DELETE /items/:id` — delete item
-
-**Health**
-- `GET /health` → `200 "ok"` (unauthenticated)
+`POST /jobs/{name}/run` runs on the application's background context, not the
+request's. A manual sync must not be torn down mid-transaction because the
+browser tab closed.
 
 ## Testing
 
-Tests follow Go conventions with `*_test.go` files alongside source code.
+Standard library `testing` only, no frameworks. `-race` is on by default in
+`make test` and in CI.
 
-**Test Patterns**:
-- Service-layer tests use a fake in-memory `Repository` implementation (see `internal/item/service_test.go`) — no real database needed for business-logic tests.
-- Use standard library `testing` package (no external frameworks)
-
-**Run Tests**:
-```bash
-make test           # All tests
-make test-v         # Verbose
-go test ./...       # Manual invocation
-go test -run TestCreate_Success ./internal/item
-```
-
-## Adding a New Resource
-
-See "Adding a New Resource" in README.md for the full walkthrough — the short version: mirror `internal/item/` (types + service), `internal/api/item_handler.go`, `internal/repository/item_repository.go` + `internal/repository/sqlite/item_repository.go`, and the corresponding SQL/schema, then wire the new repo → service → handler into `cmd/server/main.go` and add routes in `internal/server/router.go`.
-
-## Frontend Patterns
-
-**API Client**:
-- Typed wrappers in `src/api/` (`items.ts`)
-- Base client in `src/api/client.ts` handles `Content-Type`, error handling
-- All requests go to `/api/*` (Vite dev proxies to Go backend)
-
-**Hooks**:
-- Data fetching: `useItems` — list/create/delete against the API, holds loading/error state
-- Auth: `useAuth` — fetches `/api/auth/me` on mount; `App.tsx` renders `LoginPage` when `auth_required && !authenticated` and passes `logout` down to the navbar otherwise
-
-**Component Organization**:
-- Page components in `src/pages/` correspond to route paths
-- Reusable components in `src/components/` with CSS modules
-- Props pass data down, events bubble up
+- Log parsers are table-driven against real fixtures in
+  `internal/ingest/logs/testdata/`. This is the layer most likely to break on
+  a game patch, so it gets the most coverage.
+- `internal/repository/db_test.go` covers migration idempotency, checksum
+  rejection, foreign-key enforcement, and event dedupe.
+- Notification tests use a fake `Sink` — never a real webhook.
 
 ## Configuration
 
-Environment variables (defaults provided for development):
-```
-PORT=8080                       # HTTP listen port
-DATABASE_PATH=__PROJECT_NAME__.db   # SQLite file
-ENV=development                 # development or production
-DASHBOARD_PASSWORD=             # empty disables auth (default); set to require login
-```
+See `.env.example`; every knob is documented there. The shape:
+`RCON_*` (live state), `FTP_*` + `PZ_LOG_DIR` (history),
+`NOTIFY_*` + `DISCORD_*` (alerting), and the HTTP/storage basics.
 
-## Development Tips
+Empty `RCON_HOST` disables live polling; empty `FTP_HOST` disables log ingest.
+Disabled sources still appear as manual-only jobs on the admin page rather
+than vanishing — a missing data source should be visible, not invisible.
 
-**Vite proxy issue**: The Vite dev server proxies `/api/*` to `http://localhost:8080`. Make sure the Go backend is running (`make dev-backend`).
+## Deployment (Fly.io)
 
-**CORS**: Development CORS allows `localhost:5173` and `localhost:8080`. For other origins, update `internal/server/router.go`.
+`min_machines_running = 1`. Scale-to-zero stops the machine and with it every
+background job, so nothing gets ingested and no alert ever fires.
 
-**sqlc installation**: Required only when modifying SQL queries. Install via:
-```bash
-go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
-```
+Secrets (`RCON_PASSWORD`, `FTP_PASS`, `DISCORD_WEBHOOK_URL`,
+`DASHBOARD_PASSWORD`) go through `fly secrets set`, never `fly.toml [env]`.
+The SQLite file lives on the mounted volume at `/data`.
 
-**IDE Setup**: The `.idea/` directory is gitignored. IntelliJ projects rebuild on open.
+## Frontend patterns
 
-## Related Documentation
+- Typed API wrappers in `src/api/`, base client in `src/api/client.ts`.
+- `useFetch(fetcher, deps)` for loading/error/unauthorized/reload.
+- Pages in `src/pages/` map to routes; shared styles come from
+  `src/styles/shared.module.css` rather than per-page CSS where possible.
+- Status is communicated with color **and** text, never color alone.
+- Paginate any list endpoint that grows with time. A year of event history is
+  not a `SELECT *`.
 
-- README.md — Project overview, getting started, detailed API reference, deployment
-- TEMPLATE.md — How to bootstrap a new project from this template (deleted after `init-template.sh` runs)
+## Related
 
-## Projects built from this template
-
-- [paltracker](https://github.com/Dmetrikx/paltracker) (`~/GolandProjects/palTracker`) — Palworld dedicated server dashboard. Useful as a real-world reference for how the `item` example pattern gets replaced with actual domain logic, and for a non-trivial `fly.toml`/deploy setup (persistent volume, `min_machines_running = 1` to keep a background sync loop alive, Python sidecar in the Docker build).
+- `README.md` — overview, setup, config table, deployment
+- `docs/DATA-SOURCES.md` — every log file and RCON command, what v1 consumes,
+  and what is deliberately left for later. Read this before adding a feature
+  that needs new server data.
+- `~/GolandProjects/palTracker` — the predecessor. Useful as a reference for
+  the FTP/SFTP client and the Discord embed builders, both of which were
+  ported here. Its architecture is otherwise the thing this project is
+  deliberately not repeating.

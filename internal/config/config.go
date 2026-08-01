@@ -1,38 +1,292 @@
+// Package config loads and validates every runtime knob from the environment.
+//
+// Load fails loudly. A typo in a duration or an int is a startup error, not a
+// silent fallback to the default — a mis-set poll interval that quietly stays
+// at 60s is the kind of thing you only notice weeks later when the data is
+// already wrong.
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/joho/godotenv"
 )
 
+// Config is the whole application configuration, grouped by subsystem.
 type Config struct {
+	Server Server
+	RCON   RCON
+	Files  Files
+	Notify Notify
+}
+
+// Server covers the HTTP listener, storage, and dashboard auth.
+type Server struct {
 	Port         string
 	DatabasePath string
 	Env          string
 
 	// DashboardPassword gates the API behind a single shared password
-	// (see internal/api/auth.go). Empty disables auth entirely, which is
-	// the default for local development. Set via `fly secrets set
-	// DASHBOARD_PASSWORD=...` in production — never in fly.toml [env].
+	// (see internal/api/auth.go). Empty disables auth entirely, which is the
+	// default for local development. Set via `fly secrets set` in
+	// production — never in fly.toml [env].
 	DashboardPassword string
+
+	// PublicBaseURL is the absolute origin the dashboard is reachable at,
+	// used to build links in outbound notifications. Trailing slash trimmed.
+	PublicBaseURL string
 }
 
-func Load() *Config {
-	return &Config{
-		Port:         getEnv("PORT", "8080"),
-		DatabasePath: getEnv("DATABASE_PATH", "__PROJECT_NAME__.db"),
-		Env:          getEnv("ENV", "development"),
+// RCON is the live-state source: a read-only query connection to the Project
+// Zomboid dedicated server.
+type RCON struct {
+	Host         string // empty disables RCON polling entirely
+	Port         int
+	Password     string
+	Timeout      time.Duration
+	PollInterval time.Duration // <= 0 disables the scheduled poll (manual only)
+}
 
-		DashboardPassword: getEnv("DASHBOARD_PASSWORD", ""),
+// Enabled reports whether RCON polling should run.
+func (r RCON) Enabled() bool { return r.Host != "" }
+
+// Addr is the dial target.
+func (r RCON) Addr() string { return fmt.Sprintf("%s:%d", r.Host, r.Port) }
+
+// Files is the history source: read-only FTP/FTPS/SFTP access to the server's
+// log directory.
+type Files struct {
+	Protocol      string // "ftp" or "sftp"
+	Host          string // empty disables log ingest entirely
+	Port          int
+	User          string
+	Pass          string
+	TLS           bool // explicit FTPS (AUTH TLS); ignored for sftp
+	TLSSkipVerify bool // accept self-signed certs (game panels often use them)
+
+	// LogDir is the remote directory holding the timestamped Project Zomboid
+	// log files (the `Zomboid/Logs` directory).
+	LogDir string
+
+	SyncInterval time.Duration // <= 0 disables the scheduled sync (manual only)
+}
+
+// Enabled reports whether log ingest should run.
+func (f Files) Enabled() bool { return f.Host != "" }
+
+// Notify configures the outbox drain and its sinks.
+type Notify struct {
+	DrainInterval time.Duration
+
+	// EnabledKinds is the allowlist of notify event kinds that get delivered.
+	// Empty means every kind is delivered. This is the knob that makes adding
+	// an alert a config change rather than a code change.
+	EnabledKinds []string
+
+	// ServerDownAfter is how many consecutive failed RCON polls must occur
+	// before a server.down alert fires. Suppresses flapping on a single
+	// dropped packet.
+	ServerDownAfter int
+
+	// IngestFailedAfter is the same threshold for consecutive log-sync
+	// failures.
+	IngestFailedAfter int
+
+	Discord Discord
+}
+
+// Discord configures the Discord webhook sink.
+type Discord struct {
+	WebhookURL  string // empty disables the sink (nil-as-no-op)
+	MentionRole string // role id pinged on Critical events; empty = no ping
+	MaxPerDrain int    // embeds posted per drain before an overflow summary
+}
+
+// Enabled reports whether the Discord sink should be constructed.
+func (d Discord) Enabled() bool { return d.WebhookURL != "" }
+
+// IsDevelopment reports whether we're running outside production. Controls the
+// Secure flag on the session cookie.
+func (c *Config) IsDevelopment() bool { return c.Server.Env == "development" }
+
+// Load reads configuration from the environment, overlaying a git-ignored
+// .env file if one exists (real environment variables always win), then
+// validates the result.
+func Load() (*Config, error) {
+	// Missing .env is not an error — production sets real env vars.
+	_ = godotenv.Load()
+
+	var errs []error
+	str := func(key, fallback string) string {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+		return fallback
 	}
-}
-
-func (c *Config) IsDevelopment() bool {
-	return c.Env == "development"
-}
-
-func getEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+	num := func(key string, fallback int) int {
+		v := os.Getenv(key)
+		if v == "" {
+			return fallback
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %q is not an integer", key, v))
+			return fallback
+		}
+		return n
 	}
-	return fallback
+	dur := func(key string, fallback time.Duration) time.Duration {
+		v := os.Getenv(key)
+		if v == "" {
+			return fallback
+		}
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %q is not a duration (try 30s, 5m, 1h)", key, v))
+			return fallback
+		}
+		return d
+	}
+	boolean := func(key string, fallback bool) bool {
+		v := os.Getenv(key)
+		if v == "" {
+			return fallback
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %q is not a boolean (try true/false)", key, v))
+			return fallback
+		}
+		return b
+	}
+
+	protocol := strings.ToLower(str("FTP_PROTOCOL", "ftp"))
+	// Default the port to the protocol's convention so an SFTP host isn't
+	// silently dialed on 21.
+	defaultFilePort := 21
+	if protocol == "sftp" {
+		defaultFilePort = 22
+	}
+
+	cfg := &Config{
+		Server: Server{
+			Port:              str("PORT", "8080"),
+			DatabasePath:      str("DATABASE_PATH", "necrolog.db"),
+			Env:               str("ENV", "development"),
+			DashboardPassword: str("DASHBOARD_PASSWORD", ""),
+			PublicBaseURL:     strings.TrimRight(str("PUBLIC_BASE_URL", ""), "/"),
+		},
+		RCON: RCON{
+			Host:         str("RCON_HOST", ""),
+			Port:         num("RCON_PORT", 27015),
+			Password:     str("RCON_PASSWORD", ""),
+			Timeout:      dur("RCON_TIMEOUT", 10*time.Second),
+			PollInterval: dur("RCON_POLL_INTERVAL", time.Minute),
+		},
+		Files: Files{
+			Protocol:      protocol,
+			Host:          str("FTP_HOST", ""),
+			Port:          num("FTP_PORT", defaultFilePort),
+			User:          str("FTP_USER", ""),
+			Pass:          str("FTP_PASS", ""),
+			TLS:           boolean("FTP_TLS", false),
+			TLSSkipVerify: boolean("FTP_TLS_SKIP_VERIFY", false),
+			LogDir:        str("PZ_LOG_DIR", "Zomboid/Logs"),
+			SyncInterval:  dur("LOG_SYNC_INTERVAL", 5*time.Minute),
+		},
+		Notify: Notify{
+			DrainInterval:     dur("NOTIFY_DRAIN_INTERVAL", 30*time.Second),
+			EnabledKinds:      splitCSV(str("NOTIFY_ENABLED_KINDS", "")),
+			ServerDownAfter:   num("NOTIFY_SERVER_DOWN_AFTER", 3),
+			IngestFailedAfter: num("NOTIFY_INGEST_FAILED_AFTER", 3),
+			Discord: Discord{
+				WebhookURL:  str("DISCORD_WEBHOOK_URL", ""),
+				MentionRole: str("DISCORD_MENTION_ROLE_ID", ""),
+				MaxPerDrain: num("DISCORD_MAX_PER_DRAIN", 10),
+			},
+		},
+	}
+
+	errs = append(errs, cfg.validate()...)
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// validate catches configurations that would start successfully and then fail
+// or misbehave at the first tick.
+func (c *Config) validate() []error {
+	var errs []error
+
+	if c.Server.Env != "development" && c.Server.Env != "production" {
+		errs = append(errs, fmt.Errorf("ENV: %q must be \"development\" or \"production\"", c.Server.Env))
+	}
+
+	if c.RCON.Enabled() {
+		if c.RCON.Password == "" {
+			errs = append(errs, errors.New("RCON_PASSWORD is required when RCON_HOST is set"))
+		}
+		if c.RCON.Port <= 0 || c.RCON.Port > 65535 {
+			errs = append(errs, fmt.Errorf("RCON_PORT: %d is not a valid port", c.RCON.Port))
+		}
+		if c.RCON.Timeout <= 0 {
+			errs = append(errs, errors.New("RCON_TIMEOUT must be positive"))
+		}
+	}
+
+	if c.Files.Enabled() {
+		if c.Files.Protocol != "ftp" && c.Files.Protocol != "sftp" {
+			errs = append(errs, fmt.Errorf("FTP_PROTOCOL: %q must be \"ftp\" or \"sftp\"", c.Files.Protocol))
+		}
+		if c.Files.User == "" {
+			errs = append(errs, errors.New("FTP_USER is required when FTP_HOST is set"))
+		}
+		if c.Files.Port <= 0 || c.Files.Port > 65535 {
+			errs = append(errs, fmt.Errorf("FTP_PORT: %d is not a valid port", c.Files.Port))
+		}
+		if c.Files.LogDir == "" {
+			errs = append(errs, errors.New("PZ_LOG_DIR must not be empty when FTP_HOST is set"))
+		}
+	}
+
+	if c.Notify.DrainInterval <= 0 {
+		errs = append(errs, errors.New("NOTIFY_DRAIN_INTERVAL must be positive"))
+	}
+	if c.Notify.ServerDownAfter < 1 {
+		errs = append(errs, errors.New("NOTIFY_SERVER_DOWN_AFTER must be at least 1"))
+	}
+	if c.Notify.IngestFailedAfter < 1 {
+		errs = append(errs, errors.New("NOTIFY_INGEST_FAILED_AFTER must be at least 1"))
+	}
+	if c.Notify.Discord.MaxPerDrain < 1 {
+		errs = append(errs, errors.New("DISCORD_MAX_PER_DRAIN must be at least 1"))
+	}
+
+	if c.Server.PublicBaseURL != "" &&
+		!strings.HasPrefix(c.Server.PublicBaseURL, "http://") &&
+		!strings.HasPrefix(c.Server.PublicBaseURL, "https://") {
+		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL: %q must start with http:// or https://", c.Server.PublicBaseURL))
+	}
+
+	return errs
+}
+
+func splitCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

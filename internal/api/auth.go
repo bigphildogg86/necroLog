@@ -41,9 +41,22 @@ func (s *SessionStore) Create() string {
 			delete(s.tokens, t)
 		}
 	}
-	if len(s.tokens) >= maxSessions {
-		return token // still usable this request cycle; just not stored
+	// Over the cap, evict the session closest to expiry rather than skipping
+	// the insert. Returning an unstored token would hand the caller a cookie
+	// that fails on their very next request — a login that silently doesn't
+	// take is far worse than logging out whoever was already closest to
+	// timing out anyway.
+	for len(s.tokens) >= maxSessions {
+		var oldest string
+		var oldestExp time.Time
+		for t, exp := range s.tokens {
+			if oldest == "" || exp.Before(oldestExp) {
+				oldest, oldestExp = t, exp
+			}
+		}
+		delete(s.tokens, oldest)
 	}
+
 	s.tokens[token] = now.Add(sessionTTL)
 	return token
 }

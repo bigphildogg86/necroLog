@@ -1,4 +1,4 @@
-# __PROJECT_NAME__
+# necrolog
 
 > New here? See [TEMPLATE.md](./TEMPLATE.md) for how to bootstrap a project from this template before reading the rest of this file.
 
@@ -33,7 +33,7 @@ A Go + React starter with a working example resource (`items`) wired end-to-end:
 ```bash
 # 1. Clone and enter the repo
 git clone <repo-url>
-cd __PROJECT_NAME__
+cd necrolog
 
 # 2. Install frontend dependencies
 cd web && npm install && cd ..
@@ -56,7 +56,7 @@ The Vite dev server proxies `/api/*` to the Go server, so the frontend just call
 ## Project Structure
 
 ```
-__PROJECT_NAME__/
+necrolog/
 ├── cmd/
 │   └── server/main.go          # Entry point — wires all dependencies
 │
@@ -118,7 +118,7 @@ The server reads configuration from environment variables. All have sensible def
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
-| `DATABASE_PATH` | `__PROJECT_NAME__.db` | SQLite file path |
+| `DATABASE_PATH` | `necrolog.db` | SQLite file path |
 | `ENV` | `development` | `development` or `production` |
 | `DASHBOARD_PASSWORD` | *(empty)* | Shared password gating the API. Empty = auth disabled (the local-dev default). |
 
@@ -267,7 +267,7 @@ Useful for inspecting the SQLite file directly:
 
 ```bash
 # Inside the VM
-sqlite3 /data/__PROJECT_NAME__.db
+sqlite3 /data/necrolog.db
 .tables
 SELECT * FROM items;
 ```
@@ -279,7 +279,7 @@ SELECT * FROM items;
 - If you ever delete the app, the volume is deleted too. Back up your data first:
 
 ```bash
-fly ssh console -C "sqlite3 /data/__PROJECT_NAME__.db .dump" > backup.sql
+fly ssh console -C "sqlite3 /data/necrolog.db .dump" > backup.sql
 ```
 
 ### Environment variables
@@ -293,6 +293,6 @@ fly secrets set DASHBOARD_PASSWORD=value
 | Variable | Value in production |
 |---|---|
 | `PORT` | `8080` |
-| `DATABASE_PATH` | `/data/__PROJECT_NAME__.db` |
+| `DATABASE_PATH` | `/data/necrolog.db` |
 | `ENV` | `production` |
 | `DASHBOARD_PASSWORD` | set via `fly secrets set`, not `[env]` |

@@ -6,13 +6,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"__MODULE_PATH__/internal/api"
-	"__MODULE_PATH__/internal/config"
-	"__MODULE_PATH__/internal/item"
-	"__MODULE_PATH__/internal/repository"
-	sqlitedb "__MODULE_PATH__/internal/repository/sqlite"
-	"__MODULE_PATH__/internal/server"
+	"github.com/Dmetrikx/necrolog/internal/api"
+	"github.com/Dmetrikx/necrolog/internal/config"
+	"github.com/Dmetrikx/necrolog/internal/repository"
+	"github.com/Dmetrikx/necrolog/internal/scheduler"
+	"github.com/Dmetrikx/necrolog/internal/server"
+	"github.com/Dmetrikx/necrolog/internal/version"
 )
 
 func main() {
@@ -21,39 +22,63 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("starting necrolog", "version", version.String(), "env", cfg.Server.Env)
 
 	// ── Database ─────────────────────────────────────────────────────────────
-	db, err := repository.Open(cfg.DatabasePath)
+	db, err := repository.Open(cfg.Server.DatabasePath)
 	if err != nil {
 		slog.Error("failed to open database", "err", err)
 		os.Exit(1)
 	}
 	defer db.Close()
 
-	if err := repository.Migrate(db); err != nil {
+	if err := repository.Migrate(db, logger); err != nil {
 		slog.Error("failed to run migrations", "err", err)
 		os.Exit(1)
 	}
 
-	// ── Repositories & Services ───────────────────────────────────────────────
-	itemRepo := sqlitedb.NewItemRepository(db)
-	itemSvc := item.NewService(itemRepo)
-	itemHandler := api.NewItemHandler(itemSvc)
+	// ── Background jobs ──────────────────────────────────────────────────────
+	// bgCtx outlives every HTTP request and is cancelled only on shutdown, so
+	// an in-flight ingest finishes rather than being torn down mid-transaction.
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+
+	jobs := scheduler.NewRegistry(logger)
+
+	if !cfg.RCON.Enabled() {
+		slog.Warn("RCON polling disabled: RCON_HOST not set")
+	}
+	if !cfg.Files.Enabled() {
+		slog.Warn("log ingest disabled: FTP_HOST not set")
+	}
+
+	jobs.Start(bgCtx)
 
 	// ── Auth ──────────────────────────────────────────────────────────────────
-	authCfg := api.AuthConfig{Password: cfg.DashboardPassword, Production: !cfg.IsDevelopment()}
+	if cfg.Server.DashboardPassword == "" {
+		slog.Warn("DASHBOARD_PASSWORD is not set — the dashboard is publicly readable")
+	}
+	authCfg := api.AuthConfig{
+		Password:   cfg.Server.DashboardPassword,
+		Production: !cfg.IsDevelopment(),
+	}
 	sessions := api.NewSessionStore()
 	authHandler := api.NewAuthHandler(authCfg, sessions)
+	opsHandler := api.NewOpsHandler(bgCtx, jobs)
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
 	router := server.NewRouter(server.Deps{
 		Auth:        authCfg,
 		Sessions:    sessions,
 		AuthHandler: authHandler,
-		ItemHandler: itemHandler,
+		OpsHandler:  opsHandler,
 	})
-	srv := server.New(":"+cfg.Port, router)
+	srv := server.New(":"+cfg.Server.Port, router)
 
 	// Graceful shutdown on SIGINT / SIGTERM
 	quit := make(chan os.Signal, 1)
@@ -67,7 +92,13 @@ func main() {
 	}()
 
 	<-quit
-	if err := srv.Shutdown(context.Background()); err != nil {
+	slog.Info("shutting down")
+
+	// Stop accepting requests first, then let background work wind down.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("shutdown error", "err", err)
 	}
+	stopBackground()
 }

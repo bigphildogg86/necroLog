@@ -3,7 +3,7 @@
 # See https://fly.io/docs/reference/configuration/ for information about how to use this file.
 #
 
-app = '__PROJECT_NAME__'
+app = 'necrolog'
 primary_region = 'lax'
 
 [build]
@@ -12,12 +12,12 @@ primary_region = 'lax'
 # needs) go via `fly secrets set NAME=value`, never here — [env] ends up in
 # plain text in the deployed image config.
 [env]
-  DATABASE_PATH = '/data/__PROJECT_NAME__.db'
+  DATABASE_PATH = '/data/necrolog.db'
   ENV = 'production'
   PORT = '8080'
 
 [[mounts]]
-  source = '__PROJECT_NAME___data'
+  source = 'necrolog_data'
   destination = '/data'
   initial_size = '1gb'
 
