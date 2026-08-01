@@ -1,0 +1,106 @@
+package api
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"net/http"
+	"sync"
+	"time"
+)
+
+const (
+	sessionCookie = "session"
+	sessionTTL    = 7 * 24 * time.Hour
+	maxSessions   = 100 // bounds memory if login is hammered
+)
+
+// SessionStore is an in-memory session registry. Sessions don't survive a
+// restart — for a small single-password dashboard that's fine, you just log
+// in again. If you need sessions to survive restarts or scale beyond one
+// machine, move this to the database or a shared cache.
+type SessionStore struct {
+	mu     sync.Mutex
+	tokens map[string]time.Time // token -> expiry
+}
+
+func NewSessionStore() *SessionStore {
+	return &SessionStore{tokens: make(map[string]time.Time)}
+}
+
+func (s *SessionStore) Create() string {
+	buf := make([]byte, 32)
+	rand.Read(buf) //nolint:errcheck // crypto/rand.Read never fails
+	token := hex.EncodeToString(buf)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for t, exp := range s.tokens {
+		if exp.Before(now) {
+			delete(s.tokens, t)
+		}
+	}
+	if len(s.tokens) >= maxSessions {
+		return token // still usable this request cycle; just not stored
+	}
+	s.tokens[token] = now.Add(sessionTTL)
+	return token
+}
+
+func (s *SessionStore) Valid(token string) bool {
+	if token == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.tokens[token]
+	if !ok || exp.Before(time.Now()) {
+		delete(s.tokens, token)
+		return false
+	}
+	return true
+}
+
+func (s *SessionStore) Revoke(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tokens, token)
+}
+
+// AuthConfig carries what the auth layer needs from the app config.
+type AuthConfig struct {
+	Password   string // empty disables auth entirely
+	Production bool   // sets Secure on the session cookie
+}
+
+func (c AuthConfig) enabled() bool {
+	return c.Password != ""
+}
+
+func (c AuthConfig) checkPassword(candidate string) bool {
+	return subtle.ConstantTimeCompare([]byte(candidate), []byte(c.Password)) == 1
+}
+
+// RequireAuth guards routes behind a single shared password. With no
+// password configured (the local-development default) it's a pass-through.
+//
+// This suits a single-user/single-team dashboard sitting behind one shared
+// secret — e.g. a personal tool deployed on Fly with the password set via
+// `fly secrets set`. It is not a substitute for per-user accounts.
+func RequireAuth(cfg AuthConfig, store *SessionStore) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !cfg.enabled() {
+				next.ServeHTTP(w, r)
+				return
+			}
+			cookie, err := r.Cookie(sessionCookie)
+			if err != nil || !store.Valid(cookie.Value) {
+				writeError(w, http.StatusUnauthorized, "authentication required")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
