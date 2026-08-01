@@ -2,7 +2,8 @@ BINARY  := necrolog
 MODULE  := github.com/Dmetrikx/necrolog
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: dev dev-backend dev-frontend build build-backend build-frontend sqlc test test-v clean help
+.PHONY: dev dev-backend dev-frontend build build-backend build-frontend sqlc test test-v \
+	discover fixtures deploy-check deploy-status deploy-logs clean help
 
 # ── Development ────────────────────────────────────────────────────────────────
 
@@ -40,6 +41,42 @@ test: ## Run all Go tests
 
 test-v: ## Run all Go tests (verbose)
 	go test -race -v ./...
+
+# ── Discovery ─────────────────────────────────────────────────────────────────
+
+discover: ## Inspect the live game server and list its log files
+	go run ./cmd/discover
+
+fixtures: ## Re-capture log/RCON fixtures after a game update (writes to /tmp)
+	go run ./cmd/discover -out /tmp/pzlogs
+	@echo
+	@echo "Samples in /tmp/pzlogs. Trim them, REDACT IP ADDRESSES, and copy the"
+	@echo "lines you need into internal/ingest/logs/testdata/."
+	@echo "See docs/DATA-SOURCES.md."
+
+# ── Deployment ────────────────────────────────────────────────────────────────
+#
+# There is exactly one path to production: push to main, and
+# .github/workflows/fly-deploy.yml deploys it. Deliberately no `make deploy` —
+# two paths that can disagree about what is running is worse than one slow one.
+
+deploy-check: ## Verify the working tree is ready to be pushed to main
+	@echo "==> tests"
+	@go test -race ./...
+	@echo "==> vet"
+	@go vet ./...
+	@echo "==> frontend"
+	@cd web && npm run build
+	@echo "==> git"
+	@test -z "$$(git status --porcelain)" || { echo "working tree is dirty"; exit 1; }
+	@echo
+	@echo "Ready. Push to main to deploy."
+
+deploy-status: ## Show the deployed app's status
+	fly status
+
+deploy-logs: ## Tail production logs
+	fly logs
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
 

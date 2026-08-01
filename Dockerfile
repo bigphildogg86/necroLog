@@ -13,7 +13,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /app/web/dist ./web/dist
-RUN go build -o bin/necrolog ./cmd/server
+# VERSION comes in as a build arg because .dockerignore excludes .git, so
+# `git describe` can't run in here. See the `deploy` target in the Makefile.
+ARG VERSION=docker
+RUN go build -ldflags "-X github.com/Dmetrikx/necrolog/internal/version.Version=${VERSION}" \
+    -o bin/necrolog ./cmd/server
 
 # ── Stage 3: Runtime image ────────────────────────────────────────────────────
 FROM alpine:3.20
@@ -25,5 +29,7 @@ EXPOSE 8080
 ENV PORT=8080
 ENV DATABASE_PATH=/data/necrolog.db
 ENV ENV=production
+# tzdata is installed above because PZ_LOG_TZ may name a real zone: without
+# it time.LoadLocation fails and startup validation rejects the config.
 
 CMD ["./necrolog"]

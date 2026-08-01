@@ -78,6 +78,26 @@ is what keeps this honest — enqueueing is a local insert.
 **Migrations are immutable.** Editing an already-applied file is a startup
 error (checksum mismatch), by design. Add a new numbered file instead.
 
+**The same real-world fact is logged twice, by two different files, seconds
+apart.** This has now caused three separate bugs, so treat it as the default
+assumption when adding a source:
+
+- A death appears in `user.txt` (with the pvp flag, no Steam ID) and in
+  `PerkLog.txt` (with hours survived and the Steam ID). They are merged by
+  proximity into one obituary (`deathMergeWindow`), because no equality-based
+  dedupe catches records whose timestamps genuinely differ.
+- A connect appears as `user.txt` "fully connected" and `PerkLog.txt`
+  `[Login]`. Only the former starts a session; `KindPlayerLogin` exists
+  specifically so the latter cannot. Mapping both to `player.connected`
+  double-opened every session and inflated all playtime.
+- A session opened by `rcon-poll` at *now* must not be closed by a log
+  disconnect from *yesterday*. `GetOpenSessionBefore` enforces that; without
+  it, durations go negative.
+
+**Session start is "fully connected", never "allowed to join".** A player can
+be allowed and then sit in the login queue indefinitely; two observed players
+never got out of it.
+
 **The `/*` SPA route stays outside the `RequireAuth` group.** It serves the
 login page; gating it makes logging in impossible. It also rewrites misses to
 `/`, not `/index.html` — `http.FileServer` redirects `/index.html` to `./`,
@@ -92,6 +112,13 @@ which loops forever on a nested route like `/players/abc`.
   `internal/repository/sqlite/queries/`, then `make sqlc`.
 - Keep query comments ASCII. sqlc miscomputes edit offsets when a comment
   contains multi-byte runes and silently corrupts the generated SQL.
+- **Do not use `BETWEEN sqlc.arg(a) AND sqlc.arg(b)`.** sqlc v1.30 emits three
+  placeholders and binds only one, producing a query that compiles fine and
+  fails at runtime. Use explicit `>=` / `<=`.
+- Aggregates lose column affinity, so `COALESCE(MAX(x), 0)` generates as
+  `interface{}`. Wrap it in `CAST(... AS INTEGER)`.
+- Reusing one `?` twice in a statement generates two params. Use
+  `sqlc.arg(name)` when a value appears more than once.
 
 ## Project structure
 
@@ -161,6 +188,16 @@ Standard library `testing` only, no frameworks. `-race` is on by default in
 - `internal/repository/db_test.go` covers migration idempotency, checksum
   rejection, foreign-key enforcement, and event dedupe.
 - Notification tests use a fake `Sink` — never a real webhook.
+
+## Discovery
+
+`cmd/discover` connects to the live server, lists its log directory, samples
+files, and captures RCON output. Run `make fixtures` after any Project Zomboid
+update, diff against `internal/ingest/logs/testdata/`, and fix parsers before
+something silently stops matching.
+
+**Redact IP addresses before committing anything from `connections.txt`.**
+Committed fixtures use the `203.0.113.0/24` documentation range.
 
 ## Configuration
 

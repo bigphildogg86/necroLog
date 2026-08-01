@@ -8,13 +8,25 @@ primary_region = 'lax'
 
 [build]
 
-# Secrets (e.g. DASHBOARD_PASSWORD, any API keys/webhooks a real resource
-# needs) go via `fly secrets set NAME=value`, never here — [env] ends up in
-# plain text in the deployed image config.
+# Credentials go via `fly secrets set NAME=value`, never here — [env] ends up
+# in plain text in the deployed image config. For necroLog that means
+# RCON_PASSWORD, FTP_PASS, DISCORD_WEBHOOK_URL, and DASHBOARD_PASSWORD.
 [env]
   DATABASE_PATH = '/data/necrolog.db'
   ENV = 'production'
   PORT = '8080'
+
+  # Non-secret connection settings. FTP_PROTOCOL and FTP_PORT in particular
+  # must be set here: an sftp host left to the ftp default gets dialled on
+  # port 21 and fails slowly and confusingly.
+  FTP_PROTOCOL = 'sftp'
+  FTP_PORT = '22'
+  PZ_LOG_DIR = 'server-data/Logs'
+  # Log lines carry no UTC offset; a wrong value shifts the whole timeline
+  # with no parse error. See docs/DATA-SOURCES.md.
+  PZ_LOG_TZ = 'UTC'
+  RCON_POLL_INTERVAL = '1m'
+  LOG_SYNC_INTERVAL = '5m'
 
 [[mounts]]
   source = 'necrolog_data'
@@ -24,13 +36,13 @@ primary_region = 'lax'
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = 'stop'
+  auto_stop_machines = 'off'
   auto_start_machines = true
-  # 0 (scale-to-zero) is fine as long as the app only does work in response
-  # to HTTP requests. If you wire up internal/scheduler's RunLoop as a
-  # background job (see that package's doc comment), bump this to 1 — a
-  # stopped machine doesn't tick, so scale-to-zero silently pauses the loop.
-  min_machines_running = 0
+  # MUST stay 1. necroLog's whole job runs on timers — rcon-poll, log-sync,
+  # notify-drain. A stopped machine doesn't tick, so scale-to-zero means no
+  # uptime history, no ingest, and no alert ever firing, all while the
+  # dashboard still loads fine for anyone who opens it.
+  min_machines_running = 1
 
   [http_service.concurrency]
     type = 'connections'

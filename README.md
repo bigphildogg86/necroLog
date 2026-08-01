@@ -1,298 +1,172 @@
-# necrolog
+# necroLog
 
-> New here? See [TEMPLATE.md](./TEMPLATE.md) for how to bootstrap a project from this template before reading the rest of this file.
+A dashboard for a **Project Zomboid Build 42** dedicated server: who's online,
+who's been playing, and — the reason for the name — who died, when, and how
+long they lasted.
 
-A Go + React starter with a working example resource (`items`) wired end-to-end: SQLite persistence, a REST API, and a frontend page — plus Docker, CI, Fly.io deploy, single-password dashboard auth, and a background-job pattern already set up.
+**necroLog never writes to your game server.** It reads RCON query commands
+and log files, nothing else. The RCON client keeps raw command execution
+unexported and gates queries behind an allowlist of `players`, `showoptions`,
+and `help`; the file client's interface has no write method. Both invariants
+are structural, not conventions — see `docs/DATA-SOURCES.md`.
 
 ## Stack
 
-| Layer | Technology |
+| Layer | Choice |
 |---|---|
-| Backend | Go, [chi](https://github.com/go-chi/chi) router |
-| Database | SQLite via [modernc/sqlite](https://pkg.go.dev/modernc.org/sqlite) (CGO-free) |
-| DB queries | [sqlc](https://sqlc.dev) — type-safe Go generated from SQL |
-| Frontend | React 18 + TypeScript, Vite |
-| Deploy | Docker + [Fly.io](https://fly.io) |
+| Backend | Go 1.25, [chi](https://github.com/go-chi/chi) router |
+| Database | SQLite via [modernc/sqlite](https://pkg.go.dev/modernc.org/sqlite) (CGO-free), [sqlc](https://sqlc.dev) for typed queries |
+| Frontend | React 18 + TypeScript + Vite, embedded in the binary |
+| Hosting | [Fly.io](https://fly.io), single machine with a persistent volume |
 
-## Projects built from this template
+## How it works
 
-- [paltracker](https://github.com/Dmetrikx/paltracker) — Palworld dedicated server dashboard, deployed at paltracker.fly.dev.
+```
+RCON ──────────┐
+               ├──> ingest ──> events (append-only) ──> projections ──> API ──> React SPA
+log files ─────┘                    │
+  (SFTP/FTP)                        └──> notifications (outbox) ──> drain ──> Discord
+```
 
----
+Three background jobs, all visible and manually triggerable on the System page:
 
-## Prerequisites
+| Job | Default | What it does |
+|---|---|---|
+| `rcon-poll` | 60s | Live player list, uptime timeseries, server up/down alerts |
+| `log-sync` | 5m | Tails log files past a byte checkpoint; sessions, deaths, skills |
+| `notify-drain` | 30s | Delivers queued notifications to Discord |
 
-- **Go** 1.25+
-- **Node.js** 18+ with npm
-- **sqlc** (only needed when changing SQL queries): `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest`
+Everything ingested lands in an append-only `events` table first, keyed on
+`(source, source_ref)`. Re-running a sync inserts nothing new, and every
+projection — players, sessions, deaths, skills — is rebuildable from it.
 
----
-
-## Getting Started
+## Getting started
 
 ```bash
-# 1. Clone and enter the repo
-git clone <repo-url>
-cd necrolog
-
-# 2. Install frontend dependencies
+git clone https://github.com/Dmetrikx/necroLog.git && cd necroLog
+cp .env.example .env          # then fill in your server's details
 cd web && npm install && cd ..
-
-# 3. Run everything
-make dev
+make dev                      # backend :8080, frontend :5173
 ```
 
-`make dev` starts both servers concurrently:
+Then open http://localhost:5173 and hit **Run now** on `log-sync` from the
+System page to backfill history.
 
-| Server | URL |
-|---|---|
-| Go API | http://localhost:8080 |
-| Vite (React) | http://localhost:5173 |
+### What you need from your host
 
-The Vite dev server proxies `/api/*` to the Go server, so the frontend just calls `/api/...` without any CORS configuration needed in development.
+- **RCON** — enable it in the server's `.ini` (`RCONPort`, `RCONPassword`),
+  then set `RCON_HOST`, `RCON_PORT`, `RCON_PASSWORD`.
+- **SFTP or FTP** — set `FTP_PROTOCOL`, `FTP_HOST`, `FTP_USER`, `FTP_PASS`,
+  and `PZ_LOG_DIR`.
 
----
+`PZ_LOG_DIR` is the directory holding the timestamped log files. It is
+`Zomboid/Logs` on a vanilla install and `server-data/Logs` on
+IndifferentBroccoli — check with `make discover`, which lists what it finds.
 
-## Project Structure
-
-```
-necrolog/
-├── cmd/
-│   └── server/main.go          # Entry point — wires all dependencies
-│
-├── internal/
-│   ├── api/                    # HTTP handlers (item_handler.go, auth.go, auth_handler.go)
-│   ├── config/                 # Env-based config (PORT, DATABASE_PATH, ENV, DASHBOARD_PASSWORD)
-│   ├── item/                   # Example domain: types + Service
-│   ├── scheduler/               # Generic ticker + overlap-safe background job runner (not wired in by default — see its doc comment)
-│   ├── repository/
-│   │   ├── db.go               # Open DB + run schema migrations
-│   │   ├── item_repository.go  # ItemRepository interface
-│   │   └── sqlite/
-│   │       ├── schema.sql      # Source-of-truth DDL (edit this, then run sqlc)
-│   │       ├── queries/        # SQL input for sqlc
-│   │       │   └── items.sql
-│   │       ├── item_repository.go   # SQLite implementation
-│   │       └── *.sql.go        # sqlc-generated (do not edit)
-│   └── server/
-│       ├── router.go           # chi router + all route definitions
-│       └── server.go           # http.Server + graceful shutdown
-│
-├── web/                        # React + TypeScript frontend
-│   └── src/
-│       ├── api/                # Typed API wrappers (client.ts, items.ts, auth.ts)
-│       ├── types/               # Shared TypeScript types (item.ts, auth.ts)
-│       ├── pages/               # ItemsPage, LoginPage
-│       ├── components/          # UI components (layout/)
-│       └── hooks/                # useItems, useAuth
-│
-├── sqlc.yaml                   # sqlc configuration
-├── Makefile
-├── Dockerfile
-├── fly.toml
-└── go.mod
-```
-
----
-
-## Make Targets
-
-```bash
-make dev             # Run backend + frontend concurrently
-make dev-backend     # Go API server only (port 8080)
-make dev-frontend    # Vite dev server only (port 5173)
-make build           # Production build (frontend → binary with embed.FS)
-make test            # go test ./...
-make test-v          # go test -v ./...
-make sqlc            # Regenerate DB query code from SQL
-make clean           # Remove bin/ and web/dist/
-make help            # List all targets
-```
-
----
+Either source can be left unset. The corresponding job then shows up as
+manual-only on the System page rather than disappearing, so a missing data
+source stays visible instead of silent.
 
 ## Configuration
 
-The server reads configuration from environment variables. All have sensible defaults for local development.
+Every variable is documented in `.env.example`. Config is validated at
+startup: an unparseable duration, an out-of-range port, or a host set without
+its credential is a hard failure with all problems reported at once, not a
+silent fallback to a default.
 
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `8080` | HTTP listen port |
-| `DATABASE_PATH` | `necrolog.db` | SQLite file path |
-| `ENV` | `development` | `development` or `production` |
-| `DASHBOARD_PASSWORD` | *(empty)* | Shared password gating the API. Empty = auth disabled (the local-dev default). |
+The ones most likely to bite:
 
----
-
-## Authentication
-
-The template ships single-shared-password auth, suited to a personal dashboard sitting behind one secret rather than per-user accounts:
-
-- Set `DASHBOARD_PASSWORD` (in production, via `fly secrets set DASHBOARD_PASSWORD=...` — never in `fly.toml`) to require login.
-- `internal/api/auth.go` holds an in-memory `SessionStore` and the `RequireAuth` middleware; `router.go` wraps every `/api/*` route with it except `POST /login` and `GET /auth/me`.
-- Sessions are in-memory cookies (7-day TTL) that don't survive a restart — acceptable for a single-user tool; move to the database if that matters for your case.
-- On the frontend, `useAuth` calls `GET /api/auth/me` on load; `App.tsx` shows `LoginPage` until authenticated, then renders normally with a logout button in the navbar.
-- Leaving `DASHBOARD_PASSWORD` unset disables all of this — `RequireAuth` becomes a pass-through and the SPA never shows the login screen.
-
----
-
-## Background Jobs
-
-Some apps need to periodically pull from an external source (poll an API, fetch a file over FTP/SFTP, etc.) rather than only reacting to HTTP requests. `internal/scheduler` provides that shape — an overlap-safe `Job` with a ticking `RunLoop`, a manual `Run` for a "sync now" button, and a `Status()` snapshot — without committing the template's `items` example to using it (there's nothing for `items` to poll). See the package doc comment in `internal/scheduler/scheduler.go` for the wiring snippet.
-
-If you do wire one in, set `min_machines_running = 1` in `fly.toml` — a scaled-to-zero machine doesn't tick, so scale-to-zero silently pauses the loop.
-
----
-
-## API Reference
-
-All endpoints are under `/api`. Everything is behind `RequireAuth` (see [Authentication](#authentication)) except `Auth`.
-
-### Auth
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/auth/me` | `{ auth_required, authenticated }` — unauthenticated |
-| `POST` | `/api/login` | `{ password }` → sets session cookie |
-| `POST` | `/api/logout` | Revokes the session cookie |
-
-### Items
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/items` | List all items |
-| `POST` | `/api/items` | Create an item `{ name, description }` |
-| `GET` | `/api/items/:id` | Get a single item |
-| `PUT` | `/api/items/:id` | Update an item `{ name, description }` |
-| `DELETE` | `/api/items/:id` | Delete an item |
-
-### Health
-
-```
-GET /health  →  200 "ok"
-```
-
----
-
-## Database
-
-The schema is defined in `internal/repository/sqlite/schema.sql`. The application applies it automatically on startup — there is no separate migration step during development.
-
-```sql
-items (id, name, description, created_at, updated_at)
-```
-
----
-
-## Adding a New Resource
-
-The `items` resource demonstrates the pattern: `internal/{resource}/` (types + service) → `internal/api/{resource}_handler.go` → `internal/repository/{resource}_repository.go` (interface) → `internal/repository/sqlite/{resource}_repository.go` (implementation) → wired in `cmd/server/main.go` and `internal/server/router.go`.
-
-To add a new resource:
-
-1. Add `internal/<resource>/<resource>.go` (struct) and `service.go` (Repository interface + Service with validation) — mirror `internal/item/`.
-2. Add `internal/api/<resource>_handler.go` — mirror `internal/api/item_handler.go`.
-3. Add a table to `internal/repository/sqlite/schema.sql` and queries to `internal/repository/sqlite/queries/<resource>.sql`, then run `make sqlc`.
-4. Add `internal/repository/<resource>_repository.go` (interface) and implement it in `internal/repository/sqlite/<resource>_repository.go` — mirror the `item` equivalents.
-5. Wire it up in `cmd/server/main.go` (repo → service → handler) and add routes in `internal/server/router.go`.
-6. On the frontend, add `web/src/types/<resource>.ts`, `web/src/api/<resource>.ts`, `web/src/hooks/use<Resource>.ts`, and a page under `web/src/pages/`, then add a route in `web/src/App.tsx`.
-
----
-
-## Modifying Database Queries
-
-Queries are generated by sqlc — **do not edit `*.sql.go` files directly**.
-
-1. Edit SQL in `internal/repository/sqlite/queries/` (or `schema.sql` for schema changes)
-2. Run `make sqlc` to regenerate
-3. Update the corresponding `internal/repository/sqlite/<resource>_repository.go` if method signatures changed
-
----
-
-## Deployment (Fly.io)
-
-The app runs on Fly.io as a single shared-CPU VM (`shared-cpu-1x`, 256MB RAM) with a persistent 1GB volume for SQLite. Configuration lives in `fly.toml`.
-
-### Prerequisites
-
-```bash
-# Install flyctl
-brew install flyctl
-
-# Authenticate
-fly auth login
-```
-
-### First-time setup
-
-```bash
-fly launch --no-deploy   # provisions the app + volume matching fly.toml (skip if already run)
-fly deploy                # builds and deploys
-```
-
-Deploys after that happen automatically on every push to `main` via `.github/workflows/fly-deploy.yml`, once the `FLY_API_TOKEN` repo secret is set (see [TEMPLATE.md](./TEMPLATE.md)).
-
-### Deploy a specific branch
-
-Fly deploys whatever is in your **current working directory** — it does not care about git branches.
-
-```bash
-git checkout <branch-name>
-fly deploy
-```
-
-There is only one live deployment at a time; each `fly deploy` replaces it.
-
-### Rollback to a previous release
-
-```bash
-fly releases                      # list past releases with version numbers
-fly deploy --image <image-ref>    # re-deploy a specific release image
-```
-
-### Check status and logs
-
-```bash
-fly status                  # machine health, current image
-fly logs                    # tail live logs
-```
-
-### SSH into the running VM
-
-```bash
-fly ssh console
-```
-
-Useful for inspecting the SQLite file directly:
-
-```bash
-# Inside the VM
-sqlite3 /data/necrolog.db
-.tables
-SELECT * FROM items;
-```
-
-### Volume and data notes
-
-- The volume persists across deploys — your data survives redeployments.
-- `min_machines_running = 0` means Fly scales the VM to zero when idle. The first request after sleep has a cold-start delay (~1–2s). Acceptable for personal/low-traffic use.
-- If you ever delete the app, the volume is deleted too. Back up your data first:
-
-```bash
-fly ssh console -C "sqlite3 /data/necrolog.db .dump" > backup.sql
-```
-
-### Environment variables
-
-Non-secret config is managed in `fly.toml` under `[env]`. Secrets — `DASHBOARD_PASSWORD` and anything a real resource needs (API keys, webhooks) — go through:
-
-```bash
-fly secrets set DASHBOARD_PASSWORD=value
-```
-
-| Variable | Value in production |
+| Variable | Why it matters |
 |---|---|
-| `PORT` | `8080` |
-| `DATABASE_PATH` | `/data/necrolog.db` |
-| `ENV` | `production` |
-| `DASHBOARD_PASSWORD` | set via `fly secrets set`, not `[env]` |
+| `DASHBOARD_PASSWORD` | **Empty means no auth.** The dashboard is publicly readable. |
+| `PZ_LOG_TZ` | Log lines carry no UTC offset. A wrong value shifts the whole timeline with no parse error. `UTC` is right for IndifferentBroccoli. |
+| `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
+| `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
+| `PUBLIC_BASE_URL` | Without it, Discord embeds drop their links rather than shipping broken ones. |
+
+## Notifications
+
+Alerts go through a database-backed outbox before any network call. Producers
+enqueue inside the same transaction as the ingest that produced them, so a
+crash or a deploy between "death recorded" and "death announced" loses nothing
+and never double-posts.
+
+Event kinds: `player.death`, `player.join`, `player.leave`, `server.up`,
+`server.down`, `ingest.failed`. Adding a channel means implementing
+`notify.Sink`; enabling an alert is a config change.
+
+Set `DISCORD_WEBHOOK_URL` to turn on delivery. With it unset, events are still
+recorded — you just get no messages.
+
+## API
+
+All under `/api`, behind `RequireAuth` (a pass-through when
+`DASHBOARD_PASSWORD` is unset) except the first row:
+
+| Route | Returns |
+|---|---|
+| `GET /auth/me`, `POST /login`, `POST /logout` | Session handling |
+| `GET /stats` | Dashboard summary counts |
+| `GET /server/status` | Up / down / unknown, plus the current roster |
+| `GET /server/history?hours=24` | Uptime timeseries |
+| `GET /players?limit&offset` | Roster, paginated |
+| `GET /players/{id}` | Player with sessions, skills, deaths |
+| `GET /deaths?limit&offset` | Obituaries, paginated |
+| `GET /events?limit&offset&kind` | Raw event feed, paginated |
+| `GET /jobs`, `POST /jobs/{name}/run` | Job status and manual trigger |
+| `GET /ingest/runs` | Ingest history |
+| `GET /version` | Running build |
+| `GET /health` | `200 "ok"` (unauthenticated, outside `/api`) |
+
+## Deploying to Fly.io
+
+```bash
+fly launch --no-deploy          # first time only
+fly volumes create necrolog_data --size 1 --region lax
+fly secrets set \
+  RCON_HOST=... RCON_PASSWORD=... \
+  FTP_HOST=... FTP_USER=... FTP_PASS=... \
+  DASHBOARD_PASSWORD=... DISCORD_WEBHOOK_URL=...
+gh secret set FLY_API_TOKEN --body "$(fly tokens create deploy -x 999999h)"
+```
+
+After that, **pushing to `main` deploys**. There is deliberately no
+`make deploy` — two paths to production that can disagree about what's running
+is worse than one slow one. Run `make deploy-check` first to verify tests,
+vet, the frontend build, and a clean tree.
+
+Gotchas worth knowing:
+
+- **`min_machines_running = 1` must stay.** Everything necroLog does runs on
+  timers. A scaled-to-zero machine doesn't tick, so you get no ingest and no
+  alerts while the dashboard still loads fine for anyone who opens it.
+- Credentials go through `fly secrets set`, never `fly.toml [env]` — that ends
+  up in plain text in the deployed image config.
+- The SQLite file lives on the volume at `/data`. Destroying the volume
+  destroys all history; the game server's logs only go back to its last
+  restart, so there is nothing to re-ingest from.
+
+## Development
+
+```bash
+make test            # go test -race ./...
+make sqlc            # regenerate query code after editing SQL
+make discover        # list the live server's log files
+make fixtures        # re-capture test fixtures after a game update
+```
+
+Schema changes are new numbered files in `internal/repository/migrations/`.
+Editing an already-applied migration is a startup error by design — the
+checksum won't match.
+
+Log parsers are tested against real captured lines in
+`internal/ingest/logs/testdata/`. After a Project Zomboid update, run
+`make fixtures`, diff against what's committed, and fix the parsers before
+something silently stops matching.
+
+## Documentation
+
+- `docs/DATA-SOURCES.md` — every log file and RCON command, with real sample
+  lines, what v1 consumes, and what's deliberately left for later. Read this
+  before building a feature that needs new server data.
+- `CLAUDE.md` — architecture and the invariants that keep it correct.
