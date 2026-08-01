@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
+import { testApi } from '@/api/obituary'
 import { useFetch } from '@/hooks/useFetch'
 import { formatSurvival, formatTime } from '@/lib/format'
 import styles from '@/styles/shared.module.css'
@@ -9,10 +10,25 @@ const PAGE_SIZE = 50
 
 export default function ObituariesPage() {
   const [offset, setOffset] = useState(0)
-  const { data, loading, error } = useFetch(() => necrologApi.deaths(PAGE_SIZE, offset), [offset])
+  const { data, loading, error, reload } =
+    useFetch(() => necrologApi.deaths(PAGE_SIZE, offset), [offset])
+  const [note, setNote] = useState<string | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
 
   const total = data?.total ?? 0
   const shown = offset + (data?.items.length ?? 0)
+
+  async function regenerate(deathId: number) {
+    setNote(null)
+    setFailure(null)
+    try {
+      await testApi.regenerate(deathId)
+      setNote('Queued — the obituary job will rewrite this death on its next run.')
+      reload()
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'request failed')
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -26,6 +42,8 @@ export default function ObituariesPage() {
       </div>
 
       {error && <div className={styles.error}>{error}</div>}
+      {failure && <div className={styles.error}>{failure}</div>}
+      {note && <div className={styles.success}>{note}</div>}
 
       <div className={styles.tableWrap}>
         <table className={styles.table}>
@@ -36,17 +54,22 @@ export default function ObituariesPage() {
               <th>Survived</th>
               <th>Location</th>
               <th>Died</th>
+              <th />
             </tr>
           </thead>
           <tbody>
-            {data?.items.map((d, i) => (
-              <tr key={i}>
+            {data?.items.map((d) => (
+              <tr key={d.id}>
                 <td>
                   {d.player_id ? (
                     <Link to={`/players/${d.player_id}`}>{d.display_name}</Link>
                   ) : (
                     d.display_name
                   )}
+                  {/* The written obituary sits under the name rather than in a
+                      column of its own: it is prose, and a table cell would
+                      squeeze it into a sliver. */}
+                  {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
                 </td>
                 <td>
                   {d.is_pvp ? (
@@ -60,6 +83,19 @@ export default function ObituariesPage() {
                   {d.x !== undefined ? `${Math.round(d.x)}, ${Math.round(d.y!)}` : '—'}
                 </td>
                 <td className={styles.muted}>{formatTime(d.died_at)}</td>
+                <td>
+                  <button
+                    className={`${styles.button} ${styles.buttonGhost}`}
+                    onClick={() => regenerate(d.id)}
+                    title={
+                      d.obituary
+                        ? 'Write this obituary again'
+                        : 'No obituary was written — queue one'
+                    }
+                  >
+                    {d.obituary ? 'Regenerate' : 'Write'}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

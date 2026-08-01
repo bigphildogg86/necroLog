@@ -1,0 +1,244 @@
+package obituary
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/Dmetrikx/necrolog/internal/ingest"
+	"github.com/Dmetrikx/necrolog/internal/llm"
+	"github.com/Dmetrikx/necrolog/internal/notify"
+	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+)
+
+// Obituary row statuses. These match the CHECK-free status column in
+// migration 0002; see its comment for what each means.
+const (
+	statusPending   = "pending"
+	statusGenerated = "generated"
+	statusFailed    = "failed"
+)
+
+// Options configures the job.
+type Options struct {
+	// MaxPerRun caps deaths handled per tick -- the cost ceiling. A backlog
+	// drains at this rate rather than all at once.
+	MaxPerRun int
+
+	// MaxAttempts is how many generation failures a death tolerates before it
+	// gives up and falls back to the plain embed.
+	MaxAttempts int
+}
+
+// Job announces settled deaths, writing an obituary first where it can.
+//
+// This is where announcement lives now, rather than in ingest. Two reasons,
+// both load-bearing:
+//
+//   - A death is logged twice by two files, seconds apart, and only the merged
+//     row carries both the pvp flag and the hours survived. Waiting out
+//     ingest.DeathMergeWindow means writing from a whole record.
+//   - Generating an obituary is a network call. Nothing on the ingest
+//     goroutine may block on a remote service; the predecessor project ran
+//     notify callbacks inline under the sync lock and one slow webhook wedged
+//     ingestion permanently.
+//
+// The deaths table is the queue, which is why there is no claim step: it is
+// durable, written in the ingest transaction, and the scheduler already
+// guarantees one run at a time. A crash mid-generation costs a wasted model
+// call and nothing else.
+type Job struct {
+	db     *sql.DB
+	q      *sqlitedb.Queries
+	outbox *notify.Outbox
+	gen    *Generator
+	opts   Options
+	logger *slog.Logger
+}
+
+func NewJob(
+	db *sql.DB, outbox *notify.Outbox, gen *Generator, opts Options, logger *slog.Logger,
+) *Job {
+	if opts.MaxPerRun < 1 {
+		opts.MaxPerRun = 5
+	}
+	if opts.MaxAttempts < 1 {
+		opts.MaxAttempts = 3
+	}
+	return &Job{db: db, q: sqlitedb.New(db), outbox: outbox, gen: gen, opts: opts, logger: logger}
+}
+
+// Run processes one batch of settled deaths.
+//
+// A failure on one death never stops the others: an unwritable obituary for
+// one player must not hold up the announcement of everyone else's.
+func (j *Job) Run(ctx context.Context) error {
+	rows, err := j.q.ListDeathsAwaitingObituary(ctx, sqlitedb.ListDeathsAwaitingObituaryParams{
+		SettledBefore: time.Now().Add(-ingest.DeathMergeWindow).UnixMilli(),
+		MaxAttempts:   int64(j.opts.MaxAttempts),
+		MaxRows:       int64(j.opts.MaxPerRun),
+	})
+	if err != nil {
+		return fmt.Errorf("list deaths awaiting obituary: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+
+	// One persona lookup for the batch. Changing personas mid-batch would
+	// only make a run's output inconsistent for no benefit.
+	persona, hasPersona, err := j.activePersona(ctx)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := j.announce(ctx, DeathFromRow(row), persona, hasPersona); err != nil {
+			j.logger.Error("obituary failed",
+				"death_id", row.ID, "player", row.PlayerID, "err", err)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (j *Job) activePersona(ctx context.Context) (Persona, bool, error) {
+	row, err := j.q.GetActivePersona(ctx)
+	switch {
+	case err == nil:
+		return PersonaFromRow(row), true, nil
+	case errors.Is(err, sql.ErrNoRows):
+		// No persona configured. Not an error: deaths get the plain embed,
+		// the same degradation an unset API key produces.
+		return Persona{}, false, nil
+	default:
+		return Persona{}, false, fmt.Errorf("get active persona: %w", err)
+	}
+}
+
+// announce writes up one death, or falls back to the plain embed.
+func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona bool) error {
+	if !j.gen.Enabled() || !hasPersona {
+		// The feature is off. This is the path an operator with no API key
+		// takes on every death, and it must behave exactly as necroLog did
+		// before obituaries existed.
+		return j.fallback(ctx, d, "")
+	}
+
+	profile, err := LoadProfile(ctx, j.q, d)
+	if err != nil {
+		return err
+	}
+
+	result, err := j.gen.Generate(ctx, persona, profile)
+	if err != nil {
+		return j.recordFailure(ctx, d, err)
+	}
+
+	// The obituary row and the outbox row commit together. A crash between
+	// them would either announce a death with nothing recorded, or record one
+	// that is never announced.
+	return j.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
+		now := time.Now().UnixMilli()
+		if err := q.UpsertObituary(ctx, sqlitedb.UpsertObituaryParams{
+			DeathID:     d.ID,
+			PersonaID:   sql.NullInt64{Int64: persona.ID, Valid: persona.ID != 0},
+			Status:      statusGenerated,
+			Body:        result.Body,
+			Provider:    result.Provider,
+			Model:       result.Model,
+			Now:         now,
+			GeneratedAt: sql.NullInt64{Int64: now, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("upsert obituary: %w", err)
+		}
+		_, err := j.outbox.EnqueueTx(ctx, tx, ObituaryEvent(d, persona, result.Body))
+		return err
+	})
+}
+
+// recordFailure bumps the attempt count, and gives up when there is no point
+// trying again.
+func (j *Job) recordFailure(ctx context.Context, d Death, cause error) error {
+	_, retryable := notify.IsRetryable(cause)
+	refused := errors.Is(cause, llm.ErrRefused)
+
+	// A refusal is permanent by nature: the same prompt earns the same
+	// refusal, so retrying only spends the death's remaining attempts on a
+	// foregone conclusion.
+	permanent := refused || !retryable
+
+	attempts, err := j.currentAttempts(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	if permanent || attempts+1 >= int64(j.opts.MaxAttempts) {
+		return j.fallback(ctx, d, cause.Error())
+	}
+
+	return j.q.RecordObituaryFailure(ctx, sqlitedb.RecordObituaryFailureParams{
+		DeathID:   d.ID,
+		Status:    statusPending,
+		LastError: truncate(cause.Error(), 500),
+		Now:       time.Now().UnixMilli(),
+	})
+}
+
+func (j *Job) currentAttempts(ctx context.Context, deathID int64) (int64, error) {
+	row, err := j.q.GetObituary(ctx, deathID)
+	switch {
+	case err == nil:
+		return row.Attempts, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return 0, nil
+	default:
+		return 0, fmt.Errorf("get obituary: %w", err)
+	}
+}
+
+// fallback marks the death as unwritable and announces it plainly.
+//
+// This is the promise that makes the whole feature safe to enable: whatever
+// goes wrong with a model, a death is never silently unannounced. The row and
+// the notification commit together for the same reason the success path does.
+func (j *Job) fallback(ctx context.Context, d Death, cause string) error {
+	return j.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
+		if err := q.RecordObituaryFailure(ctx, sqlitedb.RecordObituaryFailureParams{
+			DeathID:   d.ID,
+			Status:    statusFailed,
+			LastError: truncate(cause, 500),
+			Now:       time.Now().UnixMilli(),
+		}); err != nil {
+			return fmt.Errorf("record obituary failure: %w", err)
+		}
+		_, err := j.outbox.EnqueueTx(ctx, tx, PlainDeathEvent(d))
+		return err
+	})
+}
+
+func (j *Job) tx(ctx context.Context, fn func(*sqlitedb.Queries, *sql.Tx) error) error {
+	tx, err := j.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after a successful commit
+
+	if err := fn(j.q.WithTx(tx), tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max-3] + "..."
+}

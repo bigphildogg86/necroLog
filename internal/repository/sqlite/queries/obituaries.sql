@@ -1,0 +1,115 @@
+-- Personas and the obituary projection over deaths.
+-- NB: keep these comments ASCII. sqlc miscomputes edit offsets when a query
+-- comment contains multi-byte runes and silently corrupts the generated SQL.
+
+-- name: GetActivePersona :one
+-- There is at most one active persona, but ordering rather than asserting
+-- means a hand-edited database with two of them still returns a usable answer
+-- instead of failing the job.
+SELECT id, name, username, avatar_url, system_prompt, active, created_at, updated_at
+FROM personas
+WHERE active = 1
+ORDER BY id DESC LIMIT 1;
+
+-- name: GetPersona :one
+SELECT id, name, username, avatar_url, system_prompt, active, created_at, updated_at
+FROM personas WHERE id = ?;
+
+-- name: ListPersonas :many
+SELECT id, name, username, avatar_url, system_prompt, active, created_at, updated_at
+FROM personas
+ORDER BY active DESC, name ASC;
+
+-- name: CountPersonas :one
+SELECT COUNT(*) FROM personas;
+
+-- name: InsertPersona :one
+INSERT INTO personas (name, username, avatar_url, system_prompt, active, created_at, updated_at)
+VALUES (?, ?, ?, ?, 0, sqlc.arg(now), sqlc.arg(now))
+RETURNING id, name, username, avatar_url, system_prompt, active, created_at, updated_at;
+
+-- name: UpdatePersona :exec
+UPDATE personas SET
+    name          = sqlc.arg(name),
+    username      = sqlc.arg(username),
+    avatar_url    = sqlc.arg(avatar_url),
+    system_prompt = sqlc.arg(system_prompt),
+    updated_at    = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id);
+
+-- name: DeletePersona :exec
+DELETE FROM personas WHERE id = ?;
+
+-- name: ClearActivePersonas :exec
+-- Run as a pair with ActivatePersona inside one transaction. Two statements
+-- rather than a single CASE so the intent survives a later edit.
+UPDATE personas SET active = 0 WHERE active = 1;
+
+-- name: ActivatePersona :exec
+UPDATE personas SET active = 1, updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
+
+-- name: ListDeathsAwaitingObituary :many
+-- The work queue for the obituary-generate job.
+--
+-- settled_before is now minus the death merge window: the same death is logged
+-- twice, seconds apart, and only the merged row carries both the pvp flag and
+-- hours survived. Generating before the window closes writes an obituary from
+-- half a record.
+--
+-- NB: explicit <= rather than BETWEEN, and sqlc.arg for every value, per the
+-- caveats in players.sql.
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
+FROM deaths d
+JOIN players p ON p.id = d.player_id
+LEFT JOIN obituaries o ON o.death_id = d.id
+WHERE d.died_at <= sqlc.arg(settled_before)
+  AND (
+      o.death_id IS NULL
+      OR (o.status = 'pending' AND o.attempts < sqlc.arg(max_attempts))
+  )
+ORDER BY d.died_at ASC
+LIMIT sqlc.arg(max_rows);
+
+-- name: GetObituary :one
+SELECT death_id, persona_id, status, body, provider, model, attempts,
+       last_error, created_at, generated_at
+FROM obituaries WHERE death_id = ?;
+
+-- name: GetObituaryBody :one
+-- Just the prose, for rendering next to a death in the dashboard.
+SELECT body FROM obituaries WHERE death_id = ? AND status = 'generated';
+
+-- name: UpsertObituary :exec
+-- Written in the same transaction as the outbox row it announces.
+INSERT INTO obituaries
+    (death_id, persona_id, status, body, provider, model, attempts, last_error,
+     created_at, generated_at)
+VALUES (
+    sqlc.arg(death_id), sqlc.narg(persona_id), sqlc.arg(status), sqlc.arg(body),
+    sqlc.arg(provider), sqlc.arg(model), 0, '', sqlc.arg(now), sqlc.arg(generated_at)
+)
+ON CONFLICT (death_id) DO UPDATE SET
+    persona_id   = excluded.persona_id,
+    status       = excluded.status,
+    body         = excluded.body,
+    provider     = excluded.provider,
+    model        = excluded.model,
+    last_error   = '',
+    generated_at = excluded.generated_at;
+
+-- name: RecordObituaryFailure :exec
+-- Bumps attempts and records why. The caller decides the resulting status:
+-- 'pending' to retry on the next tick, 'failed' once the cap is reached or the
+-- error is permanent (a model refusal is never worth retrying).
+INSERT INTO obituaries (death_id, status, attempts, last_error, created_at)
+VALUES (sqlc.arg(death_id), sqlc.arg(status), 1, sqlc.arg(last_error), sqlc.arg(now))
+ON CONFLICT (death_id) DO UPDATE SET
+    status     = excluded.status,
+    attempts   = obituaries.attempts + 1,
+    last_error = excluded.last_error;
+
+-- name: ResetObituary :exec
+-- Puts a death back on the queue so the next run rewrites it. Used by the
+-- regenerate action and by anyone applying a prompt change retroactively.
+DELETE FROM obituaries WHERE death_id = ?;

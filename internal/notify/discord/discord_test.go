@@ -57,6 +57,117 @@ func TestBuildPayload_SuppressesMentions(t *testing.T) {
 	}
 }
 
+func TestBuildPayload_PersonaIdentity(t *testing.T) {
+	s := New(Config{WebhookURL: "https://example.invalid/hook"})
+
+	t.Run("defaults when the event carries no persona", func(t *testing.T) {
+		p := s.buildPayload(sample())
+		if p.Username != defaultUsername {
+			t.Errorf("Username = %q, want %q", p.Username, defaultUsername)
+		}
+		if p.AvatarURL != "" {
+			t.Errorf("AvatarURL = %q, want empty", p.AvatarURL)
+		}
+
+		// omitempty must actually elide avatar_url: Discord rejects an empty
+		// string where it expects a URL.
+		body, err := json.Marshal(p)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if strings.Contains(string(body), "avatar_url") {
+			t.Errorf("payload should omit avatar_url entirely: %s", body)
+		}
+	})
+
+	t.Run("overrides per message", func(t *testing.T) {
+		e := sample()
+		e.Kind = notify.KindPlayerObituary
+		e.Username = "The Chronicler"
+		e.AvatarURL = "https://example.invalid/chronicler.png"
+
+		p := s.buildPayload(e)
+		if p.Username != "The Chronicler" {
+			t.Errorf("Username = %q", p.Username)
+		}
+		if p.AvatarURL != e.AvatarURL {
+			t.Errorf("AvatarURL = %q", p.AvatarURL)
+		}
+	})
+}
+
+func TestBuildPayload_ClampsToDiscordLimits(t *testing.T) {
+	// Discord answers an over-long embed with a 400, which the dispatcher
+	// treats as permanent. Without clamping, a model that ignores its word
+	// limit silently drops the death announcement altogether.
+	s := New(Config{WebhookURL: "https://example.invalid/hook"})
+
+	e := sample()
+	e.Body = strings.Repeat("a", maxDescriptionLen+500)
+	e.Fields = make([]notify.Field, maxFields+10)
+	for i := range e.Fields {
+		e.Fields[i] = notify.Field{Name: "f", Value: strings.Repeat("b", maxFieldValueLen+50)}
+	}
+
+	p := s.buildPayload(e)
+
+	if got := len([]rune(p.Embeds[0].Description)); got > maxDescriptionLen {
+		t.Errorf("description = %d runes, want <= %d", got, maxDescriptionLen)
+	}
+	if got := len(p.Embeds[0].Fields); got != maxFields {
+		t.Errorf("fields = %d, want %d", got, maxFields)
+	}
+	for i, f := range p.Embeds[0].Fields {
+		if got := len([]rune(f.Value)); got > maxFieldValueLen {
+			t.Errorf("field[%d] value = %d runes, want <= %d", i, got, maxFieldValueLen)
+		}
+	}
+}
+
+func TestTruncate_DoesNotSplitRunes(t *testing.T) {
+	// A byte-wise cut through a multi-byte rune produces invalid UTF-8, which
+	// encoding/json turns into replacement characters in the posted body.
+	out := truncate(strings.Repeat("é", 100), 10)
+	if len([]rune(out)) != 10 {
+		t.Errorf("len = %d runes, want 10", len([]rune(out)))
+	}
+	if !strings.HasSuffix(out, "…") {
+		t.Errorf("truncated value should be marked as cut: %q", out)
+	}
+	if in := "short"; truncate(in, 10) != in {
+		t.Error("a value under the limit must be returned unchanged")
+	}
+}
+
+func TestRender_MatchesWhatSendWouldPost(t *testing.T) {
+	// The test harness shows Render's output as "what would hit Discord". If
+	// it drifts from buildPayload the preview stops being a preview.
+	s := New(Config{WebhookURL: "https://example.invalid/hook", BaseURL: "https://necro.example"})
+	e := sample()
+	e.Username = "The Chronicler"
+
+	rendered, err := s.Render(e)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	var got, want webhookPayload
+	if err := json.Unmarshal(rendered, &got); err != nil {
+		t.Fatalf("unmarshal rendered: %v", err)
+	}
+	compact, err := json.Marshal(s.buildPayload(e))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if err := json.Unmarshal(compact, &want); err != nil {
+		t.Fatalf("unmarshal built: %v", err)
+	}
+	if got.Username != want.Username || got.AvatarURL != want.AvatarURL ||
+		len(got.Embeds) != len(want.Embeds) || got.Embeds[0].Title != want.Embeds[0].Title {
+		t.Errorf("Render output diverges from buildPayload:\n got %+v\nwant %+v", got, want)
+	}
+}
+
 func TestBuildPayload_RoleMentionOnlyOnCritical(t *testing.T) {
 	s := New(Config{WebhookURL: "https://example.invalid/hook", MentionRole: "12345"})
 
@@ -114,6 +225,9 @@ func TestBuildPayload_ColorsByKindThenLevel(t *testing.T) {
 		want int
 	}{
 		{"death", notify.KindPlayerDeath, notify.LevelInfo, colorDeath},
+		// An obituary is the same occurrence as a plain death and must not
+		// look like a different class of event in the channel.
+		{"obituary", notify.KindPlayerObituary, notify.LevelInfo, colorDeath},
 		{"recovery", notify.KindServerUp, notify.LevelInfo, colorRecovery},
 		{"outage", notify.KindServerDown, notify.LevelCritical, colorCritical},
 		{"warning", notify.KindIngestFailed, notify.LevelWarning, colorWarning},

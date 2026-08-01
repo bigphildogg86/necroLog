@@ -37,7 +37,9 @@ make build            # Production build (frontend compiled into the binary)
 RCON ──────────┐
                ├──> ingest ──> events (append-only) ──> projections ──> API ──> React SPA
 FTP/SFTP logs ─┘                    │
-                                    └──> notifications (outbox) ──> drain job ──> Discord
+                                    └──> deaths ──> obituary-generate ──> LLM
+                                                          │
+                                    notifications (outbox) ──> drain job ──> Discord
 ```
 
 Everything on a timer is a registered job in `internal/scheduler`. Everything
@@ -117,6 +119,53 @@ assumption when adding a source:
 be allowed and then sit in the login queue indefinitely; two observed players
 never got out of it.
 
+**Ingest records deaths; it does not announce them.** `applyDeath` writes the
+row and stops. Announcement is the `obituary-generate` job's, for two reasons
+that are easy to undo by accident:
+
+- Alerting from `applyDeath` means alerting from whichever of the two log files
+  arrived first, which is half a record — the pvp flag without hours survived,
+  or the reverse. Waiting out `DeathMergeWindow` gets the merged one.
+- Writing an obituary is a network call, and nothing on the ingest goroutine
+  may block on a remote service.
+
+The `deaths` table is the queue: durable, written in the ingest transaction,
+and derivable from `events`, so a prompt change can be applied retroactively by
+deleting `obituaries` rows. There is no claim step because the scheduler
+already serialises runs; a crash mid-generation costs one wasted model call.
+`internal/ingest/logsync_test.go` asserts a sync leaves the outbox empty.
+
+**A death is announced once, as an obituary *or* a plain embed — never both.**
+`player.obituary` and `player.death` are alternatives for the same occurrence.
+Whenever generation is impossible — no API key, no persona, a model refusal, or
+attempts exhausted — the job falls back to the plain embed. That fallback is
+what makes the feature safe to switch on: a death is never silently
+unannounced, and an operator with no key sees exactly the behaviour necroLog
+had before obituaries existed.
+
+**A model refusal is permanent, not retryable.** The same prompt earns the same
+refusal, so retrying only spends the death's remaining attempts on a foregone
+conclusion. Note the shape of a refusal: HTTP 200 with an empty content array.
+Code that reaches for the first content block panics on the first prompt that
+trips a classifier — and player-chosen names are attacker-controlled, so one
+eventually will.
+
+**Test notifications must never go through the outbox.** The outbox is keyed on
+`dedupe_key`, and that key names the real-world occurrence. A test event
+enqueued under `obituary:<player>:<ts>` would claim that key permanently, so
+when the player actually died at that instant the genuine alert would be
+silently swallowed as a duplicate — no error, no log line, just a death that
+never got announced. `internal/api/test_handler.go` therefore renders and posts
+directly, and writes to no table at all. There is a regression test for this.
+
+**Player names reach the LLM prompt, so they are treated as untrusted data.**
+A player names their own survivor, and that name travels from a log file into
+the prompt with nothing in between. Three layers, none sufficient alone: the
+prompt frames the record block as data; `sanitize()` strips the delimiter and
+control characters so a value cannot close the block or forge a field; and the
+Discord sink's empty `allowed_mentions` means even a successful injection
+cannot ping anyone. Keep all three.
+
 **The `/*` SPA route stays outside the `RequireAuth` group.** It serves the
 login page; gating it makes logging in impossible. It also rewrites misses to
 `/`, not `/index.html` — `http.FileServer` redirects `/index.html` to `./`,
@@ -153,6 +202,14 @@ internal/
   scheduler/
     scheduler.go  Job: one overlap-safe unit of work (TryLock, Status)
     registry.go   Registry: many named jobs, per-job interval, startup jitter
+  llm/          Two-method Provider abstraction over Anthropic and xAI (Grok).
+                anthropic.go uses the official SDK; xai.go is raw net/http
+                against the OpenAI-compatible endpoint. Provider is also the
+                test seam: no test makes a real API call.
+  obituary/     profile.go (what we know) -> prompt.go (pure, injection-safe)
+                -> generate.go (the only network call) -> job.go (the only
+                writer). Splitting them is what lets the test harness preview
+                without persisting anything.
   api/          Thin HTTP handlers. writeJSON/writeError are unexported, so
                 every handler must live in package api.
   server/       chi router + http.Server with graceful shutdown
@@ -179,6 +236,13 @@ Schema lives in `internal/repository/migrations/`. Tables:
 | `ingest_files` | Per-file byte-offset checkpoint for log tailing |
 | `ingest_runs` | Operational history shown on the admin page |
 | `notifications` | Delivery outbox with a unique `dedupe_key` |
+| `personas` | The voice obituaries are written in + the Discord identity they post under |
+| `obituaries` | Projection over `deaths`: the generated prose, or why there isn't any |
+
+Migration `0002` seeds every pre-existing death as `skipped`. Without it, the
+first run after deploying finds the entire death history unannounced and
+replays years of obituaries into Discord in one burst at full API cost. Delete
+a row to write that death up after all.
 
 ## API routes
 
@@ -191,6 +255,10 @@ Under `/api`. Everything except `GET /auth/me` and `POST /login` sits behind
 - `GET /jobs` → job statuses
 - `POST /jobs/{name}/run` → trigger a job (404 unknown, 409 already running)
 - `GET /health` → `200 "ok"` (unauthenticated, outside `/api`)
+- `GET|POST /personas`, `PUT|DELETE /personas/{id}`, `POST /personas/{id}/activate`
+- `POST /deaths/{id}/obituary/regenerate` → clears the row so the job rewrites it
+- `GET /test/config`, `POST /test/obituary`, `POST /test/ping` — the notification
+  harness. None of these write to any table; see the invariant above.
 
 `POST /jobs/{name}/run` runs on the application's background context, not the
 request's. A manual sync must not be torn down mid-transaction because the
@@ -206,7 +274,15 @@ Standard library `testing` only, no frameworks. `-race` is on by default in
   a game patch, so it gets the most coverage.
 - `internal/repository/db_test.go` covers migration idempotency, checksum
   rejection, foreign-key enforcement, and event dedupe.
-- Notification tests use a fake `Sink` — never a real webhook.
+- Notification tests use a fake `Sink` — never a real webhook. LLM tests use a
+  fake `llm.Provider` or an `httptest` server — never a real model. Nothing in
+  the suite spends money or posts to Discord.
+- `internal/api/test_handler_test.go` asserts the harness writes zero rows and
+  that a real death for the same player still enqueues afterwards. That is the
+  regression the harness's design exists to prevent.
+- `internal/obituary/prompt_test.go` feeds hostile display names through
+  `BuildPrompt` and asserts they cannot escape the record block. Add a case
+  when you add a field.
 
 ## Local development
 
@@ -242,11 +318,22 @@ Committed fixtures use the `203.0.113.0/24` documentation range.
 
 See `.env.example`; every knob is documented there. The shape:
 `RCON_*` (live state), `FTP_*` + `PZ_LOG_DIR` + `LOG_ARCHIVE_*` (history),
-`NOTIFY_*` + `DISCORD_*` (alerting), and the HTTP/storage basics.
+`NOTIFY_*` + `DISCORD_*` (alerting), `OBITUARY_*` + the provider API keys
+(written announcements), and the HTTP/storage basics.
 
-Empty `RCON_HOST` disables live polling; empty `FTP_HOST` disables log ingest.
-Disabled sources still appear as manual-only jobs on the admin page rather
-than vanishing — a missing data source should be visible, not invisible.
+Empty `RCON_HOST` disables live polling; empty `FTP_HOST` disables log ingest;
+an unset provider key disables obituary generation. Disabled sources still
+appear as manual-only jobs on the admin page rather than vanishing — a missing
+data source should be visible, not invisible. `obituary-generate` is registered
+unconditionally for the same reason, and because it is what announces deaths
+whether or not it can write them up first.
+
+`OBITUARY_PROVIDER` picks `anthropic` or `xai`. Each reads its own conventional
+key (`ANTHROPIC_API_KEY` / `XAI_API_KEY`), so both can be set at once and
+switching is a one-variable change. The provider is deployment config rather
+than part of a persona: a key is a secret, a persona is content, and the two
+have different lifecycles. The admin page's harness can override the provider
+for a single run so both voices can be compared without a redeploy.
 
 ## Deployment (Fly.io)
 
@@ -254,6 +341,7 @@ than vanishing — a missing data source should be visible, not invisible.
 background job, so nothing gets ingested and no alert ever fires.
 
 Secrets (`RCON_PASSWORD`, `FTP_PASS`, `DISCORD_WEBHOOK_URL`,
+`DISCORD_TEST_WEBHOOK_URL`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`,
 `DASHBOARD_PASSWORD`) go through `fly secrets set`, never `fly.toml [env]`.
 The SQLite file lives on the mounted volume at `/data`, and so does
 `LOG_ARCHIVE_DIR` — an archive on ephemeral disk is wiped by the deploys it

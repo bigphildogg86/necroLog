@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -17,9 +18,30 @@ const (
 	colorRecovery = 0x4ade80
 )
 
+// defaultUsername is who posts when an event carries no persona of its own.
+const defaultUsername = "necroLog"
+
+// Discord's own limits. Exceeding either is a 400, which the dispatcher treats
+// as permanent -- so an over-long body would burn every delivery attempt and
+// drop the message rather than degrade it. Clamping matters more now that LLM
+// prose lands in the embed description: a model that ignores its word limit
+// must not be able to silence an alert.
+const (
+	maxDescriptionLen = 4096
+	maxFields         = 25
+	maxFieldValueLen  = 1024
+)
+
 type webhookPayload struct {
-	Username string  `json:"username,omitempty"`
-	Embeds   []embed `json:"embeds"`
+	Username string `json:"username,omitempty"`
+
+	// AvatarURL overrides the webhook's configured avatar for this message.
+	// Per-message username and avatar overrides are the reason this project
+	// uses a webhook rather than a bot: a bot's identity is global and
+	// rate limited, so one obituary persona would mean one bot.
+	AvatarURL string `json:"avatar_url,omitempty"`
+
+	Embeds []embed `json:"embeds"`
 
 	// AllowedMentions is always non-nil with an empty Parse list, which
 	// disables every mention Discord would otherwise infer from the text.
@@ -55,13 +77,35 @@ type embedFooter struct {
 	Text string `json:"text"`
 }
 
+// Render returns the exact JSON body Send would POST for this event, without
+// sending it.
+//
+// This is what lets the admin page's test harness show a full obituary round
+// trip -- prompt, prose, and the payload that would hit Discord -- as a dry
+// run that costs one model call and no message.
+func (s *Sink) Render(e notify.Event) ([]byte, error) {
+	return json.MarshalIndent(s.buildPayload(e), "", "  ")
+}
+
 // buildPayload renders an event. It is pure: same event and config in, same
 // bytes out, no clock and no network. That is what makes the rendering
 // testable without a webhook.
 func (s *Sink) buildPayload(e notify.Event) webhookPayload {
+	if len(e.Fields) > maxFields {
+		e.Fields = e.Fields[:maxFields]
+	}
 	fields := make([]embedField, 0, len(e.Fields))
 	for _, f := range e.Fields {
-		fields = append(fields, embedField{Name: f.Name, Value: f.Value, Inline: f.Inline})
+		fields = append(fields, embedField{
+			Name:   f.Name,
+			Value:  truncate(f.Value, maxFieldValueLen),
+			Inline: f.Inline,
+		})
+	}
+
+	username := e.Username
+	if username == "" {
+		username = defaultUsername
 	}
 
 	url := e.URL
@@ -74,10 +118,11 @@ func (s *Sink) buildPayload(e notify.Event) webhookPayload {
 	}
 
 	p := webhookPayload{
-		Username: "necroLog",
+		Username:  username,
+		AvatarURL: e.AvatarURL,
 		Embeds: []embed{{
 			Title:       e.Title,
-			Description: e.Body,
+			Description: truncate(e.Body, maxDescriptionLen),
 			URL:         url,
 			Color:       colorFor(e),
 			Fields:      fields,
@@ -99,7 +144,7 @@ func (s *Sink) buildPayload(e notify.Event) webhookPayload {
 
 func colorFor(e notify.Event) int {
 	switch e.Kind {
-	case notify.KindPlayerDeath:
+	case notify.KindPlayerDeath, notify.KindPlayerObituary:
 		return colorDeath
 	case notify.KindServerUp:
 		return colorRecovery
@@ -112,6 +157,21 @@ func colorFor(e notify.Event) int {
 	default:
 		return colorInfo
 	}
+}
+
+// truncate cuts s to at most limit runes, appending an ellipsis when it had to
+// cut. Counting runes rather than bytes matters because Discord's limits are
+// in characters, and a byte-wise cut can also split a multi-byte rune and
+// produce invalid UTF-8 in the JSON body.
+func truncate(s string, limit int) string {
+	if len(s) <= limit { // fast path: byte length bounds rune count
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 func timestamp(t time.Time) string {

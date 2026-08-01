@@ -58,6 +58,7 @@ export interface Skill {
 }
 
 export interface Death {
+  id: number
   died_at: Millis
   is_pvp: boolean
   cause?: string
@@ -66,6 +67,12 @@ export interface Death {
   y?: number
   player_id?: string
   display_name?: string
+  /**
+   * The generated obituary, absent when none was written — either because
+   * generation is disabled, or because it failed and the death fell back to
+   * the plain embed.
+   */
+  obituary?: string
 }
 
 export interface PlayerDetail {

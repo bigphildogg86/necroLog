@@ -213,7 +213,8 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 
 	deathItems := make([]map[string]any, 0, len(deaths))
 	for _, d := range deaths {
-		deathItems = append(deathItems, deathJSON(d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y))
+		deathItems = append(deathItems,
+			deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.Obituary))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -241,7 +242,7 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]map[string]any, 0, len(rows))
 	for _, d := range rows {
-		item := deathJSON(d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y)
+		item := deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.Obituary)
 		item["player_id"] = d.PlayerID
 		item["display_name"] = d.DisplayName
 		items = append(items, item)
@@ -333,8 +334,17 @@ func playerJSON(p sqlitedb.Player) map[string]any {
 	}
 }
 
-func deathJSON(diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64) map[string]any {
+// deathJSON shapes one death for the API.
+//
+// id is included because a death has to be addressable: regenerating its
+// obituary is a call against that id. obituary is the generated prose, absent
+// when none was written -- either because generation is off, or because it
+// failed and the death fell back to the plain embed.
+func deathJSON(
+	id, diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64, obituary sql.NullString,
+) map[string]any {
 	item := map[string]any{
+		"id":      id,
 		"died_at": diedAt,
 		"is_pvp":  isPvP == 1,
 	}
@@ -346,6 +356,9 @@ func deathJSON(diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64) m
 	}
 	if x.Valid && y.Valid {
 		item["x"], item["y"] = x.Float64, y.Float64
+	}
+	if obituary.Valid && obituary.String != "" {
+		item["obituary"] = obituary.String
 	}
 	return item
 }

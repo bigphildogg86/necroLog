@@ -66,6 +66,30 @@ type Notification struct {
 	DeliveredAt sql.NullInt64 `db:"delivered_at" json:"delivered_at"`
 }
 
+type Obituary struct {
+	DeathID     int64         `db:"death_id" json:"death_id"`
+	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
+	Status      string        `db:"status" json:"status"`
+	Body        string        `db:"body" json:"body"`
+	Provider    string        `db:"provider" json:"provider"`
+	Model       string        `db:"model" json:"model"`
+	Attempts    int64         `db:"attempts" json:"attempts"`
+	LastError   string        `db:"last_error" json:"last_error"`
+	CreatedAt   int64         `db:"created_at" json:"created_at"`
+	GeneratedAt sql.NullInt64 `db:"generated_at" json:"generated_at"`
+}
+
+type Persona struct {
+	ID           int64  `db:"id" json:"id"`
+	Name         string `db:"name" json:"name"`
+	Username     string `db:"username" json:"username"`
+	AvatarUrl    string `db:"avatar_url" json:"avatar_url"`
+	SystemPrompt string `db:"system_prompt" json:"system_prompt"`
+	Active       int64  `db:"active" json:"active"`
+	CreatedAt    int64  `db:"created_at" json:"created_at"`
+	UpdatedAt    int64  `db:"updated_at" json:"updated_at"`
+}
+
 type Player struct {
 	ID              string `db:"id" json:"id"`
 	DisplayName     string `db:"display_name" json:"display_name"`

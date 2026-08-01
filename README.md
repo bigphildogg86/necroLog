@@ -25,16 +25,19 @@ are structural, not conventions — see `docs/DATA-SOURCES.md`.
 RCON ──────────┐
                ├──> ingest ──> events (append-only) ──> projections ──> API ──> React SPA
 log files ─────┘                    │
-  (SFTP/FTP)                        └──> notifications (outbox) ──> drain ──> Discord
+  (SFTP/FTP)                        └──> deaths ──> obituary-generate ──> LLM
+                                                          │
+                                    notifications (outbox) ──> drain ──> Discord
 ```
 
-Four background jobs, all visible and manually triggerable on the System page:
+Five background jobs, all visible and manually triggerable on the System page:
 
 | Job | Default | What it does |
 |---|---|---|
 | `rcon-poll` | 60s | Live player list, uptime timeseries, server up/down alerts |
 | `log-sync` | 5m | Tails log files past a byte checkpoint; sessions, deaths, skills |
 | `log-archive` | 6h | Mirrors raw log files locally before the game server rotates them |
+| `obituary-generate` | 30s | Writes up settled deaths and queues the announcement |
 | `notify-drain` | 30s | Delivers queued notifications to Discord |
 
 Everything ingested lands in an append-only `events` table first, keyed on
@@ -92,20 +95,61 @@ The ones most likely to bite:
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
 | `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
 | `PUBLIC_BASE_URL` | Without it, Discord embeds drop their links rather than shipping broken ones. |
+| `OBITUARY_PROVIDER` | `anthropic` or `xai`. Each reads its own key, so both can be set and switching is one variable. |
+| `DISCORD_TEST_WEBHOOK_URL` | A dev channel for the test harness. Not a second sink — live traffic is never mirrored to it. |
 
 ## Notifications
 
 Alerts go through a database-backed outbox before any network call. Producers
-enqueue inside the same transaction as the ingest that produced them, so a
-crash or a deploy between "death recorded" and "death announced" loses nothing
-and never double-posts.
+enqueue inside the same transaction as the fact that produced them, so a crash
+or a deploy between "death recorded" and "death announced" loses nothing and
+never double-posts.
 
-Event kinds: `player.death`, `player.join`, `player.leave`, `server.up`,
-`server.down`, `ingest.failed`. Adding a channel means implementing
-`notify.Sink`; enabling an alert is a config change.
+Event kinds: `player.death`, `player.obituary`, `player.join`, `player.leave`,
+`server.up`, `server.down`, `ingest.failed`. Adding a channel means
+implementing `notify.Sink`; enabling an alert is a config change.
 
 Set `DISCORD_WEBHOOK_URL` to turn on delivery. With it unset, events are still
 recorded — you just get no messages.
+
+## Obituaries
+
+A death can be announced as a short written obituary in a persona you configure
+on the System page, posted under that persona's own name and avatar.
+
+Set `ANTHROPIC_API_KEY` or `XAI_API_KEY` (matching `OBITUARY_PROVIDER`) to turn
+it on. The `obituary-generate` job gathers what the server knows about the
+player — playtime, sessions, best skills, how this death compares to their
+previous ones — asks the model for a few sentences, and queues the result.
+
+Everything degrades to the plain embed:
+
+- No API key, or no persona configured → the terse embed, exactly as before.
+- The model refuses, errors repeatedly, or returns nothing → the terse embed.
+
+A death is announced once, as one or the other. It is never silently dropped.
+
+Two details worth knowing:
+
+- Generation waits ~10s after a death before running, because the same death is
+  logged twice by two different files and only the merged record carries both
+  the PvP flag and the hours survived.
+- Player names are attacker-controlled — a player picks their own — so they
+  reach the model inside a delimited block marked as data, with the delimiter
+  and control characters stripped, and Discord mentions disabled regardless.
+
+### Testing it
+
+The System page has a harness: pick a player, optionally override the death
+details, and either **Preview** (generate and show the prompt, the prose, and
+the exact Discord payload, posting nothing) or **Send to dev channel**. You can
+also override the provider per run, to compare both voices.
+
+Nothing the harness does is recorded — no death, no obituary, and nothing in
+the outbox. That last one matters: a test event written to the outbox would
+claim that death's dedupe key and silently swallow the real alert later.
+
+Posting to the live channel is possible but requires an explicit confirmation.
 
 ## API
 
@@ -135,7 +179,8 @@ fly volumes create necrolog_data --size 1 --region lax
 fly secrets set \
   RCON_HOST=... RCON_PASSWORD=... \
   FTP_HOST=... FTP_USER=... FTP_PASS=... \
-  DASHBOARD_PASSWORD=... DISCORD_WEBHOOK_URL=...
+  DASHBOARD_PASSWORD=... DISCORD_WEBHOOK_URL=... \
+  ANTHROPIC_API_KEY=...          # or XAI_API_KEY, matching OBITUARY_PROVIDER
 gh secret set FLY_API_TOKEN --body "$(fly tokens create deploy -x 999999h)"
 ```
 

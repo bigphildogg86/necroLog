@@ -10,19 +10,23 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
+
+	"github.com/Dmetrikx/necrolog/internal/llm"
 )
 
 // Config is the whole application configuration, grouped by subsystem.
 type Config struct {
-	Server Server
-	RCON   RCON
-	Files  Files
-	Notify Notify
+	Server   Server
+	RCON     RCON
+	Files    Files
+	Notify   Notify
+	Obituary Obituary
 }
 
 // Server covers the HTTP listener, storage, and dashboard auth.
@@ -134,10 +138,64 @@ type Discord struct {
 	WebhookURL  string // empty disables the sink (nil-as-no-op)
 	MentionRole string // role id pinged on Critical events; empty = no ping
 	MaxPerDrain int    // embeds posted per drain before an overflow summary
+
+	// TestWebhookURL is a second channel used only by the admin page's test
+	// harness. It is deliberately NOT registered as a sink: a sink receives
+	// every real notification, which would double-post the live channel's
+	// traffic into the dev one.
+	TestWebhookURL string
 }
 
 // Enabled reports whether the Discord sink should be constructed.
 func (d Discord) Enabled() bool { return d.WebhookURL != "" }
+
+// TestEnabled reports whether the test harness has somewhere to post.
+func (d Discord) TestEnabled() bool { return d.TestWebhookURL != "" }
+
+// Obituary configures LLM-written death announcements.
+//
+// The provider is deployment configuration rather than part of a persona: an
+// API key is a secret, a persona is content, and the two have different
+// lifecycles. Which provider is active is surfaced on the admin page, and the
+// test harness can override it for a single run so both voices can be compared
+// without a redeploy.
+type Obituary struct {
+	// Provider is "anthropic" or "xai". See internal/llm.
+	Provider string
+
+	// APIKey is the key for the selected provider. Empty disables generation
+	// entirely: deaths still get announced, just with the plain embed. That
+	// is the same degradation an unset RCON_HOST or FTP_HOST gets.
+	APIKey string
+
+	// Keys holds every provider's key, not just the active one, so the admin
+	// page's test harness can try the other vendor for a single request. Both
+	// providers read their own conventional env var, so having both set is
+	// normal rather than a misconfiguration.
+	Keys map[string]string
+
+	Model     string
+	MaxTokens int
+
+	// Interval is how often the obituary-generate job runs. <= 0 disables the
+	// schedule (manual only), consistent with the other jobs.
+	Interval time.Duration
+
+	// MaxPerRun caps deaths handled per tick. This is the cost ceiling: a
+	// backlog drains at MaxPerRun per Interval instead of all at once.
+	MaxPerRun int
+
+	// MaxAttempts is how many times a death may fail generation before it
+	// falls back to the plain embed and stops being retried.
+	MaxAttempts int
+}
+
+// Enabled reports whether obituary generation should run. A configured
+// provider with no key is "off", not "broken" -- see APIKey.
+func (o Obituary) Enabled() bool { return o.APIKey != "" }
+
+// KeyFor returns the API key for any provider, not just the active one.
+func (o Obituary) KeyFor(provider string) string { return o.Keys[provider] }
 
 // IsDevelopment reports whether we're running outside production. Controls the
 // Secure flag on the session cookie.
@@ -204,6 +262,12 @@ func Load() (*Config, error) {
 		}
 	}
 
+	obituaryProvider := strings.ToLower(str("OBITUARY_PROVIDER", llm.ProviderAnthropic))
+	obituaryKeys := make(map[string]string, len(llm.Providers()))
+	for _, p := range llm.Providers() {
+		obituaryKeys[p] = str(obituaryKeyEnv(p), "")
+	}
+
 	protocol := strings.ToLower(str("FTP_PROTOCOL", "ftp"))
 	// Default the port to the protocol's convention so an SFTP host isn't
 	// silently dialed on 21.
@@ -249,10 +313,23 @@ func Load() (*Config, error) {
 			ServerDownAfter:   num("NOTIFY_SERVER_DOWN_AFTER", 3),
 			IngestFailedAfter: num("NOTIFY_INGEST_FAILED_AFTER", 3),
 			Discord: Discord{
-				WebhookURL:  str("DISCORD_WEBHOOK_URL", ""),
-				MentionRole: str("DISCORD_MENTION_ROLE_ID", ""),
-				MaxPerDrain: num("DISCORD_MAX_PER_DRAIN", 10),
+				WebhookURL:     str("DISCORD_WEBHOOK_URL", ""),
+				MentionRole:    str("DISCORD_MENTION_ROLE_ID", ""),
+				MaxPerDrain:    num("DISCORD_MAX_PER_DRAIN", 10),
+				TestWebhookURL: str("DISCORD_TEST_WEBHOOK_URL", ""),
 			},
+		},
+		Obituary: Obituary{
+			Provider: obituaryProvider,
+			// Both keys can be set at once so switching providers is a
+			// one-variable change rather than a secrets rotation.
+			APIKey:      obituaryKeys[obituaryProvider],
+			Keys:        obituaryKeys,
+			Model:       str("OBITUARY_MODEL", llm.DefaultModel(obituaryProvider)),
+			MaxTokens:   num("OBITUARY_MAX_TOKENS", 2048),
+			Interval:    dur("OBITUARY_INTERVAL", 30*time.Second),
+			MaxPerRun:   num("OBITUARY_MAX_PER_RUN", 5),
+			MaxAttempts: num("OBITUARY_MAX_ATTEMPTS", 3),
 		},
 	}
 
@@ -312,6 +389,28 @@ func (c *Config) validate() []error {
 		errs = append(errs, errors.New("DISCORD_MAX_PER_DRAIN must be at least 1"))
 	}
 
+	if !slices.Contains(llm.Providers(), c.Obituary.Provider) {
+		errs = append(errs, fmt.Errorf(
+			"OBITUARY_PROVIDER: %q must be one of %v", c.Obituary.Provider, llm.Providers()))
+	}
+	if c.Obituary.Enabled() {
+		// Only checked when a key is present. An unset key means the feature
+		// is off, which is a valid configuration -- deaths fall back to the
+		// plain embed rather than going unannounced.
+		if c.Obituary.Model == "" {
+			errs = append(errs, errors.New("OBITUARY_MODEL must not be empty"))
+		}
+		if c.Obituary.MaxTokens < 1 {
+			errs = append(errs, errors.New("OBITUARY_MAX_TOKENS must be at least 1"))
+		}
+		if c.Obituary.MaxPerRun < 1 {
+			errs = append(errs, errors.New("OBITUARY_MAX_PER_RUN must be at least 1"))
+		}
+		if c.Obituary.MaxAttempts < 1 {
+			errs = append(errs, errors.New("OBITUARY_MAX_ATTEMPTS must be at least 1"))
+		}
+	}
+
 	if c.Server.PublicBaseURL != "" &&
 		!strings.HasPrefix(c.Server.PublicBaseURL, "http://") &&
 		!strings.HasPrefix(c.Server.PublicBaseURL, "https://") {
@@ -319,6 +418,18 @@ func (c *Config) validate() []error {
 	}
 
 	return errs
+}
+
+// obituaryKeyEnv maps a provider to the environment variable holding its key.
+// Each provider keeps its own conventional name so an existing ANTHROPIC_API_KEY
+// or XAI_API_KEY in the environment is picked up without renaming.
+func obituaryKeyEnv(provider string) string {
+	switch provider {
+	case llm.ProviderXAI:
+		return "XAI_API_KEY"
+	default:
+		return "ANTHROPIC_API_KEY"
+	}
 }
 
 func splitCSV(s string) []string {

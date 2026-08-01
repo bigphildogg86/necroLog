@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"path"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
@@ -250,7 +249,7 @@ func (s *LogSyncer) applyEvent(
 		}
 
 	case logs.KindPlayerDied:
-		if err := s.applyDeath(ctx, q, tx, e, id, atMs); err != nil {
+		if err := s.applyDeath(ctx, q, e, id, atMs); err != nil {
 			return 0, err
 		}
 
@@ -263,24 +262,38 @@ func (s *LogSyncer) applyEvent(
 	return 1, nil
 }
 
-// deathMergeWindow is how far apart two death records for the same player can
+// DeathMergeWindow is how far apart two death records for the same player can
 // be and still be the same death.
 //
 // Observed spread between the user.txt and PerkLog.txt records of a single
 // death was up to 3 seconds. 10s is comfortably above that and far below any
 // plausible respawn-and-die-again interval — a player has to load a new
 // character first.
-const deathMergeWindow = 10 * time.Second
+//
+// It is exported because it is also the settling time the obituary job waits
+// out: writing an obituary before the window closes means writing it from
+// whichever half of the record happened to arrive first.
+const DeathMergeWindow = 10 * time.Second
 
-// applyDeath writes the obituary and enqueues its announcement.
+// applyDeath writes the death row. It does NOT announce it.
 //
 // The same death appears in both user.txt (with the pvp flag, no Steam ID)
 // and PerkLog.txt (with hours survived and the Steam ID) seconds apart. A
 // UNIQUE(player_id, died_at) constraint does not catch that because the
 // timestamps genuinely differ, so the records are merged by proximity into a
 // single obituary carrying both sources' facts.
+//
+// Announcement lives in the obituary-generate job instead, for two reasons.
+// Writing an alert here means writing it from whichever log file arrived
+// first, which is a half-record — the pvp flag without the hours survived, or
+// the reverse. And an LLM-written obituary is a network call, which must never
+// happen on this goroutine: the predecessor project ran notify callbacks
+// inline under the sync lock and one slow webhook wedged ingestion for good.
+//
+// The deaths table is the queue. It is durable, written in this transaction,
+// and itself derivable from events.
 func (s *LogSyncer) applyDeath(
-	ctx context.Context, q *sqlitedb.Queries, tx *sql.Tx, e logs.Event, id string, atMs int64,
+	ctx context.Context, q *sqlitedb.Queries, e logs.Event, id string, atMs int64,
 ) error {
 	isPvP := e.Fields["pvp"] == "true"
 
@@ -304,8 +317,8 @@ func (s *LogSyncer) applyDeath(
 	// inserting a second obituary.
 	existing, err := q.FindDeathNear(ctx, sqlitedb.FindDeathNearParams{
 		PlayerID: id,
-		FromTs:   atMs - deathMergeWindow.Milliseconds(),
-		ToTs:     atMs + deathMergeWindow.Milliseconds(),
+		FromTs:   atMs - DeathMergeWindow.Milliseconds(),
+		ToTs:     atMs + DeathMergeWindow.Milliseconds(),
 	})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("find death: %w", err)
@@ -325,9 +338,8 @@ func (s *LogSyncer) applyDeath(
 		}); err != nil {
 			return fmt.Errorf("enrich death: %w", err)
 		}
-		// The alert was already enqueued against the first record's timestamp
-		// and its dedupe key. Re-enqueueing under this line's timestamp would
-		// announce the same death twice.
+		// No announcement here either: the obituary job keys off the death
+		// row, which this call has just completed rather than duplicated.
 		return nil
 	}
 
@@ -345,41 +357,7 @@ func (s *LogSyncer) applyDeath(
 	}); err != nil {
 		return fmt.Errorf("insert death: %w", err)
 	}
-	if err := q.RecomputePlayerTotals(ctx, id); err != nil {
-		return err
-	}
-
-	title := e.Name + " has died"
-	if isPvP {
-		title = e.Name + " was killed by another player"
-	}
-
-	fields := []notify.Field{}
-	if hoursAlive != nil {
-		fields = append(fields, notify.Field{
-			Name:   "Survived",
-			Value:  formatSurvival(*hoursAlive),
-			Inline: true,
-		})
-	}
-	if e.Pos != nil {
-		fields = append(fields, notify.Field{
-			Name:   "Location",
-			Value:  fmt.Sprintf("%.0f, %.0f", e.Pos.X, e.Pos.Y),
-			Inline: true,
-		})
-	}
-
-	_, err = s.store.outbox.EnqueueTx(ctx, tx, notify.Event{
-		Kind:       notify.KindPlayerDeath,
-		Level:      notify.LevelInfo,
-		DedupeKey:  fmt.Sprintf("death:%s:%d", id, atMs),
-		Title:      title,
-		Fields:     fields,
-		URL:        "/players/" + id,
-		OccurredAt: e.At,
-	})
-	return err
+	return q.RecomputePlayerTotals(ctx, id)
 }
 
 // applySkills writes the current levels and records a skill_event for each
@@ -476,24 +454,4 @@ func eventPayload(e logs.Event) any {
 		p["skills"] = e.Skills
 	}
 	return p
-}
-
-func formatSurvival(hours float64) string {
-	if hours < 24 {
-		return fmt.Sprintf("%.0f hours", hours)
-	}
-	days := int(hours / 24)
-	rem := int(hours) % 24
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d day", days)
-	if days != 1 {
-		b.WriteString("s")
-	}
-	if rem > 0 {
-		fmt.Fprintf(&b, ", %d hour", rem)
-		if rem != 1 {
-			b.WriteString("s")
-		}
-	}
-	return b.String()
 }

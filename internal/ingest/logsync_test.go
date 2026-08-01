@@ -196,9 +196,22 @@ func TestSync_MergesDuplicateDeathRecords(t *testing.T) {
 		t.Errorf("choopatroopa has %d deaths, want 2", n)
 	}
 
+	// Ingest records deaths; it does not announce them. Announcement is the
+	// obituary-generate job's job, for two reasons worth not undoing:
+	//
+	//   - Alerting here means alerting from whichever of the two log files
+	//     arrived first, which is half a record.
+	//   - Generating an obituary is a network call, and nothing on this
+	//     goroutine may do I/O.
+	//
+	// So a sync must leave the outbox untouched.
 	if got := count(t, db,
-		`SELECT COUNT(*) FROM notifications WHERE kind = ?`, notify.KindPlayerDeath); got != 3 {
-		t.Errorf("%d death alerts queued, want 3 (one per real death)", got)
+		`SELECT COUNT(*) FROM notifications WHERE kind IN (?, ?)`,
+		notify.KindPlayerDeath, notify.KindPlayerObituary); got != 0 {
+		t.Errorf("%d death alerts queued by ingest, want 0", got)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM deaths`); got != 3 {
+		t.Errorf("%d deaths recorded, want 3 (the queue the obituary job reads)", got)
 	}
 }
 

@@ -19,6 +19,8 @@ type Deps struct {
 	AuthHandler *api.AuthHandler
 	OpsHandler  *api.OpsHandler
 	Dashboard   *api.DashboardHandler
+	Personas    *api.PersonaHandler
+	Testing     *api.TestHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -66,8 +68,29 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/{id}", d.Dashboard.Player)
 			})
 
-			r.Get("/deaths", d.Dashboard.Deaths)
+			r.Route("/deaths", func(r chi.Router) {
+				r.Get("/", d.Dashboard.Deaths)
+				r.Post("/{id}/obituary/regenerate", d.Testing.RegenerateObituary)
+			})
 			r.Get("/events", d.Dashboard.Events)
+
+			r.Route("/personas", func(r chi.Router) {
+				r.Get("/", d.Personas.List)
+				r.Post("/", d.Personas.Create)
+				r.Put("/{id}", d.Personas.Update)
+				r.Delete("/{id}", d.Personas.Delete)
+				r.Post("/{id}/activate", d.Personas.Activate)
+			})
+
+			// The notification harness. Every route here renders and posts
+			// directly; none of them write to the outbox. A test event
+			// enqueued under a real dedupe_key would permanently suppress the
+			// genuine alert for that occurrence.
+			r.Route("/test", func(r chi.Router) {
+				r.Get("/config", d.Testing.Config)
+				r.Post("/obituary", d.Testing.Obituary)
+				r.Post("/ping", d.Testing.Ping)
+			})
 		})
 	})
 

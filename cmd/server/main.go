@@ -12,8 +12,10 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/config"
 	"github.com/Dmetrikx/necrolog/internal/ingest"
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
+	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	"github.com/Dmetrikx/necrolog/internal/notify/discord"
+	"github.com/Dmetrikx/necrolog/internal/obituary"
 	"github.com/Dmetrikx/necrolog/internal/rcon"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/scheduler"
@@ -60,11 +62,22 @@ func main() {
 	// into a nil queue. discord.New returns nil when unconfigured, and the
 	// dispatcher drops nil sinks — an unconfigured channel is not an error.
 	outbox := notify.NewOutbox(db, cfg.Notify.EnabledKinds)
-	dispatcher := notify.NewDispatcher(outbox, logger, discord.New(discord.Config{
+	prodSink := discord.New(discord.Config{
 		WebhookURL:  cfg.Notify.Discord.WebhookURL,
 		MentionRole: cfg.Notify.Discord.MentionRole,
 		BaseURL:     cfg.Server.PublicBaseURL,
-	}))
+	})
+
+	// The test webhook is built here but deliberately NOT registered with the
+	// dispatcher. A sink receives every notification, so registering it would
+	// mirror all live traffic into the dev channel. Only the admin page's test
+	// harness posts to it, and only on request.
+	testSink := discord.New(discord.Config{
+		WebhookURL: cfg.Notify.Discord.TestWebhookURL,
+		BaseURL:    cfg.Server.PublicBaseURL,
+	})
+
+	dispatcher := notify.NewDispatcher(outbox, logger, prodSink)
 	if sinks := dispatcher.SinkNames(); len(sinks) == 0 {
 		slog.Warn("no notification sinks configured — events are recorded but not delivered")
 	} else {
@@ -114,6 +127,37 @@ func main() {
 		slog.Warn("log ingest disabled: FTP_HOST not set")
 	}
 
+	// ── Obituaries ───────────────────────────────────────────────────────────
+	// This job announces deaths, whether or not it can write them up first.
+	// It is registered unconditionally: with no API key it falls back to the
+	// plain embed, which is exactly what necroLog did before obituaries
+	// existed. Registering it only when enabled would mean an unset key
+	// silently stops deaths being announced at all.
+	provider, err := llm.New(llm.Config{
+		Provider:  cfg.Obituary.Provider,
+		APIKey:    cfg.Obituary.APIKey,
+		Model:     cfg.Obituary.Model,
+		MaxTokens: cfg.Obituary.MaxTokens,
+	})
+	if err != nil {
+		slog.Error("invalid obituary provider", "err", err)
+		os.Exit(1)
+	}
+	generator := obituary.NewGenerator(provider)
+	if generator.Enabled() {
+		slog.Info("obituary generation enabled",
+			"provider", cfg.Obituary.Provider, "model", cfg.Obituary.Model)
+	} else {
+		slog.Warn("obituary generation disabled: no API key for provider " +
+			cfg.Obituary.Provider + " — deaths get the plain embed")
+	}
+
+	obituaryJob := obituary.NewJob(db, outbox, generator, obituary.Options{
+		MaxPerRun:   cfg.Obituary.MaxPerRun,
+		MaxAttempts: cfg.Obituary.MaxAttempts,
+	}, logger)
+	jobs.Register("obituary-generate", cfg.Obituary.Interval, obituaryJob.Run)
+
 	jobs.Start(bgCtx)
 
 	// ── Auth ──────────────────────────────────────────────────────────────────
@@ -128,6 +172,24 @@ func main() {
 	authHandler := api.NewAuthHandler(authCfg, sessions)
 	opsHandler := api.NewOpsHandler(bgCtx, jobs)
 	dashboard := api.NewDashboardHandler(db)
+	personas := api.NewPersonaHandler(db)
+	testing := api.NewTestHandler(api.TestDeps{
+		DB:                 db,
+		Generator:          generator,
+		ProdSink:           prodSink,
+		TestSink:           testSink,
+		ConfiguredProvider: cfg.Obituary.Provider,
+		// Lets the harness try the other vendor for one request, so both
+		// voices can be compared without a redeploy. Each provider reads its
+		// own conventional key, so both can be configured at once.
+		ProviderFor: func(name string) (llm.Provider, error) {
+			return llm.New(llm.Config{
+				Provider:  name,
+				APIKey:    cfg.Obituary.KeyFor(name),
+				MaxTokens: cfg.Obituary.MaxTokens,
+			})
+		},
+	})
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
 	router := server.NewRouter(server.Deps{
@@ -136,6 +198,8 @@ func main() {
 		AuthHandler: authHandler,
 		OpsHandler:  opsHandler,
 		Dashboard:   dashboard,
+		Personas:    personas,
+		Testing:     testing,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

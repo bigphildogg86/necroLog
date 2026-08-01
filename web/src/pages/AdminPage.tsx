@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { opsApi } from '@/api/ops'
 import { necrologApi } from '@/api/necrolog'
+import NotificationTester from '@/components/NotificationTester'
+import PersonaEditor from '@/components/PersonaEditor'
 import { useFetch } from '@/hooks/useFetch'
 import { formatTime } from '@/lib/format'
 import type { JobStatus } from '@/types/ops'
@@ -60,6 +62,10 @@ export default function AdminPage() {
   const { data: version } = useFetch(() => opsApi.version(), [])
   const { data: runs, reload: reloadRuns } = useFetch(() => necrologApi.ingestRuns(), [])
   const [runError, setRunError] = useState<string | null>(null)
+
+  // Bumped whenever a persona is saved, so the tester re-reads the list
+  // instead of offering a persona that no longer exists.
+  const [personaVersion, setPersonaVersion] = useState(0)
 
   async function run(name: string) {
     setRunError(null)
@@ -122,6 +128,9 @@ export default function AdminPage() {
           </div>
         )}
       </div>
+
+      <PersonaEditor onChange={() => setPersonaVersion((v) => v + 1)} />
+      <NotificationTester personaVersion={personaVersion} />
 
       <div>
         <h2 className={styles.pageTitle}>Recent ingest runs</h2>

@@ -38,12 +38,17 @@ const (
 // so they are part of the operator-facing contract — renaming one silently
 // disables whatever an operator had enabled.
 const (
-	KindPlayerDeath  = "player.death"
-	KindPlayerJoin   = "player.join"
-	KindPlayerLeave  = "player.leave"
-	KindServerUp     = "server.up"
-	KindServerDown   = "server.down"
-	KindIngestFailed = "ingest.failed"
+	KindPlayerDeath = "player.death"
+	// KindPlayerObituary is the LLM-written version of a death. It replaces
+	// KindPlayerDeath for a given death rather than accompanying it: the
+	// obituary-generate job emits exactly one of the two, falling back to the
+	// plain kind when generation fails permanently.
+	KindPlayerObituary = "player.obituary"
+	KindPlayerJoin     = "player.join"
+	KindPlayerLeave    = "player.leave"
+	KindServerUp       = "server.up"
+	KindServerDown     = "server.down"
+	KindIngestFailed   = "ingest.failed"
 )
 
 // Field is a labelled detail rendered alongside the event body.
@@ -71,6 +76,17 @@ type Event struct {
 
 	// URL, if set, links back to the relevant dashboard page.
 	URL string `json:"url,omitempty"`
+
+	// Username and AvatarURL override the sink's default identity for this
+	// one message, so an obituary can be posted by the persona that wrote it
+	// rather than by "necroLog". Sinks that have no notion of a per-message
+	// identity ignore both.
+	//
+	// Both are omitempty because the whole Event is JSON-marshalled into
+	// notifications.payload: rows enqueued before these fields existed must
+	// still round-trip.
+	Username  string `json:"username,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
 
 	OccurredAt time.Time `json:"occurred_at"`
 }

@@ -103,9 +103,14 @@ export default function PlayerDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {deaths.map((d, i) => (
-                  <tr key={i}>
-                    <td className={styles.muted}>{formatTime(d.died_at)}</td>
+                {deaths.map((d) => (
+                  <tr key={d.id}>
+                    <td className={styles.muted}>
+                      {formatTime(d.died_at)}
+                      {/* Prose belongs under the row, not squeezed into a
+                          column of its own. */}
+                      {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
+                    </td>
                     <td>
                       {d.is_pvp ? (
                         <span className={`${styles.badge} ${styles.badgeError}`}>PvP</span>

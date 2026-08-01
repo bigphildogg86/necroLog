@@ -187,3 +187,155 @@
   background: rgba(239, 68, 68, 0.08);
   font-size: 0.9rem;
 }
+
+/* Forms */
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.hint {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.input,
+.textarea,
+.select {
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  width: 100%;
+}
+
+.input:focus,
+.textarea:focus,
+.select:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -1px;
+}
+
+.input:disabled,
+.textarea:disabled,
+.select:disabled {
+  opacity: 0.55;
+}
+
+.textarea {
+  min-height: 160px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.checkboxRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+/* Layout helpers */
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sectionTitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+/* Danger surface: the live channel is visually distinct from the dev one, in
+   text as well as color, so the difference survives a color-blind reader and
+   a greyscale screenshot. */
+
+.buttonDanger {
+  background: var(--color-danger);
+  color: #fff;
+}
+
+.buttonDanger:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+.warning {
+  color: #fbbf24;
+  padding: 10px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: var(--radius);
+  background: rgba(251, 191, 36, 0.08);
+  font-size: 0.85rem;
+}
+
+.success {
+  color: #4ade80;
+  padding: 10px 14px;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  border-radius: var(--radius);
+  background: rgba(74, 222, 128, 0.08);
+  font-size: 0.85rem;
+}
+
+/* Generated prose, wherever an obituary is shown. */
+
+.prose {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--color-text);
+  border-left: 2px solid var(--color-border);
+  padding-left: 12px;
+  white-space: pre-wrap;
+}
+
+.pre {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 12px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 320px;
+  margin: 0;
+}
+
+.avatarPreview {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}

@@ -134,16 +134,27 @@ UPDATE deaths SET
 WHERE id = sqlc.arg(id);
 
 -- name: ListDeaths :many
+-- The obituary comes along for the ride so the dashboard can show the prose
+-- without a second round trip per row. It is NULL until the obituary-generate
+-- job writes one, and stays NULL for a death that fell back to the plain
+-- embed.
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name
-FROM deaths d JOIN players p ON p.id = d.player_id
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
+       o.body AS obituary
+FROM deaths d
+JOIN players p ON p.id = d.player_id
+LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
 ORDER BY d.died_at DESC
 LIMIT ? OFFSET ?;
 
 -- name: ListDeathsForPlayer :many
-SELECT id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive
-FROM deaths WHERE player_id = ?
-ORDER BY died_at DESC LIMIT ?;
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       o.body AS obituary
+FROM deaths d
+LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
+WHERE d.player_id = ?
+ORDER BY d.died_at DESC LIMIT ?;
 
 -- name: CountDeaths :one
 SELECT COUNT(*) FROM deaths;

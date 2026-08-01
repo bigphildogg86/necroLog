@@ -21,14 +21,17 @@ flowchart LR
         POLL["rcon-poll<br/>every 60s"]
         SYNC["log-sync<br/>every 5m"]
         ARCH["log-archive<br/>every 6h"]
+        OBIT["obituary-generate<br/>every 30s"]
         DRAIN["notify-drain<br/>every 30s"]
     end
 
     EVENTS[("events<br/><b>append-only</b><br/>the spine")]
     PROJ[("players · sessions · deaths<br/>skill_levels · server_pings<br/><i>rebuildable from events</i>")]
+    OBITS[("obituaries<br/><i>projection over deaths</i>")]
     OUTBOX[("notifications<br/><b>outbox</b>")]
     FILES["📁 LOG_ARCHIVE_DIR<br/><i>raw bytes on disk</i>"]
 
+    LLM["Anthropic / xAI<br/><i>writes the obituary</i>"]
     API["HTTP API<br/><code>/api/*</code>"]
     SPA["React dashboard"]
     DISCORD["Discord webhook"]
@@ -45,7 +48,13 @@ flowchart LR
     POLL -.->|"same transaction"| OUTBOX
     SYNC -.->|"same transaction"| OUTBOX
 
+    PROJ -->|"settled deaths<br/>are the queue"| OBIT
+    OBIT <-->|"the only network<br/>call in ingest"| LLM
+    OBIT -.->|"same transaction"| OBITS
+    OBIT -.->|"same transaction"| OUTBOX
+
     PROJ --> API --> SPA
+    OBITS --> API
     OUTBOX --> DRAIN --> DISCORD
 
     FILES -.->|"a parser written<br/>next month"| SYNC
@@ -53,9 +62,9 @@ flowchart LR
     classDef store fill:#1f2937,stroke:#60a5fa,stroke-width:2px,color:#f9fafb
     classDef job fill:#312e81,stroke:#a5b4fc,color:#f9fafb
     classDef out fill:#064e3b,stroke:#6ee7b7,color:#f9fafb
-    class EVENTS,PROJ,OUTBOX,FILES store
-    class POLL,SYNC,ARCH,DRAIN job
-    class API,SPA,DISCORD out
+    class EVENTS,PROJ,OUTBOX,OBITS,FILES store
+    class POLL,SYNC,ARCH,OBIT,DRAIN job
+    class API,SPA,DISCORD,LLM out
 ```
 
 **Why the arrows go this way**
@@ -66,7 +75,19 @@ flowchart LR
 | Projections are derived, never authoritative | You can delete `players` and regenerate it |
 | Alerts are written to `notifications` inside the ingest transaction | A crash between "recorded a death" and "posted it" loses neither |
 | `notify-drain` is the only thing that talks to Discord | One slow webhook can't wedge ingest — enqueueing is a local insert |
+| Deaths are announced by `obituary-generate`, not by `log-sync` | An LLM call never runs on the ingest goroutine, and the obituary sees the *merged* death rather than whichever log file arrived first |
+| `obituaries` is a projection, not a source | Improve the prompt, delete the rows, regenerate — the same bet `events` makes one layer down |
 | Both source arrows point *inward* only | necroLog cannot modify a live game server. No kick, no ban, no save |
+
+Note the two dotted lines out of `obituary-generate`: the obituary row and the
+notification are written in **one transaction**. Committing either alone would
+mean an announced death with nothing recorded, or a recorded one nobody hears
+about.
+
+The test harness on the System page runs the same `LLM` and Discord arrows but
+**none** of the store ones. It writes nothing at all — an event queued through
+the outbox would take that death's dedupe key and silently swallow the real
+alert when the player actually dies.
 
 ---
 
@@ -121,15 +142,24 @@ sequenceDiagram
     Note over K: 05:06:47 [76561...][LvlXLugia][Died][Hours Survived: 41.2]<br/>has: Steam ID ✅ · hours survived ✅ · pvp flag ❌
 
     U->>N: parsed first → INSERT a death row
-    N->>N: enqueue ONE Discord obituary
     K->>N: parsed 3s later
     N->>N: FindDeathNear (±10s window) → row already exists
-    N->>N: enrich it, do NOT enqueue again
+    N->>N: enrich it — now the row has BOTH halves
+    Note over N: ingest stops here. It records deaths; it does not announce them.
+    N->>N: ~10s later, obituary-generate picks up the settled row
+    N->>N: ONE announcement, from the whole record
 ```
 
 A plain `UNIQUE(player_id, died_at)` does **not** catch this — the two
 timestamps genuinely differ. They are merged by *proximity*
-(`deathMergeWindow`, 10s).
+(`DeathMergeWindow`, 10s).
+
+**This is why announcement moved out of ingest.** Alerting at the moment a
+death row is inserted means alerting from whichever file arrived first: the
+PvP flag without the hours survived, or the reverse. Waiting out the merge
+window costs ~30s of latency on a Discord message and buys a complete record —
+which matters far more once the announcement is a written obituary that draws
+on those details.
 
 The same double-logging trap shows up twice more:
 
