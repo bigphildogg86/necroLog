@@ -70,8 +70,15 @@ type Files struct {
 	TLSSkipVerify bool // accept self-signed certs (game panels often use them)
 
 	// LogDir is the remote directory holding the timestamped Project Zomboid
-	// log files (the `Zomboid/Logs` directory).
+	// log files (`Zomboid/Logs` on a vanilla install; `server-data/Logs` on
+	// IndifferentBroccoli).
 	LogDir string
+
+	// TimeZone is how to interpret the timestamps inside log lines. The game
+	// writes them in the host's local zone with no offset marker, so this
+	// cannot be inferred from the file. UTC was correct for the observed
+	// host; a wrong value shifts the entire timeline without any parse error.
+	TimeZone *time.Location
 
 	SyncInterval time.Duration // <= 0 disables the scheduled sync (manual only)
 }
@@ -165,6 +172,16 @@ func Load() (*Config, error) {
 		return b
 	}
 
+	logTZ := time.UTC
+	if name := str("PZ_LOG_TZ", "UTC"); name != "UTC" {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PZ_LOG_TZ: %q is not a known timezone", name))
+		} else {
+			logTZ = loc
+		}
+	}
+
 	protocol := strings.ToLower(str("FTP_PROTOCOL", "ftp"))
 	// Default the port to the protocol's convention so an SFTP host isn't
 	// silently dialed on 21.
@@ -197,6 +214,7 @@ func Load() (*Config, error) {
 			TLS:           boolean("FTP_TLS", false),
 			TLSSkipVerify: boolean("FTP_TLS_SKIP_VERIFY", false),
 			LogDir:        str("PZ_LOG_DIR", "Zomboid/Logs"),
+			TimeZone:      logTZ,
 			SyncInterval:  dur("LOG_SYNC_INTERVAL", 5*time.Minute),
 		},
 		Notify: Notify{

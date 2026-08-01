@@ -10,8 +10,11 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/api"
 	"github.com/Dmetrikx/necrolog/internal/config"
+	"github.com/Dmetrikx/necrolog/internal/ingest"
+	"github.com/Dmetrikx/necrolog/internal/ingest/files"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	"github.com/Dmetrikx/necrolog/internal/notify/discord"
+	"github.com/Dmetrikx/necrolog/internal/rcon"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/scheduler"
 	"github.com/Dmetrikx/necrolog/internal/server"
@@ -70,10 +73,31 @@ func main() {
 	jobs.Register("notify-drain", cfg.Notify.DrainInterval, dispatcher.Drain)
 
 	// ── Ingest ───────────────────────────────────────────────────────────────
-	if !cfg.RCON.Enabled() {
+	store := ingest.NewStore(db, outbox)
+
+	if cfg.RCON.Enabled() {
+		poller := ingest.NewRCONPoller(
+			rcon.New(cfg.RCON.Addr(), cfg.RCON.Password, cfg.RCON.Timeout),
+			store, cfg.Notify.ServerDownAfter, logger,
+		)
+		jobs.Register("rcon-poll", cfg.RCON.PollInterval, poller.Poll)
+	} else {
 		slog.Warn("RCON polling disabled: RCON_HOST not set")
 	}
-	if !cfg.Files.Enabled() {
+
+	if cfg.Files.Enabled() {
+		var source files.Source
+		if cfg.Files.Protocol == "sftp" {
+			source = files.NewSFTPSource(cfg.Files.Host, cfg.Files.Port, cfg.Files.User, cfg.Files.Pass)
+		} else {
+			source = files.NewFTPSource(cfg.Files.Host, cfg.Files.Port, cfg.Files.User, cfg.Files.Pass,
+				cfg.Files.TLS, cfg.Files.TLSSkipVerify)
+		}
+		syncer := ingest.NewLogSyncer(
+			source, cfg.Files.LogDir, cfg.Files.TimeZone, store, cfg.Notify.IngestFailedAfter, logger,
+		)
+		jobs.Register("log-sync", cfg.Files.SyncInterval, syncer.Sync)
+	} else {
 		slog.Warn("log ingest disabled: FTP_HOST not set")
 	}
 
