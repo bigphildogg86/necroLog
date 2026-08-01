@@ -1,5 +1,10 @@
 import { Routes, Route } from 'react-router-dom'
 import AppShell from '@/components/layout/AppShell'
+import DashboardPage from '@/pages/DashboardPage'
+import PlayersPage from '@/pages/PlayersPage'
+import PlayerDetailPage from '@/pages/PlayerDetailPage'
+import ObituariesPage from '@/pages/ObituariesPage'
+import ActivityPage from '@/pages/ActivityPage'
 import AdminPage from '@/pages/AdminPage'
 import LoginPage from '@/pages/LoginPage'
 import { useAuth } from '@/hooks/useAuth'
@@ -15,7 +20,12 @@ export default function App() {
   return (
     <AppShell onLogout={state?.auth_required ? logout : undefined}>
       <Routes>
-        <Route path="/" element={<AdminPage />} />
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/players" element={<PlayersPage />} />
+        <Route path="/players/:id" element={<PlayerDetailPage />} />
+        <Route path="/obituaries" element={<ObituariesPage />} />
+        <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/system" element={<AdminPage />} />
       </Routes>
     </AppShell>
   )

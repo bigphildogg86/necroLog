@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { opsApi } from '@/api/ops'
+import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
+import { formatTime } from '@/lib/format'
 import type { JobStatus } from '@/types/ops'
 import styles from '@/styles/shared.module.css'
 
@@ -12,9 +14,11 @@ function formatDuration(ns?: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
-function formatTime(iso?: string): string {
+/** Job timestamps are RFC3339 strings, not epoch millis like the rest. */
+function formatJobTime(iso?: string): string {
   if (!iso) return 'never'
   const d = new Date(iso)
+  // Go marshals a zero time.Time as year 1, which means "never ran".
   if (Number.isNaN(d.getTime()) || d.getUTCFullYear() < 2000) return 'never'
   return d.toLocaleString()
 }
@@ -35,7 +39,7 @@ function JobRow({ job, onRun }: { job: JobStatus; onRun: (name: string) => void 
         )}
       </td>
       <td className={styles.muted}>{job.interval ?? 'manual only'}</td>
-      <td className={styles.muted}>{formatTime(job.last_started)}</td>
+      <td className={styles.muted}>{formatJobTime(job.last_started)}</td>
       <td className={styles.num}>{formatDuration(job.last_duration_ms)}</td>
       <td className={styles.muted}>{job.last_error ?? '—'}</td>
       <td>
@@ -54,6 +58,7 @@ function JobRow({ job, onRun }: { job: JobStatus; onRun: (name: string) => void 
 export default function AdminPage() {
   const { data: jobs, loading, error, reload } = useFetch<JobStatus[]>(() => opsApi.jobs(), [])
   const { data: version } = useFetch(() => opsApi.version(), [])
+  const { data: runs, reload: reloadRuns } = useFetch(() => necrologApi.ingestRuns(), [])
   const [runError, setRunError] = useState<string | null>(null)
 
   async function run(name: string) {
@@ -64,6 +69,7 @@ export default function AdminPage() {
       setRunError(e instanceof Error ? e.message : 'run failed')
     } finally {
       reload()
+      reloadRuns()
     }
   }
 
@@ -115,6 +121,45 @@ export default function AdminPage() {
             No background jobs registered. Set RCON_HOST and FTP_HOST to enable ingest.
           </div>
         )}
+      </div>
+
+      <div>
+        <h2 className={styles.pageTitle}>Recent ingest runs</h2>
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Events</th>
+                <th>Started</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs?.map((run) => (
+                <tr key={run.id}>
+                  <td>{run.source}</td>
+                  <td>
+                    <span className={
+                      run.status === 'ok'
+                        ? `${styles.badge} ${styles.badgeSuccess}`
+                        : run.status === 'error'
+                          ? `${styles.badge} ${styles.badgeError}`
+                          : `${styles.badge} ${styles.badgeInfo}`
+                    }>
+                      {run.status}
+                    </span>
+                  </td>
+                  <td className={styles.num}>{run.events_ingested}</td>
+                  <td className={styles.muted}>{formatTime(run.started_at)}</td>
+                  <td className={styles.muted}>{run.error ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {runs?.length === 0 && <div className={styles.empty}>No ingest runs yet.</div>}
+        </div>
       </div>
     </div>
   )

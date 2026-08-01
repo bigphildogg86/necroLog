@@ -1,0 +1,161 @@
+import { Link, useParams } from 'react-router-dom'
+import { necrologApi } from '@/api/necrolog'
+import { useFetch } from '@/hooks/useFetch'
+import { formatDate, formatDuration, formatSurvival, formatTime } from '@/lib/format'
+import type { Skill } from '@/types/necrolog'
+import styles from '@/styles/shared.module.css'
+import local from './PlayerDetailPage.module.css'
+
+/** Project Zomboid perks cap at 10. */
+const MAX_LEVEL = 10
+
+function SkillBar({ skill }: { skill: Skill }) {
+  const pct = Math.min(100, (skill.level / MAX_LEVEL) * 100)
+  return (
+    <div className={local.skill}>
+      <span className={local.skillName}>{skill.perk}</span>
+      <div
+        className={local.meter}
+        role="meter"
+        aria-valuenow={skill.level}
+        aria-valuemin={0}
+        aria-valuemax={MAX_LEVEL}
+        aria-label={`${skill.perk} level ${skill.level}`}
+      >
+        <div className={local.fill} style={{ width: `${pct}%` }} />
+      </div>
+      <span className={local.skillLevel}>{skill.level}</span>
+    </div>
+  )
+}
+
+export default function PlayerDetailPage() {
+  const { id = '' } = useParams()
+  const { data, loading, error } = useFetch(() => necrologApi.player(id), [id])
+
+  if (loading) return null
+  if (error) return <div className={styles.error}>{error}</div>
+  if (!data) return null
+
+  const { player, sessions, skills, deaths } = data
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.pageHeader}>
+        <div>
+          <h1 className={styles.pageTitle}>
+            {player.display_name}{' '}
+            {player.online && (
+              <span className={`${styles.badge} ${styles.badgeSuccess}`}>online</span>
+            )}
+          </h1>
+          <p className={styles.subtitle}>
+            First seen {formatDate(player.first_seen_at)}
+            {player.steam_id && ` · ${player.steam_id}`}
+          </p>
+        </div>
+        <Link to="/players" className={styles.subtitle}>← All survivors</Link>
+      </div>
+
+      <div className={styles.statGrid}>
+        <div className={styles.statTile}>
+          <span className={styles.statValue}>{formatDuration(player.total_playtime_ms)}</span>
+          <span className={styles.statLabel}>Playtime</span>
+        </div>
+        <div className={styles.statTile}>
+          <span className={styles.statValue}>{player.session_count}</span>
+          <span className={styles.statLabel}>Sessions</span>
+        </div>
+        <div className={styles.statTile}>
+          <span className={styles.statValue}>{player.death_count}</span>
+          <span className={styles.statLabel}>Deaths</span>
+        </div>
+      </div>
+
+      <div>
+        <h2 className={styles.pageTitle}>Skills</h2>
+        <div className={styles.card}>
+          {skills.length === 0 ? (
+            <div className={styles.empty}>
+              No skills recorded. Levels are logged when a player logs in.
+            </div>
+          ) : (
+            <div className={local.skills}>
+              {skills.map((s) => <SkillBar key={s.perk} skill={s} />)}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <h2 className={styles.pageTitle}>Deaths</h2>
+        <div className={styles.tableWrap}>
+          {deaths.length === 0 ? (
+            <div className={styles.empty}>Still alive.</div>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Died</th>
+                  <th>Cause</th>
+                  <th>Survived</th>
+                  <th>Location</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deaths.map((d, i) => (
+                  <tr key={i}>
+                    <td className={styles.muted}>{formatTime(d.died_at)}</td>
+                    <td>
+                      {d.is_pvp ? (
+                        <span className={`${styles.badge} ${styles.badgeError}`}>PvP</span>
+                      ) : (
+                        <span className={styles.badge}>Zombie</span>
+                      )}
+                    </td>
+                    <td className={styles.num}>{formatSurvival(d.hours_alive)}</td>
+                    <td className={styles.muted}>
+                      {d.x !== undefined ? `${Math.round(d.x)}, ${Math.round(d.y!)}` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <h2 className={styles.pageTitle}>Sessions</h2>
+        <div className={styles.tableWrap}>
+          {sessions.length === 0 ? (
+            <div className={styles.empty}>No sessions recorded.</div>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Started</th>
+                  <th>Ended</th>
+                  <th>Duration</th>
+                  <th>End</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((s, i) => (
+                  <tr key={i}>
+                    <td className={styles.muted}>{formatTime(s.started_at)}</td>
+                    <td className={styles.muted}>
+                      {s.ended_at ? formatTime(s.ended_at) : 'in progress'}
+                    </td>
+                    <td className={styles.num}>{formatDuration(s.duration_ms)}</td>
+                    <td className={styles.muted}>{s.end_reason || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

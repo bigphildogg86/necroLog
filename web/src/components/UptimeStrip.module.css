@@ -1,0 +1,45 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.8rem;
+}
+
+.label {
+  color: var(--color-text-muted);
+}
+
+.pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.strip {
+  display: flex;
+  gap: 2px;
+  height: 32px;
+}
+
+.seg {
+  flex: 1;
+  border-radius: 2px;
+  min-width: 2px;
+}
+
+.up {
+  background: #4ade80;
+}
+
+.down {
+  background: #f87171;
+}
+
+.unknown {
+  background: var(--color-border);
+}

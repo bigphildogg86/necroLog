@@ -1,0 +1,101 @@
+/** All timestamps from the API are epoch milliseconds. */
+export type Millis = number
+
+export interface Stats {
+  total_players: number
+  online_players: number
+  total_deaths: number
+  total_sessions: number
+  total_playtime_ms: number
+}
+
+export interface OnlinePlayer {
+  id: string
+  display_name: string
+  death_count: number
+  total_playtime_ms: number
+}
+
+export interface ServerStatus {
+  /** False until the first poll has run — distinct from being offline. */
+  known: boolean
+  online: boolean
+  checked_at?: Millis
+  player_count?: number
+  latency_ms?: number
+  error?: string
+  players?: OnlinePlayer[]
+}
+
+export interface ServerPing {
+  ts: Millis
+  online: boolean
+  player_count: number
+}
+
+export interface Player {
+  id: string
+  display_name: string
+  steam_id: string
+  first_seen_at: Millis
+  last_seen_at: Millis
+  total_playtime_ms: number
+  session_count: number
+  death_count: number
+  online: boolean
+}
+
+export interface Session {
+  started_at: Millis
+  ended_at?: Millis
+  duration_ms?: number
+  end_reason: string
+}
+
+export interface Skill {
+  perk: string
+  level: number
+}
+
+export interface Death {
+  died_at: Millis
+  is_pvp: boolean
+  cause?: string
+  hours_alive?: number
+  x?: number
+  y?: number
+  player_id?: string
+  display_name?: string
+}
+
+export interface PlayerDetail {
+  player: Player
+  sessions: Session[]
+  skills: Skill[]
+  deaths: Death[]
+}
+
+export interface EventRow {
+  id: number
+  ts: Millis
+  kind: string
+  actor: string
+  payload: string
+  source: string
+}
+
+export interface IngestRun {
+  id: number
+  source: string
+  trigger: string
+  started_at: Millis
+  finished_at?: Millis
+  status: string
+  error?: string
+  events_ingested: number
+}
+
+export interface Page<T> {
+  items: T[]
+  total: number
+}

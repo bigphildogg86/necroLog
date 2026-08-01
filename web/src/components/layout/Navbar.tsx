@@ -5,21 +5,34 @@ interface Props {
   onLogout?: () => void
 }
 
+const LINKS = [
+  { to: '/', label: 'Dashboard', end: true },
+  { to: '/players', label: 'Survivors', end: false },
+  { to: '/obituaries', label: 'Obituaries', end: false },
+  { to: '/activity', label: 'Activity', end: false },
+  { to: '/system', label: 'System', end: false },
+]
+
 export default function Navbar({ onLogout }: Props) {
   return (
     <header className={styles.header}>
       <nav className={styles.nav}>
         <Link to="/" className={styles.brand}>
-          necrolog
+          necroLog
         </Link>
         <div className={styles.links}>
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) => isActive ? `${styles.link} ${styles.active}` : styles.link}
-          >
-            System
-          </NavLink>
+          {LINKS.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              end={link.end}
+              className={({ isActive }) =>
+                isActive ? `${styles.link} ${styles.active}` : styles.link
+              }
+            >
+              {link.label}
+            </NavLink>
+          ))}
         </div>
         {onLogout && (
           <button className={styles.logout} onClick={onLogout}>
