@@ -58,6 +58,11 @@ property of the host's configuration, not the game, so the parser takes a
 | `_cmd.txt` | 6 KB | ⬜ | `ISLogSystem.writeLog` call spam |
 | `_DebugLog-server.txt` | 512 KB | ⬜ | Everything. Noisy, and 80× larger than the rest combined |
 
+The `v1` column is about *parsing*. The `log-archive` job mirrors every family
+in this table except `DebugLog-server`, consumed or not, so a parser added
+later still has bytes to run against — see
+[No historical data](#no-historical-data-before-the-current-log-set).
+
 ### `_user.txt` — consumed
 
 The primary session and death source.
@@ -141,6 +146,14 @@ shows, from fewer and simpler line shapes. Worth revisiting for:
 ⚠️ **Contains player IP addresses.** If this is ever ingested, IPs must not
 reach the events table or any API response.
 
+Note that `log-archive` does mirror this file, so IPs are stored at rest in
+`LOG_ARCHIVE_DIR` (on the Fly volume in production). That is deliberate —
+redacting at archive time would destroy the ban/kick auditing the file is
+worth keeping for — but it means the archive directory is more sensitive than
+the database, and nothing should ever serve it over HTTP. Redaction belongs at
+the parser, not here. Add `connections` to `LOG_ARCHIVE_EXCLUDE` if that
+tradeoff is not wanted.
+
 ### `_pvp.txt` — not consumed in v1
 
 ```
@@ -213,6 +226,10 @@ report "0 online" forever.
 (zombie population, XP multipliers, day length) on the dashboard so players
 can see what ruleset they're playing.
 
+The same configuration is also readable as `server-data/options.ini` (3431
+bytes) over the existing SFTP connection, so this feature needs no new access
+of any kind through either route.
+
 ### `help` — captured, not consumed
 
 5866 bytes listing every RCON command. Captured specifically as evidence for
@@ -230,12 +247,74 @@ command above is rejected.
 
 ## Not available
 
-- **No player inventory, health, or position outside log lines.** B42 exposes
-  no RCON query for live player state beyond names.
-- **No zombie/world state.**
-- **No historical data before the current log set.** Logs start at the server's
-  last restart. Anything older is gone unless the host archives it — worth
-  checking whether IndifferentBroccoli retains rotated logs, since that would
-  let necroLog backfill.
-- **No save parsing.** Deliberate: B42 logs everything v1 needs in plain text,
-  and save parsing was the most fragile part of the predecessor project.
+### No historical data before the current log set
+
+Logs start at the server's last restart. The open question — whether
+IndifferentBroccoli retains rotated logs — was checked on 2026-08-01 and the
+answer is **no**:
+
+- `server-data/Logs` held exactly one file set (`2026-07-31_02-52_*`). No
+  zips, no rotated copies, no `.1` suffixes.
+- `server-data/server-console.txt` looked promising: 437 KB, and its mtime
+  range spans further back than the log set. It is **not** usable. Pulled in
+  full it is 3380 lines of engine noise (2355 of them `WARN : Animation`
+  / `SpriteConfig`), with **no wall-clock timestamps on its own lines** — only
+  frame counters (`f:162410 st:318,576,442>`). The only player-adjacent lines
+  are eight `Steam client <id> is initiating a connection`, which is the
+  "attempting to join" equivalent we already ignore, and they carry no time.
+  It is `DebugLog-server` content, not `user.txt` content.
+
+So there is **no backfill path**. History that was not captured before a
+restart is gone permanently.
+
+What that leaves is prevention, which is what the **`log-archive` job** does
+(`internal/ingest/archive.go`, `LOG_ARCHIVE_DIR`). It mirrors whole log files
+to local storage, resuming from the local file's own size, and covers every
+family including the ones no parser consumes. That last part is the point: it
+is the same bet the append-only `events` table makes, one layer earlier. A
+`connections.txt` parser written next month can be run against
+`connections.txt` bytes written today, but only if something kept them.
+
+It does not recover anything from before it was switched on.
+
+### No player inventory, health, or position, and no zombie/world state
+
+B42 exposes no RCON query for live player state beyond names, and the log
+families carry only what the game chooses to write. The only extension point
+is a **server-side companion mod**, which is a real option but a different
+risk posture — it means running code inside the game server, which the
+current safety invariant does not contemplate.
+
+What a mod could subscribe to (all documented B42 server events):
+
+| Event | Gives us |
+|---|---|
+| `EveryTenMinutes` / `EveryHours` | Snapshot `getOnlinePlayers()`: `getBodyDamage()`, position, inventory |
+| `OnCharacterDeath(character)` | A death with the Steam ID *and* the pvp flag in one record |
+| `OnLevelPerk(character, perk, level, increased)` | The actual level-up moment |
+| `OnZombieDead`, `OnPlayerGetDamage` | Kill feed and damage stats `_pvp.txt` cannot give (every observed `damage=-1.000000`) |
+
+`OnLevelPerk` is the most valuable of these: it closes the gap documented
+above where skills are only snapshotted at login and character creation, so a
+level gained in a session that never re-logs in is invisible.
+
+Transport would be a file drop, not a socket — Lua has no general network API.
+`getFileWriter` is restricted to `.ini/.cfg/.txt/.log` as of 42.20, which is
+fine for a `.txt`, and `getModFileWriter` is unrestricted. necroLog would then
+ingest it over the existing SFTP path with the existing checkpoint machinery,
+and because we would design the format, it would be one line shape with a
+stable key — none of the dual-logging pain the vanilla files cause.
+
+**Zombie/world state stays mostly unavailable even with a mod.** There is no
+cheap global zombie population: `getCell():getZombieList()` is per-cell and
+covers only loaded chunks, so any "zombies alive" number would be both wrong
+and expensive. Honest scope is kills, weather (`getClimateManager()`), and the
+world clock (`getGameTime()`) — not world state.
+
+### No save parsing
+
+Deliberate, and the mod route makes it strictly worse value: an undocumented
+binary format that moves between builds, read live over SFTP with torn-read
+risk, to obtain data a mod would hand over in a format we control. B42 logs
+everything v1 needs in plain text, and save parsing was the most fragile part
+of the predecessor project.

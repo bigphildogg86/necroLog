@@ -427,7 +427,14 @@ func (s *LogSyncer) applySkills(
 // alertOnRepeatedFailure enqueues an ingest.failed alert once a run of
 // consecutive failures crosses the configured threshold.
 func (s *LogSyncer) alertOnRepeatedFailure(ctx context.Context, cause error) error {
-	runs, err := s.store.q.ListIngestRuns(ctx, int64(s.failAfter))
+	// Scoped to this source. Taking the last N runs across every source and
+	// skipping non-matching rows shrinks the window as jobs are added: with
+	// rcon-poll and log-archive also writing here, a single failed log-sync can
+	// be the only log-sync row among the last 3 and read as a sustained outage.
+	runs, err := s.store.q.ListIngestRunsBySource(ctx, sqlitedb.ListIngestRunsBySourceParams{
+		Source: SourceLogs,
+		Limit:  int64(s.failAfter),
+	})
 	if err != nil {
 		return err
 	}
@@ -437,9 +444,6 @@ func (s *LogSyncer) alertOnRepeatedFailure(ctx context.Context, cause error) err
 
 	firstFailure := runs[len(runs)-1].StartedAt
 	for _, r := range runs {
-		if r.Source != SourceLogs {
-			continue
-		}
 		if r.Status != "error" {
 			return nil // a success inside the window: not a sustained outage
 		}

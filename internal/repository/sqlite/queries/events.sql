@@ -56,3 +56,15 @@ SELECT id, source, trigger_source, started_at, finished_at, status, error, event
 FROM ingest_runs
 ORDER BY started_at DESC
 LIMIT ?;
+
+-- name: ListIngestRunsBySource :many
+-- The "have the last N runs all failed" check has to be per-source. Taking the
+-- last N rows across every source and skipping the ones that do not match
+-- silently shrinks the window: with three jobs writing here, a single failed
+-- log-sync can be the only log-sync row in the last 3 and read as a sustained
+-- outage.
+SELECT id, source, trigger_source, started_at, finished_at, status, error, events_ingested
+FROM ingest_runs
+WHERE source = ?
+ORDER BY started_at DESC
+LIMIT ?;

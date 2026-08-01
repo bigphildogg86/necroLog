@@ -81,10 +81,32 @@ type Files struct {
 	TimeZone *time.Location
 
 	SyncInterval time.Duration // <= 0 disables the scheduled sync (manual only)
+
+	// ArchiveDir is where raw log files are mirrored before the game server
+	// rotates them away. Empty disables archiving.
+	//
+	// Project Zomboid keeps only the current file set and the host keeps no
+	// rotated copies, so every restart discards whatever the previous set held
+	// that no parser had yet extracted. Mirroring the bytes is what makes a
+	// future parser applicable to past logs, one layer earlier than the
+	// append-only events table does the same job for parsed facts.
+	ArchiveDir string
+
+	// ArchiveExclude skips remote files whose name contains any of these. The
+	// default carries DebugLog-server, which is ~80x larger than every other
+	// log combined and is operational noise rather than game history.
+	ArchiveExclude []string
+
+	ArchiveInterval time.Duration // <= 0 disables the scheduled archive (manual only)
 }
 
 // Enabled reports whether log ingest should run.
 func (f Files) Enabled() bool { return f.Host != "" }
+
+// ArchiveEnabled reports whether the raw log mirror should run. It needs the
+// same connection log ingest does, so a configured directory without a
+// configured host does nothing.
+func (f Files) ArchiveEnabled() bool { return f.Enabled() && f.ArchiveDir != "" }
 
 // Notify configures the outbox drain and its sinks.
 type Notify struct {
@@ -216,6 +238,10 @@ func Load() (*Config, error) {
 			LogDir:        str("PZ_LOG_DIR", "Zomboid/Logs"),
 			TimeZone:      logTZ,
 			SyncInterval:  dur("LOG_SYNC_INTERVAL", 5*time.Minute),
+
+			ArchiveDir:      str("LOG_ARCHIVE_DIR", ""),
+			ArchiveExclude:  splitCSV(str("LOG_ARCHIVE_EXCLUDE", "DebugLog-server")),
+			ArchiveInterval: dur("LOG_ARCHIVE_INTERVAL", 6*time.Hour),
 		},
 		Notify: Notify{
 			DrainInterval:     dur("NOTIFY_DRAIN_INTERVAL", 30*time.Second),

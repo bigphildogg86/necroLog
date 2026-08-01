@@ -263,6 +263,56 @@ func (q *Queries) ListIngestRuns(ctx context.Context, limit int64) ([]IngestRun,
 	return items, nil
 }
 
+const listIngestRunsBySource = `-- name: ListIngestRunsBySource :many
+SELECT id, source, trigger_source, started_at, finished_at, status, error, events_ingested
+FROM ingest_runs
+WHERE source = ?
+ORDER BY started_at DESC
+LIMIT ?
+`
+
+type ListIngestRunsBySourceParams struct {
+	Source string `db:"source" json:"source"`
+	Limit  int64  `db:"limit" json:"limit"`
+}
+
+// The "have the last N runs all failed" check has to be per-source. Taking the
+// last N rows across every source and skipping the ones that do not match
+// silently shrinks the window: with three jobs writing here, a single failed
+// log-sync can be the only log-sync row in the last 3 and read as a sustained
+// outage.
+func (q *Queries) ListIngestRunsBySource(ctx context.Context, arg ListIngestRunsBySourceParams) ([]IngestRun, error) {
+	rows, err := q.db.QueryContext(ctx, listIngestRunsBySource, arg.Source, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IngestRun
+	for rows.Next() {
+		var i IngestRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Source,
+			&i.TriggerSource,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Status,
+			&i.Error,
+			&i.EventsIngested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const startIngestRun = `-- name: StartIngestRun :one
 INSERT INTO ingest_runs (source, trigger_source, started_at, status)
 VALUES (?, ?, ?, 'running')

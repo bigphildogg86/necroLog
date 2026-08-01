@@ -22,6 +22,11 @@ import (
 const (
 	SourceRCON = "rcon"
 	SourceLogs = "logs"
+
+	// SourceArchive is the raw log mirror. It produces no events — it only
+	// preserves bytes — but it reports into ingest_runs so a silently failing
+	// archive is visible on the admin page rather than only in the logs.
+	SourceArchive = "archive"
 )
 
 // Store wraps the generated queries with the transaction handling ingest

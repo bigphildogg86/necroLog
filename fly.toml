@@ -28,6 +28,13 @@ primary_region = 'lax'
   RCON_POLL_INTERVAL = '1m'
   LOG_SYNC_INTERVAL = '5m'
 
+  # The raw log mirror. It must live on the mounted volume: on ephemeral disk
+  # it would be wiped by the very deploys it is meant to survive, which is the
+  # failure mode where the archive looks healthy and holds nothing.
+  LOG_ARCHIVE_DIR = '/data/log-archive'
+  LOG_ARCHIVE_INTERVAL = '6h'
+  LOG_ARCHIVE_EXCLUDE = 'DebugLog-server'
+
 [[mounts]]
   source = 'necrolog_data'
   destination = '/data'

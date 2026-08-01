@@ -86,6 +86,17 @@ regression test that forces the pool open concurrently.
 **Migrations are immutable.** Editing an already-applied file is a startup
 error (checksum mismatch), by design. Add a new numbered file instead.
 
+**Raw log bytes are archived, not just parsed facts.** Project Zomboid keeps
+only the file set written since its last restart, and the host keeps no
+rotated copies — verified 2026-08-01, and `server-console.txt` is not a
+fallback (it has no wall-clock timestamps and no player events). So there is
+no backfill path: whatever a parser had not extracted before a restart is gone
+permanently. The `log-archive` job mirrors every family including the unparsed
+ones, which is the same bet append-only `events` makes, one layer earlier — a
+`connections.txt` parser written later needs `connections.txt` bytes from
+today to be worth anything. Its checkpoint is the local file's own size, so
+the bytes on disk and the offset to resume from cannot disagree.
+
 **The same real-world fact is logged twice, by two different files, seconds
 apart.** This has now caused three separate bugs, so treat it as the default
 assumption when adding a source:
@@ -230,7 +241,7 @@ Committed fixtures use the `203.0.113.0/24` documentation range.
 ## Configuration
 
 See `.env.example`; every knob is documented there. The shape:
-`RCON_*` (live state), `FTP_*` + `PZ_LOG_DIR` (history),
+`RCON_*` (live state), `FTP_*` + `PZ_LOG_DIR` + `LOG_ARCHIVE_*` (history),
 `NOTIFY_*` + `DISCORD_*` (alerting), and the HTTP/storage basics.
 
 Empty `RCON_HOST` disables live polling; empty `FTP_HOST` disables log ingest.
@@ -244,7 +255,9 @@ background job, so nothing gets ingested and no alert ever fires.
 
 Secrets (`RCON_PASSWORD`, `FTP_PASS`, `DISCORD_WEBHOOK_URL`,
 `DASHBOARD_PASSWORD`) go through `fly secrets set`, never `fly.toml [env]`.
-The SQLite file lives on the mounted volume at `/data`.
+The SQLite file lives on the mounted volume at `/data`, and so does
+`LOG_ARCHIVE_DIR` — an archive on ephemeral disk is wiped by the deploys it
+exists to survive, and looks healthy the whole time.
 
 ## Frontend patterns
 
@@ -259,6 +272,9 @@ The SQLite file lives on the mounted volume at `/data`.
 ## Related
 
 - `README.md` — overview, setup, config table, deployment
+- `docs/diagrams/ARCHITECTURE.md` — Mermaid diagrams of the data flow, the
+  archive rationale, the double-logging trap, and source coverage. The fastest
+  way to orient before touching ingest.
 - `docs/DATA-SOURCES.md` — every log file and RCON command, what v1 consumes,
   and what is deliberately left for later. Read this before adding a feature
   that needs new server data.

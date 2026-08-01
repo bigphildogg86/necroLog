@@ -28,12 +28,13 @@ log files ─────┘                    │
   (SFTP/FTP)                        └──> notifications (outbox) ──> drain ──> Discord
 ```
 
-Three background jobs, all visible and manually triggerable on the System page:
+Four background jobs, all visible and manually triggerable on the System page:
 
 | Job | Default | What it does |
 |---|---|---|
 | `rcon-poll` | 60s | Live player list, uptime timeseries, server up/down alerts |
 | `log-sync` | 5m | Tails log files past a byte checkpoint; sessions, deaths, skills |
+| `log-archive` | 6h | Mirrors raw log files locally before the game server rotates them |
 | `notify-drain` | 30s | Delivers queued notifications to Discord |
 
 Everything ingested lands in an append-only `events` table first, keyed on
@@ -62,6 +63,14 @@ System page to backfill history.
 `PZ_LOG_DIR` is the directory holding the timestamped log files. It is
 `Zomboid/Logs` on a vanilla install and `server-data/Logs` on
 IndifferentBroccoli — check with `make discover`, which lists what it finds.
+
+**Set `LOG_ARCHIVE_DIR` early.** Project Zomboid keeps only the log files
+written since its last restart, and hosts generally keep no rotated copies —
+so anything a parser had not yet extracted is gone at the next restart, with
+no way to get it back. The `log-archive` job mirrors the raw bytes of every
+log family, including the ones necroLog does not parse yet, so a feature built
+later can still be applied to today's logs. It only protects data written
+after you turn it on.
 
 Either source can be left unset. The corresponding job then shows up as
 manual-only on the System page rather than disappearing, so a missing data
@@ -172,6 +181,9 @@ something silently stops matching.
 
 ## Documentation
 
+- `docs/diagrams/ARCHITECTURE.md` — **start here.** Four diagrams: the whole
+  data flow, why `log-archive` exists, the one-death-logged-twice trap, and
+  what each source can and cannot tell us.
 - `docs/DATA-SOURCES.md` — every log file and RCON command, with real sample
   lines, what v1 consumes, and what's deliberately left for later. Read this
   before building a feature that needs new server data.

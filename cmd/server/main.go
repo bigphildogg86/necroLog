@@ -97,6 +97,19 @@ func main() {
 			source, cfg.Files.LogDir, cfg.Files.TimeZone, store, cfg.Notify.IngestFailedAfter, logger,
 		)
 		jobs.Register("log-sync", cfg.Files.SyncInterval, syncer.Sync)
+
+		// The archive shares the connection but not the schedule: it transfers
+		// whole files rather than parsed deltas, so it runs far less often.
+		if cfg.Files.ArchiveDir != "" {
+			archiver := ingest.NewArchiver(
+				source, cfg.Files.LogDir, cfg.Files.ArchiveDir,
+				cfg.Files.ArchiveExclude, store, logger,
+			)
+			jobs.Register("log-archive", cfg.Files.ArchiveInterval, archiver.Archive)
+		} else {
+			slog.Warn("log archiving disabled: LOG_ARCHIVE_DIR not set — " +
+				"log history is lost at every game server restart")
+		}
 	} else {
 		slog.Warn("log ingest disabled: FTP_HOST not set")
 	}
