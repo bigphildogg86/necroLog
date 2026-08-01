@@ -1,0 +1,10 @@
+[31-07-26 02:56:51.424] event="RakNet" message="new-incoming-connection" guid="477381614908427100" ip="null" steam-id="0" role="" username="null" connection-type="Disconnected".
+[31-07-26 02:56:52.961] event="receive-packet" message="login" guid="477381614908427100" ip="null" steam-id="0" role="" username="null" connection-type="UDPRakNet".
+[31-07-26 02:56:52.965] event="receive-packet" message="client-connect" guid="477381614908427100" ip="203.0.113.7" steam-id="76561197988709747" role="user" username="Choopatroopa" connection-type="UDPRakNet".
+[31-07-26 02:56:52.981] event="send-packet" message="connection-details" guid="477381614908427100" ip="203.0.113.7" steam-id="76561197988709747" role="user" username="Choopatroopa" connection-type="UDPRakNet".
+[31-07-26 03:08:24.326] event="receive-packet" message="login-queue-request" guid="72057638744676151" ip="203.0.113.7" steam-id="76561198010785339" role="user" username="dmetrikx" connection-type="UDPRakNet".
+[31-07-26 03:08:54.386] event="receive-packet" message="login-queue-done" guid="72057638744676151" ip="203.0.113.7" steam-id="76561198010785339" role="user" username="dmetrikx" connection-type="UDPRakNet".
+[31-07-26 03:08:56.748] event="receive-packet" message="player-connect" guid="72057638744676151" ip="203.0.113.7" steam-id="76561198010785339" role="user" username="dmetrikx" connection-type="UDPRakNet".
+[31-07-26 04:07:01.100] event="force-disconnect" message="access-denied-unauthorized" guid="657525641796983767" ip="203.0.113.7" steam-id="76561199635685466" role="user" username="null" connection-type="UDPRakNet".
+[31-07-26 04:07:01.105] event="disconnect" message="receive-disconnect" guid="657525641796983767" ip="203.0.113.7" steam-id="76561199635685466" role="user" username="null" connection-type="UDPRakNet".
+[31-07-26 04:07:01.155] event="RakNet" message="disconnection-notification" guid="657525641796983767".

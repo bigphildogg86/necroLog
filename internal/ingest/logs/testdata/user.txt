@@ -1,0 +1,21 @@
+[31-07-26 02:56:51.428] Connection add index=0 guid=477381614908427100 id=null.
+[31-07-26 02:56:52.962] 76561197988709747 "Choopatroopa" allowed to join.
+[31-07-26 02:56:52.962] 76561197988709747 "Choopatroopa" attempting to join.
+[31-07-26 03:03:40.173] Connection add index=1 guid=72057638744676151 id=null.
+[31-07-26 03:03:41.642] 76561198010785339 "dmetrikx" allowed to join.
+[31-07-26 03:03:41.642] 76561198010785339 "dmetrikx" attempting to join.
+[31-07-26 03:08:24.326] 76561198010785339 "dmetrikx" attempting to join used queue.
+[31-07-26 03:08:54.385] player dmetrikx loading time was: 26328 ms.
+[31-07-26 03:08:56.759] 76561198010785339 "dmetrikx" fully connected (10770,10271,0).
+[31-07-26 03:11:26.254] 76561197988709747 "Choopatroopa" fully connected (10770,10271,0).
+[31-07-26 03:13:18.334] 76561197989630727 "Garou" fully connected (10721,10630,0).
+[31-07-26 04:07:01.099] access denied: user "LvlXLugia" reason "UserPasswordRequired".
+[31-07-26 04:07:01.100] Connection disconnect index=3 guid=657525641796983767 id=76561199635685466.
+[31-07-26 04:07:01.103] Connection remove index=3 guid=657525641796983767 id=76561199635685466.
+[31-07-26 04:52:17.258] Player dmetrikx just ate spoiled food Burger with poison power 3.496767.
+[31-07-26 05:06:44.952] user LvlXLugia died at (10763,10322,0) (non pvp).
+[31-07-26 05:08:40.805] 76561199635685466 "LvlXLugia" disconnected player (10763,10322,0).
+[31-07-26 05:30:12.537] 76561197989630727 "Garou" disconnected player (10719,10567,0).
+[31-07-26 05:30:13.474] 76561199635685466 "LvlXLugia" disconnected player (10719,10567,0).
+[31-07-26 20:43:52.652] user Choopatroopa died at (10743,10485,0) (non pvp).
+[31-07-26 21:26:57.173] user Choopatroopa died at (10633,10051,0) (non pvp).

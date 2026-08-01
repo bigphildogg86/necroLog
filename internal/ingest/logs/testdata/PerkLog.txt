@@ -1,0 +1,9 @@
+[31-07-26 03:08:57.293] [76561198010785339][dmetrikx][10770,10271,0][Login][Hours Survived: 0].
+[31-07-26 03:08:57.294] [76561198010785339][dmetrikx][10770,10271,0][Cooking=0, Fitness=6, Strength=5, Blunt=2, Axe=1, Lightfoot=0, Nimble=0, Sprinting=0, Sneak=0, Woodwork=0, Aiming=2, Reloading=2, Farming=0, Fishing=0, Trapping=0, PlantScavenging=0, Doctor=0, Electricity=0, Blacksmith=0, MetalWelding=0, Mechanics=0, Spear=0, Maintenance=0, SmallBlade=0, LongBlade=0, SmallBlunt=0, Tailoring=0, Tracking=0, Husbandry=0, FlintKnapping=0, Masonry=0, Pottery=0, Carving=0, Butchering=0, Glassmaking=0][Hours Survived: 0].
+[31-07-26 03:11:26.633] [76561197988709747][Choopatroopa][10770,10271,0][Login][Hours Survived: 0].
+[31-07-26 03:11:26.634] [76561197988709747][Choopatroopa][10770,10271,0][Cooking=2, Fitness=5, Strength=5, Blunt=0, Axe=0, Lightfoot=1, Nimble=1, Sprinting=1, Sneak=0, Woodwork=0, Aiming=0, Reloading=0, Farming=0, Fishing=0, Trapping=0, PlantScavenging=0, Doctor=0, Electricity=0, Blacksmith=0, MetalWelding=0, Mechanics=0, Spear=0, Maintenance=1, SmallBlade=1, LongBlade=0, SmallBlunt=0, Tailoring=0, Tracking=0, Husbandry=0, FlintKnapping=0, Masonry=0, Pottery=0, Carving=0, Butchering=0, Glassmaking=0][Hours Survived: 0].
+[31-07-26 05:06:45.015] [76561199635685466][LvlXLugia][10763,10322,0][Died][Hours Survived: 12].
+[31-07-26 05:08:41.018] [76561199635685466][LvlXLugia][10997,9699,0][Created Player 1][Hours Survived: 0].
+[31-07-26 20:43:52.740] [76561197988709747][Choopatroopa][10743,10485,0][Died][Hours Survived: 47].
+[31-07-26 20:46:50.675] [76561197988709747][Choopatroopa][10819,9437,0][Created Player 1][Hours Survived: 0].
+[31-07-26 21:27:00.608] [76561197988709747][Choopatroopa][10633,10051,0][Died][Hours Survived: 10].

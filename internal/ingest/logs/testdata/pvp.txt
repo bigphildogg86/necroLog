@@ -1,0 +1,8 @@
+[31-07-26 03:08:56.758][LOG] Safety: "dmetrikx" (10770,10271,0) restore true.
+[31-07-26 03:11:26.253][LOG] Safety: "Choopatroopa" (10770,10271,0) restore true.
+[31-07-26 03:13:55.952][INFO] Combat: "dmetrikx" (10751,10283,0) hit "dmetrikx" (10751,10283,0) weapon="zombie" damage=-1.000000.
+[31-07-26 03:20:20.852][INFO] Combat: "Choopatroopa" (10693,10319,0) hit "Choopatroopa" (10693,10319,0) weapon="zombie" damage=-1.000000.
+[31-07-26 03:23:08.852][INFO] Combat: "dmetrikx" (10725,10437,0) hit "dmetrikx" (10725,10438,0) weapon="zombie" damage=-1.000000.
+[31-07-26 03:26:57.304][INFO] Combat: "dmetrikx" (10749,10418,0) hit "dmetrikx" (10749,10418,0) weapon="zombie" damage=-1.000000.
+[31-07-26 03:30:18.242][INFO] Combat: "dmetrikx" (10750,10424,0) hit "dmetrikx" (10750,10424,0) weapon="zombie" damage=-1.000000.
+[31-07-26 04:29:09.741][INFO] Combat: "Choopatroopa" (10733,10473,0) hit "Choopatroopa" (10734,10474,0) weapon="zombie" damage=-1.000000.
