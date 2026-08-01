@@ -10,6 +10,8 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/api"
 	"github.com/Dmetrikx/necrolog/internal/config"
+	"github.com/Dmetrikx/necrolog/internal/notify"
+	"github.com/Dmetrikx/necrolog/internal/notify/discord"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/scheduler"
 	"github.com/Dmetrikx/necrolog/internal/server"
@@ -50,6 +52,24 @@ func main() {
 
 	jobs := scheduler.NewRegistry(logger)
 
+	// ── Notifications ────────────────────────────────────────────────────────
+	// The outbox is constructed before any producer so nothing can be enqueued
+	// into a nil queue. discord.New returns nil when unconfigured, and the
+	// dispatcher drops nil sinks — an unconfigured channel is not an error.
+	outbox := notify.NewOutbox(db, cfg.Notify.EnabledKinds)
+	dispatcher := notify.NewDispatcher(outbox, logger, discord.New(discord.Config{
+		WebhookURL:  cfg.Notify.Discord.WebhookURL,
+		MentionRole: cfg.Notify.Discord.MentionRole,
+		BaseURL:     cfg.Server.PublicBaseURL,
+	}))
+	if sinks := dispatcher.SinkNames(); len(sinks) == 0 {
+		slog.Warn("no notification sinks configured — events are recorded but not delivered")
+	} else {
+		slog.Info("notification sinks configured", "sinks", sinks)
+	}
+	jobs.Register("notify-drain", cfg.Notify.DrainInterval, dispatcher.Drain)
+
+	// ── Ingest ───────────────────────────────────────────────────────────────
 	if !cfg.RCON.Enabled() {
 		slog.Warn("RCON polling disabled: RCON_HOST not set")
 	}
