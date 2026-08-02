@@ -139,6 +139,16 @@ func TestBuildPromptFramesTheRecordAsData(t *testing.T) {
 	}
 }
 
+func TestBuildPromptAsksForAHeadline(t *testing.T) {
+	// The response contract lives in the shared preamble, not in a persona: a
+	// persona written in the admin page must not have to know the output format
+	// for its obituary's headline to parse.
+	got := BuildPrompt(sampleProfile())
+	if !strings.Contains(got, titleMarker) {
+		t.Errorf("prompt no longer asks for a %s line:\n%s", titleMarker, got)
+	}
+}
+
 func TestSanitize(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"Bob", "Bob"},

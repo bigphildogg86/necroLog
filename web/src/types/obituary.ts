@@ -53,6 +53,8 @@ export interface TestObituaryResult {
   player_id: string
   persona: { id: number; name: string; username: string }
   prompt: string
+  /** The headline the embed would carry — the model's, or a pool fallback. */
+  title?: string
   body?: string
   provider?: string
   model?: string

@@ -86,18 +86,33 @@ func (q *Queries) GetActivePersona(ctx context.Context) (Persona, error) {
 }
 
 const getObituary = `-- name: GetObituary :one
-SELECT death_id, persona_id, status, body, provider, model, attempts,
+SELECT death_id, persona_id, status, title, body, provider, model, attempts,
        last_error, created_at, generated_at
 FROM obituaries WHERE death_id = ?
 `
 
-func (q *Queries) GetObituary(ctx context.Context, deathID int64) (Obituary, error) {
+type GetObituaryRow struct {
+	DeathID     int64         `db:"death_id" json:"death_id"`
+	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
+	Status      string        `db:"status" json:"status"`
+	Title       string        `db:"title" json:"title"`
+	Body        string        `db:"body" json:"body"`
+	Provider    string        `db:"provider" json:"provider"`
+	Model       string        `db:"model" json:"model"`
+	Attempts    int64         `db:"attempts" json:"attempts"`
+	LastError   string        `db:"last_error" json:"last_error"`
+	CreatedAt   int64         `db:"created_at" json:"created_at"`
+	GeneratedAt sql.NullInt64 `db:"generated_at" json:"generated_at"`
+}
+
+func (q *Queries) GetObituary(ctx context.Context, deathID int64) (GetObituaryRow, error) {
 	row := q.db.QueryRowContext(ctx, getObituary, deathID)
-	var i Obituary
+	var i GetObituaryRow
 	err := row.Scan(
 		&i.DeathID,
 		&i.PersonaID,
 		&i.Status,
+		&i.Title,
 		&i.Body,
 		&i.Provider,
 		&i.Model,
@@ -109,16 +124,22 @@ func (q *Queries) GetObituary(ctx context.Context, deathID int64) (Obituary, err
 	return i, err
 }
 
-const getObituaryBody = `-- name: GetObituaryBody :one
-SELECT body FROM obituaries WHERE death_id = ? AND status = 'generated'
+const getObituaryText = `-- name: GetObituaryText :one
+SELECT title, body FROM obituaries WHERE death_id = ? AND status = 'generated'
 `
 
-// Just the prose, for rendering next to a death in the dashboard.
-func (q *Queries) GetObituaryBody(ctx context.Context, deathID int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, getObituaryBody, deathID)
-	var body string
-	err := row.Scan(&body)
-	return body, err
+type GetObituaryTextRow struct {
+	Title string `db:"title" json:"title"`
+	Body  string `db:"body" json:"body"`
+}
+
+// The headline and the prose, for rendering next to a death in the dashboard.
+// title is ” for anything written before the model was asked for one.
+func (q *Queries) GetObituaryText(ctx context.Context, deathID int64) (GetObituaryTextRow, error) {
+	row := q.db.QueryRowContext(ctx, getObituaryText, deathID)
+	var i GetObituaryTextRow
+	err := row.Scan(&i.Title, &i.Body)
+	return i, err
 }
 
 const getPersona = `-- name: GetPersona :one
@@ -372,15 +393,17 @@ func (q *Queries) UpdatePersona(ctx context.Context, arg UpdatePersonaParams) er
 
 const upsertObituary = `-- name: UpsertObituary :exec
 INSERT INTO obituaries
-    (death_id, persona_id, status, body, provider, model, attempts, last_error,
-     created_at, generated_at)
+    (death_id, persona_id, status, title, body, provider, model, attempts,
+     last_error, created_at, generated_at)
 VALUES (
     ?1, ?2, ?3, ?4,
-    ?5, ?6, 0, '', ?7, ?8
+    ?5, ?6, ?7, 0, '', ?8,
+    ?9
 )
 ON CONFLICT (death_id) DO UPDATE SET
     persona_id   = excluded.persona_id,
     status       = excluded.status,
+    title        = excluded.title,
     body         = excluded.body,
     provider     = excluded.provider,
     model        = excluded.model,
@@ -392,6 +415,7 @@ type UpsertObituaryParams struct {
 	DeathID     int64         `db:"death_id" json:"death_id"`
 	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
 	Status      string        `db:"status" json:"status"`
+	Title       string        `db:"title" json:"title"`
 	Body        string        `db:"body" json:"body"`
 	Provider    string        `db:"provider" json:"provider"`
 	Model       string        `db:"model" json:"model"`
@@ -405,6 +429,7 @@ func (q *Queries) UpsertObituary(ctx context.Context, arg UpsertObituaryParams) 
 		arg.DeathID,
 		arg.PersonaID,
 		arg.Status,
+		arg.Title,
 		arg.Body,
 		arg.Provider,
 		arg.Model,

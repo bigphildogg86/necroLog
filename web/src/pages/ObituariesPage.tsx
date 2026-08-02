@@ -68,7 +68,11 @@ export default function ObituariesPage() {
                   )}
                   {/* The written obituary sits under the name rather than in a
                       column of its own: it is prose, and a table cell would
-                      squeeze it into a sliver. */}
+                      squeeze it into a sliver. The headline above it is the
+                      one Discord actually posted. */}
+                  {d.obituary_title && (
+                    <p className={styles.proseTitle}>{d.obituary_title}</p>
+                  )}
                   {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
                 </td>
                 <td>

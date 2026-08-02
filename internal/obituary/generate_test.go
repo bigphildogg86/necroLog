@@ -3,6 +3,7 @@ package obituary
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestEventsShareADedupeKeyPerOccurrence(t *testing.T) {
 		X:           f(1), Y: f(2),
 	}
 
-	obit := ObituaryEvent(d, Persona{Username: "The Chronicler"}, "Gone.")
+	obit := ObituaryEvent(d, Persona{Username: "The Chronicler"}, "Bob is worm food", "Gone.")
 	plain := PlainDeathEvent(d)
 
 	// The key names the occurrence -- this player, this instant -- not the
@@ -132,6 +133,9 @@ func TestEventsShareADedupeKeyPerOccurrence(t *testing.T) {
 	if obit.Body != "Gone." {
 		t.Errorf("Body = %q", obit.Body)
 	}
+	if obit.Title != "Bob is worm food" {
+		t.Errorf("Title = %q, want the generated headline", obit.Title)
+	}
 	// The structured facts stay alongside the prose: a model may paraphrase
 	// "two days" loosely, and the channel should still show the real numbers.
 	if len(obit.Fields) != 2 {
@@ -142,23 +146,213 @@ func TestEventsShareADedupeKeyPerOccurrence(t *testing.T) {
 	}
 }
 
-func TestDeathTitleReflectsPvP(t *testing.T) {
-	base := Death{PlayerID: "bob", DisplayName: "Bob"}
-	if got := deathTitle(base); got != "Bob has died" {
-		t.Errorf("title = %q", got)
+func TestDeathFieldsKeepThePvPFactOutOfTheProse(t *testing.T) {
+	// The headline is a euphemism now -- "lost the argument" names no killer --
+	// so who did it has to survive in the structured facts instead.
+	d := Death{PlayerID: "bob", DisplayName: "Bob", IsPvP: true}
+
+	got := deathFields(d)
+	if len(got) != 1 || got[0].Name != "Killed by" || got[0].Value != "another player" {
+		t.Fatalf("fields = %+v, want a Killed by field", got)
 	}
 
-	pvp := base
-	pvp.IsPvP = true
-	if got := deathTitle(pvp); got != "Bob was killed by another player" {
-		t.Errorf("pvp title = %q", got)
+	d.Killer = "Alice"
+	if got := deathFields(d); got[0].Value != "Alice" {
+		t.Errorf("Killed by = %q, want the named killer", got[0].Value)
 	}
 
+	if got := deathFields(Death{PlayerID: "bob"}); len(got) != 0 {
+		t.Errorf("a zombie death should carry no Killed by field: %+v", got)
+	}
+}
+
+func TestSplitTitleBody(t *testing.T) {
+	tests := []struct {
+		name             string
+		in               string
+		wantTitle        string
+		wantBodyContains string
+	}{
+		{
+			name:             "the shape the prompt asks for",
+			in:               "TITLE: Bob is worm food\n\nBob lasted nine days.",
+			wantTitle:        " Bob is worm food",
+			wantBodyContains: "Bob lasted nine days.",
+		},
+		{
+			name:             "bolded label",
+			in:               "**TITLE:** Bob is worm food\n\nBob lasted nine days.",
+			wantTitle:        " Bob is worm food",
+			wantBodyContains: "Bob lasted nine days.",
+		},
+		{
+			name:             "lowercase label",
+			in:               "title: Bob is worm food\nBob lasted nine days.",
+			wantTitle:        " Bob is worm food",
+			wantBodyContains: "Bob lasted nine days.",
+		},
+		{
+			name:             "leading blank lines",
+			in:               "\n\nTITLE: Bob is worm food\n\nBob lasted nine days.",
+			wantTitle:        " Bob is worm food",
+			wantBodyContains: "Bob lasted nine days.",
+		},
+		{
+			// A model that ignores the format still wrote an obituary. Losing
+			// the flourish is fine; losing the obituary to a parse is not.
+			name:             "no label at all",
+			in:               "Bob lasted nine days.",
+			wantTitle:        "",
+			wantBodyContains: "Bob lasted nine days.",
+		},
+		{
+			name:             "a label mentioned mid-prose is not a header",
+			in:               "Bob lasted nine days.\nTITLE: not this one",
+			wantTitle:        "",
+			wantBodyContains: "TITLE: not this one",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			title, body := splitTitleBody(tt.in)
+			if title != tt.wantTitle {
+				t.Errorf("title = %q, want %q", title, tt.wantTitle)
+			}
+			if !strings.Contains(body, tt.wantBodyContains) {
+				t.Errorf("body = %q, want it to contain %q", body, tt.wantBodyContains)
+			}
+		})
+	}
+}
+
+func TestGenerateSplitsTheHeadlineFromTheProse(t *testing.T) {
+	g := NewGenerator(&fakeProvider{text: "TITLE: Bob is worm food\n\nBob lasted nine days."})
+
+	got, err := g.Generate(context.Background(), Persona{}, sampleProfile())
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if got.Title != "Bob is worm food" {
+		t.Errorf("Title = %q", got.Title)
+	}
+	if got.Body != "Bob lasted nine days." {
+		t.Errorf("Body = %q, want the headline stripped out of it", got.Body)
+	}
+}
+
+func TestGenerateTreatsAHeadlineWithNoProseAsRefusal(t *testing.T) {
+	// The announcement exists for the prose. A headline on its own is as empty
+	// as a blank response, and a refusal takes exactly this shape.
+	g := NewGenerator(&fakeProvider{text: "TITLE: Bob is worm food\n\n   "})
+
+	if _, err := g.Generate(context.Background(), Persona{}, sampleProfile()); !errors.Is(err, llm.ErrRefused) {
+		t.Fatalf("err = %v, want ErrRefused", err)
+	}
+}
+
+func TestCleanTitle(t *testing.T) {
+	tests := []struct {
+		name     string
+		in, want string
+	}{
+		{"trims", "  Bob is worm food  ", "Bob is worm food"},
+		{"strips markdown emphasis", "**Bob is worm food**", "Bob is worm food"},
+		{"unwraps quotes", `"Bob is worm food"`, "Bob is worm food"},
+		{"leaves internal quotes alone", `Bob said "run"`, `Bob said "run"`},
+		// The survivor's name is player-chosen and the model echoes it into the
+		// headline, so what comes back is no more trusted than what went in.
+		{"flattens a forged second line", "Bob is worm food\nand @everyone", "Bob is worm food and @everyone"},
+		{"drops control characters", "Bob\x00 is worm food", "Bob is worm food"},
+		{"empty stays empty", "   ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cleanTitle(tt.in); got != tt.want {
+				t.Errorf("cleanTitle(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("caps a runaway headline", func(t *testing.T) {
+		got := cleanTitle(strings.Repeat("é", maxTitleRunes*3))
+		if n := len([]rune(got)); n > maxTitleRunes {
+			t.Errorf("len = %d runes, want <= %d", n, maxTitleRunes)
+		}
+	})
+}
+
+func TestFallbackTitleIsStablePerDeath(t *testing.T) {
+	d := Death{PlayerID: "bob", DisplayName: "Bob", DiedAt: time.Unix(1700000000, 0).UTC()}
+
+	// Deterministic, not random: the harness preview must match what would
+	// post, and a re-render must not disagree with the message already in the
+	// channel.
+	first := fallbackTitle(d)
+	if second := fallbackTitle(d); first != second {
+		t.Errorf("fallbackTitle is not stable: %q then %q", first, second)
+	}
+	if !strings.Contains(first, "Bob") {
+		t.Errorf("title = %q, want the survivor's name in it", first)
+	}
+	if !inPool(deathTitlePool, first, "Bob") {
+		t.Errorf("title = %q, want an entry from the zombie-death pool", first)
+	}
+}
+
+func TestFallbackTitleVariesAcrossDeaths(t *testing.T) {
+	// The point of the pool is that the channel stops reading as one repeated
+	// string, so a hash that collapses to one entry is a silent failure.
+	seen := map[string]bool{}
+	for i := range 40 {
+		seen[fallbackTitle(Death{
+			PlayerID: "bob",
+			DiedAt:   time.Unix(1700000000+int64(i)*97, 0).UTC(),
+		})] = true
+	}
+	if len(seen) < 5 {
+		t.Errorf("40 deaths produced only %d distinct titles", len(seen))
+	}
+}
+
+func TestFallbackTitleReflectsPvP(t *testing.T) {
+	d := Death{
+		PlayerID: "bob", DisplayName: "Bob",
+		DiedAt: time.Unix(1700000000, 0).UTC(), IsPvP: true,
+	}
+	if got := fallbackTitle(d); !inPool(pvpDeathTitlePool, got, "Bob") {
+		t.Errorf("title = %q, want an entry from the pvp pool", got)
+	}
+}
+
+func TestFallbackTitleFallsBackToTheID(t *testing.T) {
 	// user.txt records a death by name with no Steam ID, and a player who has
-	// never fully connected has no roster row -- so the id is the last
-	// resort, not an empty title.
-	nameless := Death{PlayerID: "bob"}
-	if got := deathTitle(nameless); got != "bob has died" {
-		t.Errorf("nameless title = %q", got)
+	// never fully connected has no roster row -- so the id is the last resort,
+	// not an empty title.
+	got := fallbackTitle(Death{PlayerID: "bob", DiedAt: time.Unix(1700000000, 0).UTC()})
+	if !strings.Contains(got, "bob") {
+		t.Errorf("title = %q, want the player id in it", got)
 	}
+}
+
+func TestObituaryEventFallsBackWhenTheModelSkippedTheHeadline(t *testing.T) {
+	d := Death{PlayerID: "bob", DisplayName: "Bob", DiedAt: time.Unix(1700000000, 0).UTC()}
+
+	got := ObituaryEvent(d, Persona{}, "", "Gone.")
+	if got.Title == "" {
+		t.Fatal("an obituary must never post without a headline")
+	}
+	if got.Title != fallbackTitle(d) {
+		t.Errorf("Title = %q, want the pool headline for this death", got.Title)
+	}
+}
+
+// inPool reports whether title is one of pool's entries rendered for name.
+func inPool(pool []string, title, name string) bool {
+	for _, f := range pool {
+		if fmt.Sprintf(f, name) == title {
+			return true
+		}
+	}
+	return false
 }

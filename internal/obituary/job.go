@@ -151,6 +151,7 @@ func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona
 			DeathID:     d.ID,
 			PersonaID:   sql.NullInt64{Int64: persona.ID, Valid: persona.ID != 0},
 			Status:      statusGenerated,
+			Title:       result.Title,
 			Body:        result.Body,
 			Provider:    result.Provider,
 			Model:       result.Model,
@@ -159,7 +160,7 @@ func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona
 		}); err != nil {
 			return fmt.Errorf("upsert obituary: %w", err)
 		}
-		_, err := j.outbox.EnqueueTx(ctx, tx, ObituaryEvent(d, persona, result.Body))
+		_, err := j.outbox.EnqueueTx(ctx, tx, ObituaryEvent(d, persona, result.Title, result.Body))
 		return err
 	})
 }

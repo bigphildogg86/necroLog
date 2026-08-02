@@ -109,6 +109,9 @@ export default function PlayerDetailPage() {
                       {formatTime(d.died_at)}
                       {/* Prose belongs under the row, not squeezed into a
                           column of its own. */}
+                      {d.obituary_title && (
+                        <p className={styles.proseTitle}>{d.obituary_title}</p>
+                      )}
                       {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
                     </td>
                     <td>

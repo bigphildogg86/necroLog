@@ -164,7 +164,7 @@ func TestRealDeathStillAnnouncesAfterATestSend(t *testing.T) {
 	outbox := notify.NewOutbox(db, nil)
 	recorded, err := outbox.Enqueue(ctx, obituary.ObituaryEvent(obituary.Death{
 		PlayerID: "bob", DisplayName: "Bob", DiedAt: testAt,
-	}, obituary.Persona{Username: "The Chronicler"}, "The real one."))
+	}, obituary.Persona{Username: "The Chronicler"}, "Bob is worm food", "The real one."))
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -383,15 +383,17 @@ func TestObituaryHarnessHonoursDeathOverrides(t *testing.T) {
 		ConfiguredProvider: "fake",
 	})
 
-	// The pvp title and the survived field are the two paths a real death may
-	// or may not exercise, depending on which log file landed first.
+	// The pvp flag and the survived field are the two paths a real death may
+	// or may not exercise, depending on which log file landed first. The flag
+	// shows as a field rather than in the title: the headline is a euphemism
+	// now and may not name the killer at all.
 	_, resp := postJSON(t, h.Obituary, map[string]any{
 		"player_id": "bob", "is_pvp": true, "hours_alive": 50.0,
 	})
 
 	payload, _ := json.Marshal(resp["payload"])
 	body := string(payload)
-	if !strings.Contains(body, "killed by another player") {
+	if !strings.Contains(body, `"name":"Killed by","value":"another player"`) {
 		t.Errorf("pvp override not applied:\n%s", body)
 	}
 	if !strings.Contains(body, "2 days, 2 hours") {

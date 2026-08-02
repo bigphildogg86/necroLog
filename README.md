@@ -120,7 +120,12 @@ on the System page, posted under that persona's own name and avatar.
 Set `ANTHROPIC_API_KEY` or `XAI_API_KEY` (matching `OBITUARY_PROVIDER`) to turn
 it on. The `obituary-generate` job gathers what the server knows about the
 player — playtime, sessions, best skills, how this death compares to their
-previous ones — asks the model for a few sentences, and queues the result.
+previous ones — asks the model for a headline and a few sentences, and queues
+the result. The persona's avatar shows inside the embed as well as beside the
+message.
+
+The headline is written per death, so the channel does not read as a wall of
+"X has died". When no model wrote one, a static pool supplies it instead.
 
 Everything degrades to the plain embed:
 

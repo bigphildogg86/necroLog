@@ -28,6 +28,7 @@ const defaultUsername = "necroLog"
 // must not be able to silence an alert.
 const (
 	maxDescriptionLen = 4096
+	maxTitleLen       = 256
 	maxFields         = 25
 	maxFieldValueLen  = 1024
 )
@@ -62,9 +63,18 @@ type embed struct {
 	Description string       `json:"description,omitempty"`
 	URL         string       `json:"url,omitempty"`
 	Color       int          `json:"color,omitempty"`
+	Author      *embedAuthor `json:"author,omitempty"`
 	Fields      []embedField `json:"fields,omitempty"`
 	Timestamp   string       `json:"timestamp,omitempty"`
 	Footer      *embedFooter `json:"footer,omitempty"`
+}
+
+// embedAuthor puts a name and a small round icon at the top of the embed. It
+// is how the persona's face gets inside the message rather than only beside it
+// as the webhook avatar, which Discord renders small and easy to miss.
+type embedAuthor struct {
+	Name    string `json:"name"`
+	IconURL string `json:"icon_url,omitempty"`
 }
 
 type embedField struct {
@@ -121,7 +131,7 @@ func (s *Sink) buildPayload(e notify.Event) webhookPayload {
 		Username:  username,
 		AvatarURL: e.AvatarURL,
 		Embeds: []embed{{
-			Title:       e.Title,
+			Title:       truncate(e.Title, maxTitleLen),
 			Description: truncate(e.Body, maxDescriptionLen),
 			URL:         url,
 			Color:       colorFor(e),
@@ -130,6 +140,17 @@ func (s *Sink) buildPayload(e notify.Event) webhookPayload {
 			Footer:      &embedFooter{Text: e.Kind},
 		}},
 		AllowedMentions: allowedMentions{Parse: []string{}},
+	}
+
+	// The persona's face inside the embed, not just beside the message.
+	//
+	// Derived from what the event already carries rather than from new Event
+	// fields: the event is JSON-persisted in the outbox, so leaving that shape
+	// alone keeps rows written by an older binary rendering identically. Only
+	// set when there is an avatar -- an author block with a bare name is a
+	// second copy of the username and no visual weight at all.
+	if e.AvatarURL != "" {
+		p.Embeds[0].Author = &embedAuthor{Name: username, IconURL: e.AvatarURL}
 	}
 
 	// Role pings are opt-in and reserved for Critical events — the server

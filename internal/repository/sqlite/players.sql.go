@@ -415,7 +415,7 @@ func (q *Queries) LatestServerPing(ctx context.Context) (ServerPing, error) {
 const listDeaths = `-- name: ListDeaths :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
-       o.body AS obituary
+       o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 JOIN players p ON p.id = d.player_id
 LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
@@ -429,25 +429,27 @@ type ListDeathsParams struct {
 }
 
 type ListDeathsRow struct {
-	ID          int64           `db:"id" json:"id"`
-	PlayerID    string          `db:"player_id" json:"player_id"`
-	DiedAt      int64           `db:"died_at" json:"died_at"`
-	Cause       string          `db:"cause" json:"cause"`
-	Killer      string          `db:"killer" json:"killer"`
-	IsPvp       int64           `db:"is_pvp" json:"is_pvp"`
-	X           sql.NullFloat64 `db:"x" json:"x"`
-	Y           sql.NullFloat64 `db:"y" json:"y"`
-	Z           sql.NullFloat64 `db:"z" json:"z"`
-	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
-	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
-	DisplayName string          `db:"display_name" json:"display_name"`
-	Obituary    sql.NullString  `db:"obituary" json:"obituary"`
+	ID            int64           `db:"id" json:"id"`
+	PlayerID      string          `db:"player_id" json:"player_id"`
+	DiedAt        int64           `db:"died_at" json:"died_at"`
+	Cause         string          `db:"cause" json:"cause"`
+	Killer        string          `db:"killer" json:"killer"`
+	IsPvp         int64           `db:"is_pvp" json:"is_pvp"`
+	X             sql.NullFloat64 `db:"x" json:"x"`
+	Y             sql.NullFloat64 `db:"y" json:"y"`
+	Z             sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	DisplayName   string          `db:"display_name" json:"display_name"`
+	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
+	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
 }
 
 // The obituary comes along for the ride so the dashboard can show the prose
 // without a second round trip per row. It is NULL until the obituary-generate
 // job writes one, and stays NULL for a death that fell back to the plain
-// embed.
+// embed. obituary_title is the headline it was announced under, and is ” for
+// rows written before the model was asked for one.
 func (q *Queries) ListDeaths(ctx context.Context, arg ListDeathsParams) ([]ListDeathsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeaths, arg.Limit, arg.Offset)
 	if err != nil {
@@ -470,6 +472,7 @@ func (q *Queries) ListDeaths(ctx context.Context, arg ListDeathsParams) ([]ListD
 			&i.SurvivedMs,
 			&i.HoursAlive,
 			&i.DisplayName,
+			&i.ObituaryTitle,
 			&i.Obituary,
 		); err != nil {
 			return nil, err
@@ -488,7 +491,7 @@ func (q *Queries) ListDeaths(ctx context.Context, arg ListDeathsParams) ([]ListD
 const listDeathsForPlayer = `-- name: ListDeathsForPlayer :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive,
-       o.body AS obituary
+       o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
 WHERE d.player_id = ?
@@ -501,18 +504,19 @@ type ListDeathsForPlayerParams struct {
 }
 
 type ListDeathsForPlayerRow struct {
-	ID         int64           `db:"id" json:"id"`
-	PlayerID   string          `db:"player_id" json:"player_id"`
-	DiedAt     int64           `db:"died_at" json:"died_at"`
-	Cause      string          `db:"cause" json:"cause"`
-	Killer     string          `db:"killer" json:"killer"`
-	IsPvp      int64           `db:"is_pvp" json:"is_pvp"`
-	X          sql.NullFloat64 `db:"x" json:"x"`
-	Y          sql.NullFloat64 `db:"y" json:"y"`
-	Z          sql.NullFloat64 `db:"z" json:"z"`
-	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
-	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
-	Obituary   sql.NullString  `db:"obituary" json:"obituary"`
+	ID            int64           `db:"id" json:"id"`
+	PlayerID      string          `db:"player_id" json:"player_id"`
+	DiedAt        int64           `db:"died_at" json:"died_at"`
+	Cause         string          `db:"cause" json:"cause"`
+	Killer        string          `db:"killer" json:"killer"`
+	IsPvp         int64           `db:"is_pvp" json:"is_pvp"`
+	X             sql.NullFloat64 `db:"x" json:"x"`
+	Y             sql.NullFloat64 `db:"y" json:"y"`
+	Z             sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
+	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
 }
 
 func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlayerParams) ([]ListDeathsForPlayerRow, error) {
@@ -536,6 +540,7 @@ func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlay
 			&i.Z,
 			&i.SurvivedMs,
 			&i.HoursAlive,
+			&i.ObituaryTitle,
 			&i.Obituary,
 		); err != nil {
 			return nil, err

@@ -72,26 +72,29 @@ ORDER BY d.died_at ASC
 LIMIT sqlc.arg(max_rows);
 
 -- name: GetObituary :one
-SELECT death_id, persona_id, status, body, provider, model, attempts,
+SELECT death_id, persona_id, status, title, body, provider, model, attempts,
        last_error, created_at, generated_at
 FROM obituaries WHERE death_id = ?;
 
--- name: GetObituaryBody :one
--- Just the prose, for rendering next to a death in the dashboard.
-SELECT body FROM obituaries WHERE death_id = ? AND status = 'generated';
+-- name: GetObituaryText :one
+-- The headline and the prose, for rendering next to a death in the dashboard.
+-- title is '' for anything written before the model was asked for one.
+SELECT title, body FROM obituaries WHERE death_id = ? AND status = 'generated';
 
 -- name: UpsertObituary :exec
 -- Written in the same transaction as the outbox row it announces.
 INSERT INTO obituaries
-    (death_id, persona_id, status, body, provider, model, attempts, last_error,
-     created_at, generated_at)
+    (death_id, persona_id, status, title, body, provider, model, attempts,
+     last_error, created_at, generated_at)
 VALUES (
-    sqlc.arg(death_id), sqlc.narg(persona_id), sqlc.arg(status), sqlc.arg(body),
-    sqlc.arg(provider), sqlc.arg(model), 0, '', sqlc.arg(now), sqlc.arg(generated_at)
+    sqlc.arg(death_id), sqlc.narg(persona_id), sqlc.arg(status), sqlc.arg(title),
+    sqlc.arg(body), sqlc.arg(provider), sqlc.arg(model), 0, '', sqlc.arg(now),
+    sqlc.arg(generated_at)
 )
 ON CONFLICT (death_id) DO UPDATE SET
     persona_id   = excluded.persona_id,
     status       = excluded.status,
+    title        = excluded.title,
     body         = excluded.body,
     provider     = excluded.provider,
     model        = excluded.model,

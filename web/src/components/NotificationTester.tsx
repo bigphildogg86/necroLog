@@ -314,6 +314,7 @@ function TestResult({ result }: { result: TestObituaryResult }) {
       {result.body && (
         <div>
           <span className={styles.label}>Obituary</span>
+          {result.title && <p className={styles.proseTitle}>{result.title}</p>}
           <p className={styles.prose}>{result.body}</p>
         </div>
       )}

@@ -143,6 +143,20 @@ what makes the feature safe to switch on: a death is never silently
 unannounced, and an operator with no key sees exactly the behaviour necroLog
 had before obituaries existed.
 
+**A death always has a headline, even when nothing wrote one.** The model is
+asked for a `TITLE:` line and the prose in the same call — one round trip, and
+the headline lands in the persona's voice. A model that ignores the format is
+not an error: `splitTitleBody` returns an empty title, and `fallbackTitle`
+picks from a static pool instead. The pick is hashed from `(player_id,
+died_at)` rather than randomised, so the test harness preview matches what
+would post and a re-render never contradicts a message already in the channel.
+The same pool titles the plain embed, so the channel does not visibly degrade
+to one repeated string when generation is off.
+
+Because the headline is now a euphemism, it can no longer be relied on to say a
+player did the killing — `deathFields` carries `Killed by` for that. Any fact
+the title used to guarantee belongs in a field.
+
 **A model refusal is permanent, not retryable.** The same prompt earns the same
 refusal, so retrying only spends the death's remaining attempts on a foregone
 conclusion. Note the shape of a refusal: HTTP 200 with an empty content array.
@@ -237,7 +251,7 @@ Schema lives in `internal/repository/migrations/`. Tables:
 | `ingest_runs` | Operational history shown on the admin page |
 | `notifications` | Delivery outbox with a unique `dedupe_key` |
 | `personas` | The voice obituaries are written in + the Discord identity they post under |
-| `obituaries` | Projection over `deaths`: the generated prose, or why there isn't any |
+| `obituaries` | Projection over `deaths`: the generated headline and prose, or why there isn't any |
 
 Migration `0002` seeds every pre-existing death as `skipped`. Without it, the
 first run after deploying finds the entire death history unannounced and

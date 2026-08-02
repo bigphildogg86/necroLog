@@ -219,7 +219,11 @@ func (h *TestHandler) Obituary(w http.ResponseWriter, r *http.Request) {
 		resp["body"] = result.Body
 		resp["provider"] = result.Provider
 		resp["model"] = result.Model
-		event = obituary.ObituaryEvent(death, persona, result.Body)
+		event = obituary.ObituaryEvent(death, persona, result.Title, result.Body)
+		// Report the headline the event actually carries, not result.Title:
+		// a model that ignored the format leaves that empty and the pool
+		// covers for it, and the preview should show what would post.
+		resp["title"] = event.Title
 	}
 
 	// The dedupe key would be meaningless here anyway, but blank it so a

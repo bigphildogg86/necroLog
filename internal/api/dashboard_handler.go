@@ -213,8 +213,9 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 
 	deathItems := make([]map[string]any, 0, len(deaths))
 	for _, d := range deaths {
-		deathItems = append(deathItems,
-			deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.Obituary))
+		deathItems = append(deathItems, deathJSON(
+			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y,
+			d.ObituaryTitle, d.Obituary))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -242,7 +243,9 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]map[string]any, 0, len(rows))
 	for _, d := range rows {
-		item := deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.Obituary)
+		item := deathJSON(
+			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y,
+			d.ObituaryTitle, d.Obituary)
 		item["player_id"] = d.PlayerID
 		item["display_name"] = d.DisplayName
 		items = append(items, item)
@@ -341,7 +344,8 @@ func playerJSON(p sqlitedb.Player) map[string]any {
 // when none was written -- either because generation is off, or because it
 // failed and the death fell back to the plain embed.
 func deathJSON(
-	id, diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64, obituary sql.NullString,
+	id, diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64,
+	obituaryTitle, obituary sql.NullString,
 ) map[string]any {
 	item := map[string]any{
 		"id":      id,
@@ -359,6 +363,12 @@ func deathJSON(
 	}
 	if obituary.Valid && obituary.String != "" {
 		item["obituary"] = obituary.String
+	}
+	// Empty for a death written up before the model was asked for a headline.
+	// The dashboard shows the prose without one rather than inventing a title
+	// that is not what Discord actually got.
+	if obituaryTitle.Valid && obituaryTitle.String != "" {
+		item["obituary_title"] = obituaryTitle.String
 	}
 	return item
 }

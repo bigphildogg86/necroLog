@@ -78,6 +78,14 @@ func TestBuildPayload_PersonaIdentity(t *testing.T) {
 		if strings.Contains(string(body), "avatar_url") {
 			t.Errorf("payload should omit avatar_url entirely: %s", body)
 		}
+		// No avatar means no author block. One carrying a bare name would be a
+		// second copy of the username and no visual weight at all.
+		if p.Embeds[0].Author != nil {
+			t.Errorf("author = %+v, want none without an avatar", p.Embeds[0].Author)
+		}
+		if strings.Contains(string(body), "author") {
+			t.Errorf("payload should omit author entirely: %s", body)
+		}
 	})
 
 	t.Run("overrides per message", func(t *testing.T) {
@@ -93,6 +101,19 @@ func TestBuildPayload_PersonaIdentity(t *testing.T) {
 		if p.AvatarURL != e.AvatarURL {
 			t.Errorf("AvatarURL = %q", p.AvatarURL)
 		}
+
+		// The same avatar also goes inside the embed. The webhook-level one is
+		// rendered small and beside the message; the author icon is what makes
+		// the persona visible in the message itself.
+		if p.Embeds[0].Author == nil {
+			t.Fatal("want an author block carrying the persona avatar")
+		}
+		if p.Embeds[0].Author.IconURL != e.AvatarURL {
+			t.Errorf("author icon_url = %q, want %q", p.Embeds[0].Author.IconURL, e.AvatarURL)
+		}
+		if p.Embeds[0].Author.Name != "The Chronicler" {
+			t.Errorf("author name = %q", p.Embeds[0].Author.Name)
+		}
 	})
 }
 
@@ -103,6 +124,7 @@ func TestBuildPayload_ClampsToDiscordLimits(t *testing.T) {
 	s := New(Config{WebhookURL: "https://example.invalid/hook"})
 
 	e := sample()
+	e.Title = strings.Repeat("t", maxTitleLen+200)
 	e.Body = strings.Repeat("a", maxDescriptionLen+500)
 	e.Fields = make([]notify.Field, maxFields+10)
 	for i := range e.Fields {
@@ -111,6 +133,10 @@ func TestBuildPayload_ClampsToDiscordLimits(t *testing.T) {
 
 	p := s.buildPayload(e)
 
+	// A model-written headline is as unbounded as the prose under it.
+	if got := len([]rune(p.Embeds[0].Title)); got > maxTitleLen {
+		t.Errorf("title = %d runes, want <= %d", got, maxTitleLen)
+	}
 	if got := len([]rune(p.Embeds[0].Description)); got > maxDescriptionLen {
 		t.Errorf("description = %d runes, want <= %d", got, maxDescriptionLen)
 	}

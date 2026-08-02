@@ -19,6 +19,14 @@ import (
 // where the result is still stored, rather than silently at render time.
 const maxBodyRunes = 1500
 
+// maxTitleRunes bounds the headline. Discord's own embed-title limit is 256
+// and the sink clamps to it; this is the taste limit, well under it, because a
+// headline that wraps to three lines is not a headline.
+const maxTitleRunes = 120
+
+// titleMarker is the label the prompt asks the model to put its headline on.
+const titleMarker = "TITLE:"
+
 // Persona is the voice an obituary is written in and the Discord identity it
 // is posted under.
 type Persona struct {
@@ -41,7 +49,12 @@ func PersonaFromRow(p sqlitedb.Persona) Persona {
 }
 
 // Result is one generated obituary and how it was produced.
+//
+// Title is empty when the model ignored the response format. That is not an
+// error -- the caller falls back to the static pool -- so nothing downstream
+// may treat an empty Title as a failed generation.
 type Result struct {
+	Title    string
 	Body     string
 	Provider string
 	Model    string
@@ -96,19 +109,85 @@ func (g *Generator) Generate(ctx context.Context, p Persona, profile Profile) (R
 		return Result{Prompt: prompt, Latency: latency}, err
 	}
 
-	body := cleanBody(resp.Text)
+	rawTitle, rawBody := splitTitleBody(resp.Text)
+
+	// The body is what the announcement is for: a response with a headline and
+	// no prose is as empty as a blank one, and a refusal takes the same shape.
+	body := cleanBody(rawBody)
 	if body == "" {
 		return Result{Prompt: prompt, Latency: latency},
 			fmt.Errorf("%w: model returned only whitespace", llm.ErrRefused)
 	}
 
 	return Result{
+		Title:    cleanTitle(rawTitle),
 		Body:     body,
 		Provider: g.provider.Name(),
 		Model:    resp.Model,
 		Prompt:   prompt,
 		Latency:  latency,
 	}, nil
+}
+
+// splitTitleBody separates the TITLE: line the prompt asks for from the prose
+// under it.
+//
+// A model that ignores the format is not a failure. It returns ("", the whole
+// response), the caller falls back to a pool headline, and the obituary still
+// posts. Losing the flourish is acceptable; losing the obituary over a parse
+// is not, which is why nothing here can error.
+func splitTitleBody(s string) (title, body string) {
+	rest := strings.TrimSpace(s)
+
+	// Skip any blank lines the model opened with, so the marker is still found
+	// on what is really the first line.
+	for {
+		line, after, _ := strings.Cut(rest, "\n")
+		if strings.TrimSpace(line) != "" {
+			break
+		}
+		if after == "" {
+			return "", rest
+		}
+		rest = after
+	}
+
+	line, after, _ := strings.Cut(rest, "\n")
+
+	// Models bold the label even when told not to: "**TITLE:** ...".
+	marker := strings.TrimLeft(strings.TrimSpace(line), "*# ")
+	if len(marker) < len(titleMarker) ||
+		!strings.EqualFold(marker[:len(titleMarker)], titleMarker) {
+		return "", rest
+	}
+
+	// TrimLeft closes out "**TITLE:**": the emphasis the model opened before
+	// the label is closed after it.
+	return strings.TrimLeft(marker[len(titleMarker):], "*"), after
+}
+
+// cleanTitle makes a model-written headline safe and sensible to put in an
+// embed title.
+//
+// sanitize() is reused from the prompt side because the two jobs are the same
+// one: flatten newlines and drop control characters. It matters here for a
+// different reason -- the survivor's name is attacker-chosen and the model
+// will echo it into the headline, so whatever comes back is no more trusted
+// than what went in.
+//
+// An empty result is a valid answer, meaning "no headline"; the caller falls
+// back to the pool.
+func cleanTitle(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.Trim(s, "*#")
+	s = strings.TrimSpace(s)
+
+	if len(s) >= 2 && strings.HasPrefix(s, `"`) && strings.HasSuffix(s, `"`) &&
+		!strings.Contains(s[1:len(s)-1], `"`) {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+
+	return truncateRunes(sanitize(s), maxTitleRunes)
 }
 
 // cleanBody trims the wrappers models add around a short piece of prose even
@@ -141,12 +220,17 @@ func truncateRunes(s string, limit int) string {
 // The dedupe key names the occurrence -- this player, this instant of death --
 // not the moment we got round to writing it up. A key built from time.Now()
 // would re-announce the same death on every regenerate.
-func ObituaryEvent(d Death, p Persona, body string) notify.Event {
+// An empty title means the model ignored the response format; the static pool
+// covers for it rather than the announcement carrying no headline.
+func ObituaryEvent(d Death, p Persona, title, body string) notify.Event {
+	if title == "" {
+		title = fallbackTitle(d)
+	}
 	return notify.Event{
 		Kind:       notify.KindPlayerObituary,
 		Level:      notify.LevelInfo,
 		DedupeKey:  fmt.Sprintf("obituary:%s:%d", d.PlayerID, d.DiedAt.UnixMilli()),
-		Title:      deathTitle(d),
+		Title:      title,
 		Body:       body,
 		Fields:     deathFields(d),
 		URL:        "/players/" + d.PlayerID,
@@ -167,22 +251,11 @@ func PlainDeathEvent(d Death) notify.Event {
 		Kind:       notify.KindPlayerDeath,
 		Level:      notify.LevelInfo,
 		DedupeKey:  fmt.Sprintf("death:%s:%d", d.PlayerID, d.DiedAt.UnixMilli()),
-		Title:      deathTitle(d),
+		Title:      fallbackTitle(d),
 		Fields:     deathFields(d),
 		URL:        "/players/" + d.PlayerID,
 		OccurredAt: d.DiedAt,
 	}
-}
-
-func deathTitle(d Death) string {
-	name := d.DisplayName
-	if name == "" {
-		name = d.PlayerID
-	}
-	if d.IsPvP {
-		return name + " was killed by another player"
-	}
-	return name + " has died"
 }
 
 // deathFields are the structured facts shown beside the prose. They stay on
@@ -191,6 +264,18 @@ func deathTitle(d Death) string {
 // able to see the actual numbers.
 func deathFields(d Death) []notify.Field {
 	fields := []notify.Field{}
+
+	// A player kill used to be legible from the title, which always said so.
+	// Now the headline is a euphemism -- "lost the argument" names no killer --
+	// so the fact moves here, where a paraphrase cannot lose it.
+	if d.IsPvP {
+		killer := d.Killer
+		if killer == "" {
+			killer = "another player"
+		}
+		fields = append(fields, notify.Field{Name: "Killed by", Value: killer, Inline: true})
+	}
+
 	if d.HoursAlive != nil {
 		fields = append(fields, notify.Field{
 			Name:   "Survived",

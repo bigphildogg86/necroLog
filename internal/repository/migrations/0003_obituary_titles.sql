@@ -1,0 +1,13 @@
+-- The headline an obituary is announced under.
+--
+-- Previously the Discord embed title was one of two hardcoded strings, so
+-- every death in the channel read the same. The model now writes the headline
+-- in the same call as the prose, in the persona's voice, and it is stored
+-- beside the body for the same reason the body is stored: the announcement is
+-- a projection over deaths, and a prompt change should be replayable by
+-- resetting rows here rather than by guessing what was posted.
+--
+-- Defaults to '' rather than NULL. Every read path treats the empty string as
+-- "no title was generated" and falls back to the static pool, so rows written
+-- before this migration need no backfill.
+ALTER TABLE obituaries ADD COLUMN title TEXT NOT NULL DEFAULT '';

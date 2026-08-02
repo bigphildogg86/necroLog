@@ -77,6 +77,7 @@ type Obituary struct {
 	LastError   string        `db:"last_error" json:"last_error"`
 	CreatedAt   int64         `db:"created_at" json:"created_at"`
 	GeneratedAt sql.NullInt64 `db:"generated_at" json:"generated_at"`
+	Title       string        `db:"title" json:"title"`
 }
 
 type Persona struct {

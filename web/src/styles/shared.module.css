@@ -310,6 +310,22 @@
 
 /* Generated prose, wherever an obituary is shown. */
 
+/* The headline the obituary was announced under. It shares .prose's left rule
+   so the two read as one block, the way they render in Discord. */
+.proseTitle {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text);
+  border-left: 2px solid var(--color-border);
+  padding-left: 12px;
+  margin: 8px 0 0;
+}
+
+.proseTitle + .prose {
+  margin-top: 2px;
+}
+
 .prose {
   font-size: 0.9rem;
   line-height: 1.6;

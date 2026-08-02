@@ -73,6 +73,11 @@ export interface Death {
    * the plain embed.
    */
   obituary?: string
+  /**
+   * The headline the obituary was announced under in Discord. Absent for a
+   * death written up before the model was asked for one.
+   */
+  obituary_title?: string
 }
 
 export interface PlayerDetail {

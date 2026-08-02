@@ -3,6 +3,7 @@ package obituary
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -383,7 +384,8 @@ func TestRunUsesTheActivePersonaIdentity(t *testing.T) {
 		t.Fatalf("insert persona: %v", err)
 	}
 
-	if err := newJob(t, db, &fakeProvider{text: "Gone."}, Options{}).Run(ctx); err != nil {
+	provider := &fakeProvider{text: "TITLE: Bob is worm food\n\nGone."}
+	if err := newJob(t, db, provider, Options{}).Run(ctx); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -396,9 +398,55 @@ func TestRunUsesTheActivePersonaIdentity(t *testing.T) {
 	).Scan(&payload); err != nil {
 		t.Fatalf("read payload: %v", err)
 	}
-	for _, want := range []string{`"username":"The Undertaker"`, `"avatar_url":"https://example.invalid/a.png"`} {
+	for _, want := range []string{
+		`"username":"The Undertaker"`,
+		`"avatar_url":"https://example.invalid/a.png"`,
+		// The model's headline, not one of the two strings every death used to
+		// share.
+		`"title":"Bob is worm food"`,
+	} {
 		if !strings.Contains(payload, want) {
 			t.Errorf("payload missing %s:\n%s", want, payload)
 		}
+	}
+
+	// And it is stored beside the prose, so the dashboard can show what the
+	// channel actually got.
+	var title, body string
+	if err := db.QueryRow(`SELECT title, body FROM obituaries`).Scan(&title, &body); err != nil {
+		t.Fatalf("read obituary: %v", err)
+	}
+	if title != "Bob is worm food" || body != "Gone." {
+		t.Errorf("stored title/body = %q/%q", title, body)
+	}
+}
+
+func TestFallbackAnnouncesWithAPoolHeadline(t *testing.T) {
+	// The fallback is what an operator with no API key sees on every death. It
+	// should not read as the same string over and over just because no model
+	// was involved.
+	ctx := context.Background()
+	db := testDB(t)
+	seedDeath(t, db, "bob", "Bob", time.Hour)
+
+	if err := newJob(t, db, nil, Options{}).Run(ctx); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	var payload string
+	if err := db.QueryRow(
+		`SELECT payload FROM notifications WHERE kind = ?`, notify.KindPlayerDeath,
+	).Scan(&payload); err != nil {
+		t.Fatalf("read payload: %v", err)
+	}
+
+	var got struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal([]byte(payload), &got); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if !inPool(deathTitlePool, got.Title, "Bob") {
+		t.Errorf("title = %q, want an entry from the fallback pool", got.Title)
 	}
 }
