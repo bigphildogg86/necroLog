@@ -91,6 +91,8 @@ The ones most likely to bite:
 | Variable | Why it matters |
 |---|---|
 | `DASHBOARD_PASSWORD` | **Empty means no auth.** The dashboard is publicly readable. |
+| `DATABASE_PATH` | Must be absolute and on the mounted volume in production (`/data/necrolog.db`). A relative path lands on ephemeral container storage and is destroyed by every deploy; startup rejects one when `ENV=production`. |
+| `OBITUARY_MAX_DEATH_AGE` | Deaths older than this are marked skipped, never announced. Keeps a fresh or restored database from replaying its whole death history into Discord. |
 | `PZ_LOG_TZ` | Log lines carry no UTC offset. A wrong value shifts the whole timeline with no parse error. `UTC` is right for IndifferentBroccoli. |
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
 | `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
@@ -201,9 +203,17 @@ Gotchas worth knowing:
   alerts while the dashboard still loads fine for anyone who opens it.
 - Credentials go through `fly secrets set`, never `fly.toml [env]` — that ends
   up in plain text in the deployed image config.
+- **The reverse also holds: a secret shadows the same name in `fly.toml [env]`,
+  silently. Never bulk-import `.env` into `fly secrets`.** Nothing is logged and
+  nothing appears on screen to say the file's value was ignored, so uploading
+  local defaults overwrites production config invisibly. This happened here:
+  `DATABASE_PATH=necrolog.db` went up as a secret and every deploy destroyed the
+  database. Non-secret settings belong in `fly.toml [env]` and nowhere else.
 - The SQLite file lives on the volume at `/data`. Destroying the volume
   destroys all history; the game server's logs only go back to its last
   restart, so there is nothing to re-ingest from.
+- If data seems to reset, check the resolved path first: `fly logs | grep
+  "opening database"` prints the absolute path the server actually opened.
 
 ## Development
 

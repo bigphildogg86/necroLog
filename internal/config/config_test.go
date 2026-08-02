@@ -17,7 +17,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"FTP_TLS_SKIP_VERIFY", "PZ_LOG_DIR", "LOG_SYNC_INTERVAL",
 		"NOTIFY_DRAIN_INTERVAL", "NOTIFY_ENABLED_KINDS", "NOTIFY_SERVER_DOWN_AFTER",
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
-		"DISCORD_MAX_PER_DRAIN",
+		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR",
 	} {
 		t.Setenv(k, "")
 	}
@@ -146,5 +146,65 @@ func TestLoad_CustomDurations(t *testing.T) {
 	}
 	if cfg.RCON.Addr() != "h:27015" {
 		t.Errorf("Addr() = %q, want h:27015", cfg.RCON.Addr())
+	}
+}
+
+// A relative storage path in production means ephemeral container storage,
+// which every deploy wipes. This shipped once: DATABASE_PATH was set as a Fly
+// secret (secrets shadow fly.toml [env]) and the database was silently
+// discarded on every release.
+func TestLoad_ProductionRejectsRelativeDatabasePath(t *testing.T) {
+	_, err := loadWith(t, map[string]string{"ENV": "production", "DATABASE_PATH": "necrolog.db"})
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_PATH") {
+		t.Fatalf("expected DATABASE_PATH error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "ephemeral") {
+		t.Errorf("error should say why a relative path is wrong, got: %v", err)
+	}
+}
+
+func TestLoad_ProductionAcceptsAbsoluteDatabasePath(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{
+		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Server.DatabasePath != "/data/necrolog.db" {
+		t.Errorf("DatabasePath = %q, want /data/necrolog.db", cfg.Server.DatabasePath)
+	}
+}
+
+// Development is where a relative path is the whole point: `make dev` writes
+// necrolog.db into the repo.
+func TestLoad_DevelopmentAllowsRelativeDatabasePath(t *testing.T) {
+	if _, err := loadWith(t, map[string]string{
+		"ENV": "development", "DATABASE_PATH": "necrolog.db",
+	}); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+}
+
+// The archive is the case where ephemeral storage looks healthiest: files are
+// written, the job reports success, and the deploy it exists to survive is what
+// deletes them.
+func TestLoad_ProductionRejectsRelativeArchiveDir(t *testing.T) {
+	_, err := loadWith(t, map[string]string{
+		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+		"FTP_HOST": "example.com", "FTP_USER": "u", "LOG_ARCHIVE_DIR": "log-archive",
+	})
+	if err == nil || !strings.Contains(err.Error(), "LOG_ARCHIVE_DIR") {
+		t.Fatalf("expected LOG_ARCHIVE_DIR error, got: %v", err)
+	}
+}
+
+// An unset archive dir is "archiving is off", not a misconfiguration, so it
+// must not trip the absolute-path check.
+func TestLoad_ProductionAllowsDisabledArchive(t *testing.T) {
+	if _, err := loadWith(t, map[string]string{
+		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+		"FTP_HOST": "example.com", "FTP_USER": "u",
+	}); err != nil {
+		t.Fatalf("Load: %v", err)
 	}
 }

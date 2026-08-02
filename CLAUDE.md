@@ -258,6 +258,16 @@ first run after deploying finds the entire death history unannounced and
 replays years of obituaries into Discord in one burst at full API cost. Delete
 a row to write that death up after all.
 
+That guard only protects a database that already holds the history it is
+seeding, which is not the case for a database that starts empty — nothing to
+seed, and then the first log sync re-ingests months of deaths that all look like
+fresh work. `OBITUARY_MAX_DEATH_AGE` (default 24h) is the general form: a death
+older than the window is retired as `skipped` with the reason in `last_error`,
+so it leaves the queue explicably rather than sitting in it as invisible pending
+work. It holds identically for a fresh database, a restored backup, and an
+outage longer than the window. Rows already `generated` or `failed` are never
+retired — they record what was actually announced.
+
 ## API routes
 
 Under `/api`. Everything except `GET /auth/me` and `POST /login` sits behind
@@ -360,6 +370,26 @@ Secrets (`RCON_PASSWORD`, `FTP_PASS`, `DISCORD_WEBHOOK_URL`,
 The SQLite file lives on the mounted volume at `/data`, and so does
 `LOG_ARCHIVE_DIR` — an archive on ephemeral disk is wiped by the deploys it
 exists to survive, and looks healthy the whole time.
+
+**`fly secrets` shadow `fly.toml [env]`, silently. Never bulk-import `.env`
+into `fly secrets`.** A secret wins over the same name in `fly.toml` with
+nothing logged and nothing on screen to say the file's value was ignored, so
+uploading local defaults overwrites production config invisibly. This shipped:
+`DATABASE_PATH=necrolog.db` went up as a secret, the relative path resolved
+inside the container image rather than on the volume, and every deploy destroyed
+the entire database.
+
+It took weeks to notice, because almost nothing looked wrong. `ingest_files`
+checkpoints reset to zero, `log-sync` re-read the server's logs, and
+players/sessions/deaths repopulated within minutes. `personas` is the only table
+nothing rebuilds, so "my persona disappears after each deploy" was the whole
+visible symptom of a database being discarded on every release. Two guards now
+exist: `config.validate()` rejects a relative `DATABASE_PATH` or
+`LOG_ARCHIVE_DIR` when `ENV=production`, and startup logs the resolved absolute
+database path so `fly logs` answers "where is the data".
+
+Non-secret settings therefore live in `fly.toml [env]` and nowhere else — one
+source of truth, so there is no second place for a stale value to hide.
 
 ## Frontend patterns
 

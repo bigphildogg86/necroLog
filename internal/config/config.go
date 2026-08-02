@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -188,6 +189,17 @@ type Obituary struct {
 	// MaxAttempts is how many times a death may fail generation before it
 	// falls back to the plain embed and stops being retried.
 	MaxAttempts int
+
+	// MaxDeathAge is how old a death may be and still be announced. Anything
+	// older is marked skipped and never posted.
+	//
+	// This is the blast radius limiter on the announce queue. Migration 0002
+	// seeds pre-existing deaths as skipped so a deploy cannot replay history
+	// into Discord, but that only works on a database that already holds the
+	// history -- an empty one has nothing to seed, and the first log sync then
+	// re-ingests months of deaths that all look unannounced. A window makes the
+	// guarantee independent of how the database got into that state.
+	MaxDeathAge time.Duration
 }
 
 // Enabled reports whether obituary generation should run. A configured
@@ -330,6 +342,7 @@ func Load() (*Config, error) {
 			Interval:    dur("OBITUARY_INTERVAL", 30*time.Second),
 			MaxPerRun:   num("OBITUARY_MAX_PER_RUN", 5),
 			MaxAttempts: num("OBITUARY_MAX_ATTEMPTS", 3),
+			MaxDeathAge: dur("OBITUARY_MAX_DEATH_AGE", 24*time.Hour),
 		},
 	}
 
@@ -347,6 +360,30 @@ func (c *Config) validate() []error {
 
 	if c.Server.Env != "development" && c.Server.Env != "production" {
 		errs = append(errs, fmt.Errorf("ENV: %q must be \"development\" or \"production\"", c.Server.Env))
+	}
+
+	// In production, anything relative resolves against the container's working
+	// directory, which is a fresh image layer wiped by every deploy. This
+	// shipped: DATABASE_PATH was set as a Fly secret (secrets shadow
+	// fly.toml [env], silently), so the database lived on ephemeral storage and
+	// every deploy destroyed it. Nothing looked wrong, because everything except
+	// personas is re-derivable by re-ingesting the logs.
+	if c.Server.Env == "production" {
+		if !filepath.IsAbs(c.Server.DatabasePath) {
+			errs = append(errs, fmt.Errorf(
+				"DATABASE_PATH: %q is relative — in production it must be an absolute path on "+
+					"the mounted volume (e.g. /data/necrolog.db). A relative path puts the "+
+					"database on ephemeral container storage, where every deploy destroys it",
+				c.Server.DatabasePath))
+		}
+		if c.Files.ArchiveEnabled() && !filepath.IsAbs(c.Files.ArchiveDir) {
+			errs = append(errs, fmt.Errorf(
+				"LOG_ARCHIVE_DIR: %q is relative — in production it must be an absolute path on "+
+					"the mounted volume (e.g. /data/log-archive). The archive exists to outlive "+
+					"restarts, and on ephemeral storage it is wiped by the deploys it is meant "+
+					"to survive while looking healthy the whole time",
+				c.Files.ArchiveDir))
+		}
 	}
 
 	if c.RCON.Enabled() {
@@ -392,6 +429,12 @@ func (c *Config) validate() []error {
 	if !slices.Contains(llm.Providers(), c.Obituary.Provider) {
 		errs = append(errs, fmt.Errorf(
 			"OBITUARY_PROVIDER: %q must be one of %v", c.Obituary.Provider, llm.Providers()))
+	}
+	// Checked unconditionally, unlike the knobs below: the job announces deaths
+	// whether or not it can write them up first, so the age ceiling is load
+	// bearing even with no API key set. Zero would skip every death.
+	if c.Obituary.MaxDeathAge <= 0 {
+		errs = append(errs, errors.New("OBITUARY_MAX_DEATH_AGE must be positive"))
 	}
 	if c.Obituary.Enabled() {
 		// Only checked when a key is present. An unset key means the feature

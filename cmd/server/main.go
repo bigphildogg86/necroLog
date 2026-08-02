@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -37,6 +38,17 @@ func main() {
 	slog.Info("starting necrolog", "version", version.String(), "env", cfg.Server.Env)
 
 	// ── Database ─────────────────────────────────────────────────────────────
+	// Log the resolved absolute path, not the configured one. "necrolog.db" and
+	// "/data/necrolog.db" look equally fine in config but differ by whether the
+	// data survives a deploy, and answering "where is the database" from the
+	// logs is much cheaper than an SSH session into the machine.
+	dbPath, err := filepath.Abs(cfg.Server.DatabasePath)
+	if err != nil {
+		slog.Error("failed to resolve database path", "path", cfg.Server.DatabasePath, "err", err)
+		os.Exit(1)
+	}
+	slog.Info("opening database", "path", dbPath)
+
 	db, err := repository.Open(cfg.Server.DatabasePath)
 	if err != nil {
 		slog.Error("failed to open database", "err", err)
@@ -155,6 +167,7 @@ func main() {
 	obituaryJob := obituary.NewJob(db, outbox, generator, obituary.Options{
 		MaxPerRun:   cfg.Obituary.MaxPerRun,
 		MaxAttempts: cfg.Obituary.MaxAttempts,
+		MaxDeathAge: cfg.Obituary.MaxDeathAge,
 	}, logger)
 	jobs.Register("obituary-generate", cfg.Obituary.Interval, obituaryJob.Run)
 

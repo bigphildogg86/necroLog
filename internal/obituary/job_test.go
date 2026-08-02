@@ -329,6 +329,92 @@ func TestRunTreatsRefusalAsPermanent(t *testing.T) {
 	}
 }
 
+// The generalisation of migration 0002's backfill guard. That guard seeds
+// existing deaths as skipped at migration time, which does nothing on a database
+// that starts empty -- and then the first log sync re-ingests months of history
+// that all looks like fresh work. This is the regression that costs real money
+// and posts real messages, so it is asserted on both sides.
+func TestRunRetiresDeathsOlderThanMaxDeathAge(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	oldID := seedDeath(t, db, "old", "Old", 72*time.Hour)
+
+	provider := &fakeProvider{text: "should not happen"}
+	if err := newJob(t, db, provider, Options{MaxDeathAge: 24 * time.Hour}).Run(ctx); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if provider.calls != 0 {
+		t.Errorf("provider called %d times for a stale death, want 0", provider.calls)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM notifications`); got != 0 {
+		t.Errorf("%d notifications, want 0", got)
+	}
+
+	// Retired with a reason rather than silently dropped from the queue: an
+	// unannounced death should be explicable from the admin page.
+	row, err := sqlitedb.New(db).GetObituary(ctx, oldID)
+	if err != nil {
+		t.Fatalf("get obituary: %v", err)
+	}
+	if row.Status != "skipped" {
+		t.Errorf("status = %q, want skipped", row.Status)
+	}
+	if row.LastError == "" {
+		t.Error("skipped death should record why it was never announced")
+	}
+}
+
+func TestRunStillAnnouncesDeathsInsideMaxDeathAge(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	seedDeath(t, db, "old", "Old", 72*time.Hour)
+	freshID := seedDeath(t, db, "fresh", "Fresh", time.Hour)
+
+	provider := &fakeProvider{text: "Fresh did not last."}
+	if err := newJob(t, db, provider, Options{MaxDeathAge: 24 * time.Hour}).Run(ctx); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if provider.calls != 1 {
+		t.Errorf("provider called %d times, want 1 (only the recent death)", provider.calls)
+	}
+	row, err := sqlitedb.New(db).GetObituary(ctx, freshID)
+	if err != nil {
+		t.Fatalf("get obituary: %v", err)
+	}
+	if row.Status != statusGenerated {
+		t.Errorf("status = %q, want %q", row.Status, statusGenerated)
+	}
+}
+
+// A generated death that has aged past the window was already announced. Its
+// row records that, and retiring it would erase the fact.
+func TestRunDoesNotRetireAlreadyAnnouncedDeaths(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	deathID := seedDeath(t, db, "bob", "Bob", time.Hour)
+
+	provider := &fakeProvider{text: "Bob, briefly."}
+	if err := newJob(t, db, provider, Options{MaxDeathAge: 24 * time.Hour}).Run(ctx); err != nil {
+		t.Fatalf("Run wide: %v", err)
+	}
+	// Now the same death sits outside a narrower window, as it eventually will
+	// under any window at all.
+	if err := newJob(t, db, provider, Options{MaxDeathAge: 30 * time.Minute}).Run(ctx); err != nil {
+		t.Fatalf("Run narrow: %v", err)
+	}
+
+	row, err := sqlitedb.New(db).GetObituary(ctx, deathID)
+	if err != nil {
+		t.Fatalf("get obituary: %v", err)
+	}
+	if row.Status != statusGenerated {
+		t.Errorf("status = %q, want %q — an announced death must not be retired",
+			row.Status, statusGenerated)
+	}
+}
+
 func TestRunHonoursMaxPerRun(t *testing.T) {
 	ctx := context.Background()
 	db := testDB(t)

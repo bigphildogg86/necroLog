@@ -31,6 +31,10 @@ type Options struct {
 	// MaxAttempts is how many generation failures a death tolerates before it
 	// gives up and falls back to the plain embed.
 	MaxAttempts int
+
+	// MaxDeathAge is how old a death may be and still be announced. Older ones
+	// are retired as skipped -- see the comment on Run.
+	MaxDeathAge time.Duration
 }
 
 // Job announces settled deaths, writing an obituary first where it can.
@@ -68,6 +72,9 @@ func NewJob(
 	if opts.MaxAttempts < 1 {
 		opts.MaxAttempts = 3
 	}
+	if opts.MaxDeathAge <= 0 {
+		opts.MaxDeathAge = 24 * time.Hour
+	}
 	return &Job{db: db, q: sqlitedb.New(db), outbox: outbox, gen: gen, opts: opts, logger: logger}
 }
 
@@ -75,9 +82,36 @@ func NewJob(
 //
 // A failure on one death never stops the others: an unwritable obituary for
 // one player must not hold up the announcement of everyone else's.
+//
+// Deaths older than MaxDeathAge are retired first, and never announced. That
+// bound exists because migration 0002's backfill guard only protects a database
+// that already holds the history it is seeding as skipped -- an empty one has
+// nothing to seed, so the first log sync re-ingests months of deaths that all
+// look like fresh work. Retiring by age holds regardless of how the database got
+// that way: a restored backup, a lost volume, or an outage longer than the
+// window.
 func (j *Job) Run(ctx context.Context) error {
+	announceAfter := time.Now().Add(-j.opts.MaxDeathAge).UnixMilli()
+
+	skipped, err := j.q.SkipStaleDeaths(ctx, sqlitedb.SkipStaleDeathsParams{
+		AnnounceAfter: announceAfter,
+		Reason: fmt.Sprintf("older than OBITUARY_MAX_DEATH_AGE (%s) when first seen",
+			j.opts.MaxDeathAge),
+		Now: time.Now().UnixMilli(),
+	})
+	if err != nil {
+		return fmt.Errorf("skip stale deaths: %w", err)
+	}
+	if skipped > 0 {
+		// Worth a line: on a fresh database this is the difference between a
+		// quiet start and replaying the entire death history into Discord.
+		j.logger.Info("retired deaths too old to announce",
+			"count", skipped, "max_age", j.opts.MaxDeathAge)
+	}
+
 	rows, err := j.q.ListDeathsAwaitingObituary(ctx, sqlitedb.ListDeathsAwaitingObituaryParams{
 		SettledBefore: time.Now().Add(-ingest.DeathMergeWindow).UnixMilli(),
+		AnnounceAfter: announceAfter,
 		MaxAttempts:   int64(j.opts.MaxAttempts),
 		MaxRows:       int64(j.opts.MaxPerRun),
 	})

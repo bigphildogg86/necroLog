@@ -11,6 +11,13 @@ primary_region = 'lax'
 # Credentials go via `fly secrets set NAME=value`, never here — [env] ends up
 # in plain text in the deployed image config. For necroLog that means
 # RCON_PASSWORD, FTP_PASS, DISCORD_WEBHOOK_URL, and DASHBOARD_PASSWORD.
+#
+# The reverse also holds, and is the direction that actually bit: a secret
+# SHADOWS the same name here, silently and with nothing on screen to say so.
+# Every non-secret knob therefore belongs here and nowhere else. Never bulk
+# import .env into `fly secrets` — that is how DATABASE_PATH=necrolog.db ended
+# up overriding the line below, putting the production database on ephemeral
+# container storage where every deploy destroyed it.
 [env]
   DATABASE_PATH = '/data/necrolog.db'
   ENV = 'production'
@@ -21,7 +28,25 @@ primary_region = 'lax'
   # port 21 and fails slowly and confusingly.
   FTP_PROTOCOL = 'sftp'
   FTP_PORT = '22'
+  FTP_TLS = 'false'
+  FTP_TLS_SKIP_VERIFY = 'false'
   PZ_LOG_DIR = 'server-data/Logs'
+  # Not the vanilla 27015 — IndifferentBroccoli assigns the port.
+  RCON_PORT = '27091'
+  RCON_TIMEOUT = '10s'
+
+  # Alerting cadence and thresholds. Only the webhook URLs are secret.
+  NOTIFY_DRAIN_INTERVAL = '30s'
+  NOTIFY_SERVER_DOWN_AFTER = '3'
+  NOTIFY_INGEST_FAILED_AFTER = '3'
+  DISCORD_MAX_PER_DRAIN = '10'
+
+  # Which vendor writes obituaries. The key itself is a secret; which of the
+  # two is active is not.
+  OBITUARY_PROVIDER = 'xai'
+  # Deaths older than this are marked skipped, never announced. The guard that
+  # keeps a fresh or restored database from replaying history into Discord.
+  OBITUARY_MAX_DEATH_AGE = '24h'
   # Log lines carry no UTC offset; a wrong value shifts the whole timeline
   # with no parse error. See docs/DATA-SOURCES.md.
   PZ_LOG_TZ = 'UTC'

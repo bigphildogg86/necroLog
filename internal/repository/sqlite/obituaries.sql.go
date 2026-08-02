@@ -206,16 +206,18 @@ FROM deaths d
 JOIN players p ON p.id = d.player_id
 LEFT JOIN obituaries o ON o.death_id = d.id
 WHERE d.died_at <= ?1
+  AND d.died_at >= ?2
   AND (
       o.death_id IS NULL
-      OR (o.status = 'pending' AND o.attempts < ?2)
+      OR (o.status = 'pending' AND o.attempts < ?3)
   )
 ORDER BY d.died_at ASC
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListDeathsAwaitingObituaryParams struct {
 	SettledBefore int64 `db:"settled_before" json:"settled_before"`
+	AnnounceAfter int64 `db:"announce_after" json:"announce_after"`
 	MaxAttempts   int64 `db:"max_attempts" json:"max_attempts"`
 	MaxRows       int64 `db:"max_rows" json:"max_rows"`
 }
@@ -243,10 +245,22 @@ type ListDeathsAwaitingObituaryRow struct {
 // hours survived. Generating before the window closes writes an obituary from
 // half a record.
 //
-// NB: explicit <= rather than BETWEEN, and sqlc.arg for every value, per the
-// caveats in players.sql.
+// announce_after is the other end: a death older than OBITUARY_MAX_DEATH_AGE is
+// history, not news, and must never be announced. Migration 0002 made that
+// guarantee once, at deploy time, by seeding every existing death as skipped --
+// but a database that starts empty has nothing to seed, so the first log sync
+// re-ingests the whole death history and it all looks unannounced. SkipStaleDeaths
+// marks those rows; this bound is what keeps them out of the batch meanwhile.
+//
+// NB: explicit >= / <= rather than BETWEEN, and sqlc.arg for every value, per
+// the caveats in players.sql.
 func (q *Queries) ListDeathsAwaitingObituary(ctx context.Context, arg ListDeathsAwaitingObituaryParams) ([]ListDeathsAwaitingObituaryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDeathsAwaitingObituary, arg.SettledBefore, arg.MaxAttempts, arg.MaxRows)
+	rows, err := q.db.QueryContext(ctx, listDeathsAwaitingObituary,
+		arg.SettledBefore,
+		arg.AnnounceAfter,
+		arg.MaxAttempts,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -358,6 +372,42 @@ DELETE FROM obituaries WHERE death_id = ?
 func (q *Queries) ResetObituary(ctx context.Context, deathID int64) error {
 	_, err := q.db.ExecContext(ctx, resetObituary, deathID)
 	return err
+}
+
+const skipStaleDeaths = `-- name: SkipStaleDeaths :execrows
+INSERT INTO obituaries (death_id, status, last_error, created_at)
+SELECT d.id, 'skipped', ?1, ?2
+FROM deaths d
+LEFT JOIN obituaries o ON o.death_id = d.id
+WHERE d.died_at < ?3
+  AND (o.death_id IS NULL OR o.status = 'pending')
+ON CONFLICT (death_id) DO UPDATE SET
+    status     = 'skipped',
+    last_error = excluded.last_error
+`
+
+type SkipStaleDeathsParams struct {
+	Reason        string `db:"reason" json:"reason"`
+	Now           int64  `db:"now" json:"now"`
+	AnnounceAfter int64  `db:"announce_after" json:"announce_after"`
+}
+
+// Retires deaths too old to announce, so they leave the queue with a recorded
+// reason instead of sitting in it forever as invisible pending work.
+//
+// This is the general form of migration 0002's one-shot backfill guard: it holds
+// for a fresh database, a first-ever deploy, and an outage longer than the
+// window, all identically. Deleting a row here still writes that death up later,
+// exactly as the migration comment describes.
+//
+// Rows already generated or failed are left alone: they were announced, and
+// rewriting their status would lose that fact.
+func (q *Queries) SkipStaleDeaths(ctx context.Context, arg SkipStaleDeathsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, skipStaleDeaths, arg.Reason, arg.Now, arg.AnnounceAfter)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updatePersona = `-- name: UpdatePersona :exec
