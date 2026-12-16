@@ -244,6 +244,19 @@ are unnecessary for the map.
 Keep the test dashboard loopback-bound or authenticated. Player coordinates
 are visible to anyone who can open the dashboard.
 
+#### Add a map background
+
+Open **Movement → Map background** and choose a top-down PNG, JPEG, or
+WebP image you have permission to use. Enter the game tile coordinates of
+the image's upper-left and lower-right edges. For example, an image covering
+X 7600–7800 and Y 3000–3100 uses Left X 7600, Top Y 3000, Right X 7800,
+and Bottom Y 3100. The viewer aligns this crop with movement and log points.
+Use a top-down crop with X increasing right and Y increasing down.
+
+The background stays in the current world's Movement view. Changing the
+survivor or time range keeps it loaded. Reloading the page or switching
+worlds clears it. The browser keeps the image in memory.
+
 ### Check player presence with RCON
 
 On the test instance, join the game server's private Docker network and set

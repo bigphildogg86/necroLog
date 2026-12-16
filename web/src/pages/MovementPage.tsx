@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import MovementCanvas from '@/components/MovementCanvas'
+import MapBackgroundControls, { type MapBackground } from '@/components/MapBackgroundControls'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
@@ -21,7 +22,7 @@ function localDay(date: Date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
-function MovementView({ data }: { data: Movement }) {
+function MovementView({ data, background }: { data: Movement; background: MapBackground | null }) {
   const { tracks, samples } = data.telemetry
   const logs = data.log_positions
   const points = useMemo(() => [...tracks.flat(), ...logs].sort((a, b) => a.at - b.at), [tracks, logs])
@@ -34,7 +35,7 @@ function MovementView({ data }: { data: Movement }) {
     {!current ? <div className={styles.noData}>No positions were recorded for this survivor in the selected interval.</div> :
       <div className={styles.workspace}>
         <div>
-          <MovementCanvas tracks={tracks} logs={logs} points={points} selected={current}
+          <MovementCanvas tracks={tracks} logs={logs} points={points} selected={current} background={background}
             onSelect={(point) => setPosition(points.indexOf(point))} />
           <div className={styles.replay}>
             <label htmlFor="movement-timeline">Replay observations</label>
@@ -68,8 +69,8 @@ function MovementView({ data }: { data: Movement }) {
   </>
 }
 
-function SelectedMovement({ player, period, world, end }: {
-  player: string; period: MetricsRange; world?: string; end?: number
+function SelectedMovement({ player, period, world, end, background }: {
+  player: string; period: MetricsRange; world?: string; end?: number; background: MapBackground | null
 }) {
   const { data, error, loading, reload } = useFetch(() => necrologApi.movement(player, period, world, end), [player, period, world, end])
   return <>
@@ -79,7 +80,7 @@ function SelectedMovement({ player, period, world, end }: {
     </div>
     {loading && !data && <p className={styles.noData} role="status">Loading movement…</p>}
     {error && <p className={shared.error}>{error}</p>}
-    {data && <MovementView data={data} />}
+    {data && <MovementView data={data} background={background} />}
   </>
 }
 
@@ -88,6 +89,8 @@ function MovementControls({ worldId }: { worldId?: string }) {
   const [selected, setSelected] = useState('')
   const [period, setPeriod] = useState<MetricsRange>('24h')
   const [day, setDay] = useState('')
+  const [background, setBackground] = useState<MapBackground | null>(null)
+  useEffect(() => () => background?.bitmap.close(), [background])
   const { data, loading, error } = useFetch(() => necrologApi.players(pageSize, offset, worldId), [offset, worldId])
   const roster = loading ? [] : data?.items ?? []
   const player = roster.find(({ id }) => id === selected) ?? roster[0]
@@ -117,9 +120,10 @@ function MovementControls({ worldId }: { worldId?: string }) {
           onClick={() => setOffset(offset + pageSize)}>Next survivors</button>
       </div>}
     </form>
+    <MapBackgroundControls background={background} onChange={setBackground} />
     {error && <p className={shared.error}>{error}</p>}
     {player && <SelectedMovement key={JSON.stringify([player.id, period, end])}
-      player={player.id} period={period} world={worldId} end={end} />}
+      player={player.id} period={period} world={worldId} end={end} background={background} />}
   </>
 }
 

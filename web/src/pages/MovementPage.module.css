@@ -41,6 +41,20 @@
 .filters button:disabled, .mapHeader button:disabled { opacity: 0.5; cursor: default; }
 .rosterPages { display: flex; flex-wrap: wrap; gap: 8px; }
 
+.backgroundPanel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: 0.85rem;
+}
+
+.backgroundPanel summary { cursor: pointer; padding: 10px 14px; overflow-wrap: anywhere; }
+.backgroundPanel summary span, .backgroundPanel > p { color: var(--color-text-muted); }
+.backgroundPanel > p { padding: 0 14px 10px; }
+.backgroundPanel .filters { border: 0; border-top: 1px solid var(--color-border); }
+.backgroundPanel input[type='number'] { width: 110px; }
+.backgroundPanel input[type='file'] { max-width: 100%; }
+
 .mapHeader {
   display: flex;
   justify-content: space-between;

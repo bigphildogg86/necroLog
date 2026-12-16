@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { coordinateGridStep, fitCoordinates } from '@/lib/movement'
+import { coordinateGridStep, fitCoordinates, visibleMapImage } from '@/lib/movement'
 import type { MovementPoint } from '@/types/necrolog'
+import type { MapBackground } from './MapBackgroundControls'
 import styles from '@/pages/MovementPage.module.css'
 
 const traceColor = '#68d8c5'
@@ -22,8 +23,9 @@ function marker(ctx: CanvasRenderingContext2D, x: number, y: number, size: numbe
   ctx.fill()
 }
 
-export default function MovementCanvas({ tracks, logs, points, selected, onSelect }: {
+export default function MovementCanvas({ tracks, logs, points, selected, background, onSelect }: {
   tracks: MovementPoint[][]; logs: MovementPoint[]; points: MovementPoint[]; selected: MovementPoint;
+  background: MapBackground | null;
   onSelect: (point: MovementPoint) => void
 }) {
   const [zoom, setZoom] = useState(1)
@@ -54,14 +56,23 @@ export default function MovementCanvas({ tracks, logs, points, selected, onSelec
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = '#111c24'
     ctx.fillRect(0, 0, width, height)
+    if (background) {
+      const { bitmap, bounds } = background
+      const image = visibleMapImage(bounds, frame, width, height, bitmap.width, bitmap.height)
+      if (image) {
+        ctx.globalAlpha = 0.68
+        ctx.drawImage(bitmap, image.sx, image.sy, image.sw, image.sh, image.dx, image.dy, image.dw, image.dh)
+        ctx.globalAlpha = 1
+      }
+    }
 
     const low = frame.unproject({ x: 0, y: 0 })
     const high = frame.unproject({ x: width, y: height })
     const tick = coordinateGridStep(frame.scale)
     const firstX = Math.ceil(low.x / tick)
     const firstY = Math.ceil(low.y / tick)
-    ctx.strokeStyle = '#2b3e48'
-    ctx.fillStyle = '#92a5ae'
+    ctx.strokeStyle = background ? '#9dacb644' : '#2b3e48'
+    ctx.fillStyle = background ? '#e0e9ed' : '#92a5ae'
     ctx.font = '11px monospace'
     ctx.beginPath()
     for (let i = firstX; i * tick < high.x; i++) {
@@ -111,7 +122,7 @@ export default function MovementCanvas({ tracks, logs, points, selected, onSelec
     ctx.arc(x, y, 8, 0, Math.PI * 2)
     ctx.stroke()
     marker(ctx, x, y, 3, selected.kind ? logColor : traceColor)
-  }, [frame, height, logs, selected, tracks, width])
+  }, [background, frame, height, logs, selected, tracks, width])
 
   function changeZoom(multiplier: number) {
     setZoom((value) => Math.min(16, Math.max(0.25, value * multiplier)))
@@ -137,7 +148,8 @@ export default function MovementCanvas({ tracks, logs, points, selected, onSelec
   }
 
   return <div className={styles.canvasWrap}>
-    <canvas ref={canvas} className={styles.canvas} role="img" aria-label="Player movement on a world tile coordinate grid"
+    <canvas ref={canvas} className={styles.canvas} role="img"
+      aria-label={background ? 'Player movement with a map background' : 'Player movement on a world tile coordinate grid'}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { x: event.clientX, y: event.clientY, startX: pan.x, startY: pan.y }

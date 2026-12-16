@@ -1,5 +1,36 @@
 type Point = { x: number; y: number }
 
+export type MapBounds = { left: number; top: number; right: number; bottom: number }
+
+export function mapBounds(values: [string, string, string, string]): MapBounds | null {
+  if (values.some((value) => value.trim() === '')) return null
+  const [left, top, right, bottom] = values.map(Number)
+  if (![left, top, right, bottom].every((value) => Number.isFinite(value) && Math.abs(value) <= 1e6) ||
+    right - left < 1 || bottom - top < 1) return null
+  return { left, top, right, bottom }
+}
+
+export function visibleMapImage(bounds: MapBounds, view: ReturnType<typeof fitCoordinates>,
+  width: number, height: number, imageWidth: number, imageHeight: number) {
+  const min = view.unproject({ x: 0, y: 0 })
+  const max = view.unproject({ x: width, y: height })
+  const left = Math.max(min.x, bounds.left)
+  const top = Math.max(min.y, bounds.top)
+  const right = Math.min(max.x, bounds.right)
+  const bottom = Math.min(max.y, bounds.bottom)
+  if (left >= right || top >= bottom) return null
+  const topLeft = view.project({ x: left, y: top })
+  const bottomRight = view.project({ x: right, y: bottom })
+  const pixelsPerX = imageWidth / (bounds.right - bounds.left)
+  const pixelsPerY = imageHeight / (bounds.bottom - bounds.top)
+  return {
+    sx: (left - bounds.left) * pixelsPerX, sy: (top - bounds.top) * pixelsPerY,
+    sw: (right - left) * pixelsPerX, sh: (bottom - top) * pixelsPerY,
+    dx: topLeft.x, dy: topLeft.y,
+    dw: bottomRight.x - topLeft.x, dh: bottomRight.y - topLeft.y,
+  }
+}
+
 export function fitCoordinates(points: Point[], width: number, height: number, zoom: number, pan: Point) {
   let minX = points[0].x
   let minY = points[0].y

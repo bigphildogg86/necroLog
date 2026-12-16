@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coordinateGridStep, fitCoordinates } from '../src/lib/movement.ts'
+import { coordinateGridStep, fitCoordinates, mapBounds, visibleMapImage } from '../src/lib/movement.ts'
 
 test('fit preserves tile scale and the direction of X and Y', () => {
   const points = [{ x: 7600, y: 3000 }, { x: 7850, y: 3050 }]
@@ -22,4 +22,24 @@ test('a single point can be centered, panned and zoomed', () => {
   assert.equal(view.scale, scale * 2)
   assert.deepEqual(view.project(point), { x: 200, y: 180 })
   assert.ok(coordinateGridStep(view.scale) > 0)
+})
+
+test('map image calibration uses the same coordinates as the trail', () => {
+  const bounds = mapBounds(['7600', '3000', '7800', '3100'])
+  const view = fitCoordinates([{ x: 7600, y: 3000 }, { x: 7800, y: 3100 }], 488, 288, 1, { x: 0, y: 0 })
+  assert.deepEqual(visibleMapImage(bounds, view, 488, 288, 800, 400), {
+    sx: 0, sy: 0, sw: 800, sh: 400, dx: 44, dy: 44, dw: 400, dh: 200,
+  })
+  assert.deepEqual(view.project({ x: 7700, y: 3050 }), { x: 244, y: 144 })
+
+  const zoomed = fitCoordinates([{ x: 7600, y: 3000 }, { x: 7800, y: 3100 }], 488, 288, 2, { x: 0, y: 0 })
+  const crop = visibleMapImage(bounds, zoomed, 488, 288, 800, 400)
+  assert.deepEqual(crop, { sx: 156, sy: 56, sw: 488, sh: 288, dx: 0, dy: 0, dw: 488, dh: 288 })
+  assert.equal(visibleMapImage({ left: 0, top: 0, right: 500, bottom: 500 }, view, 488, 288, 800, 400), null)
+})
+
+test('map bounds reject empty values, inverted corners and non-finite input', () => {
+  assert.equal(mapBounds(['', '3000', '7800', '3100']), null)
+  assert.equal(mapBounds(['7800', '3000', '7600', '3100']), null)
+  assert.equal(mapBounds(['Infinity', '3000', '7800', '3100']), null)
 })
