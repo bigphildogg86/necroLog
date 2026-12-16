@@ -134,14 +134,13 @@ func archiveFiles(ctx context.Context, root *os.Root) ([]string, error) {
 		}
 		depth := strings.Count(name, "/")
 		if entry.IsDir() {
-			// Some startup snapshots also hold the game's rotated Logs folders.
-			if depth >= 2 || (depth == 1 && !strings.HasPrefix(entry.Name(), "logs_")) ||
-				(name != "." && strings.HasPrefix(entry.Name(), ".")) {
+			// Rotated folders can carry logs from a different world.
+			if depth > 0 || (name != "." && strings.HasPrefix(entry.Name(), ".")) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if depth >= 1 && entry.Type().IsRegular() {
+		if depth == 1 && entry.Type().IsRegular() {
 			if family, _ := logs.FamilyForFile(entry.Name()); family == logs.FamilyUser || family == logs.FamilyPerk {
 				names = append(names, name)
 			}

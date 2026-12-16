@@ -190,6 +190,40 @@ VALUES ('FirstLive', 'dmetrikx', 'Axe', 4, 2000000000000);`); err != nil {
 	}
 }
 
+func TestArchiveImportIgnoresCrossWorldCopiesInRotatedFolders(t *testing.T) {
+	ctx := context.Background()
+	db, syncer, _ := testEnv(t, &fakeSource{})
+	root := t.TempDir()
+	const first = "2026-12-15_23-04_user.txt"
+	const second = "2026-12-16_01-37_user.txt"
+	const firstLiveLine = `[16-12-26 01:39:01.000] user Alice died at (10,20,0) (non pvp).` + "\n"
+	const serverTestLine = `[15-12-26 23:06:01.000] user Bob died at (30,40,0) (non pvp).` + "\n"
+	archiveFixture(t, root, "FirstLive/2026-12-16T14-40-12/"+second, firstLiveLine)
+	archiveFixture(t, root, "FirstLive/2026-12-16T14-40-12/logs_2026-12-15_23-11/"+first, serverTestLine)
+	archiveFixture(t, root, "servertest/2026-12-15T22-01-56/"+first, serverTestLine)
+	archiveFixture(t, root, "servertest/2026-12-15T22-01-56/logs_2026-12-16_01-40/"+second, firstLiveLine)
+
+	importer := NewArchiveImporter(root, time.UTC, syncer.store)
+	for range 2 {
+		if err := importer.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM events
+WHERE (world_id = 'FirstLive' AND actor = 'alice') OR (world_id = 'servertest' AND actor = 'bob')`); n != 2 {
+		t.Fatalf("events assigned to their direct startup folder's world = %d, want 2", n)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM events"); n != 2 {
+		t.Errorf("events = %d, want 2 without rotated copies", n)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM archive_import_files"); n != 2 {
+		t.Errorf("checkpoints = %d, want only 2 direct files", n)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM notifications"); n != 0 {
+		t.Errorf("backfill enqueued %d notifications", n)
+	}
+}
+
 func TestArchiveImportIsWorldScopedAndSilentAcrossReplays(t *testing.T) {
 	ctx := context.Background()
 	src := realFixtures(t)
@@ -204,7 +238,7 @@ func TestArchiveImportIsWorldScopedAndSilentAcrossReplays(t *testing.T) {
 	root := t.TempDir()
 	for name, body := range src.files {
 		archiveFixture(t, root, "FirstLive/2026-12-16T01-37-48/"+name, body)
-		archiveFixture(t, root, "servertest/2026-12-16T01-37-48/logs_2026-12-16_02-37/"+name, body)
+		archiveFixture(t, root, "servertest/2026-12-16T01-37-48/"+name, body)
 		archiveFixture(t, root, "servertest/2026-12-16T14-40-12/"+name, body)
 	}
 	importer := NewArchiveImporter(root, time.UTC, syncer.store)

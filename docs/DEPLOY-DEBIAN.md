@@ -165,10 +165,15 @@ docker compose -f compose.debian.yml -f compose.debian.archive-import.yml up -d 
 
 The override mounts the archive read-only. Without Compose, set the absolute
 `PZ_ARCHIVE_IMPORT_ROOT` visible to necroLog. The importer reads
-`<world>/<startup>/*_user.txt` and `*_PerkLog.txt`, including copies in
-`logs_*` folders inside a startup. World folder names are case-sensitive IDs
-such as `FirstLive` and `servertest`. Set the live `PZ_WORLD_ID` to the
-matching folder name so overlapping live records can be deduplicated.
+`*_user.txt` and `*_PerkLog.txt` files directly inside `<world>/<startup>/`.
+It skips nested folders such as `logs_*` because rotated logs can carry over
+from another world. To import a rotated file whose world and startup you can
+verify, copy it into that world's startup folder in a separate import tree.
+World folder names are case-sensitive IDs such as `FirstLive` and `servertest`.
+Set the live `PZ_WORLD_ID` to the matching folder name so overlapping live
+records can be deduplicated. Existing records keep their stored world IDs,
+so use a fresh test database to verify corrected attribution after an earlier
+backfill.
 
 On **System**, run **archive-import** and check **Ingest history** for the
 batch's event count. A second run on the same unchanged archive reports zero
