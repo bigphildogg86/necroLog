@@ -287,6 +287,44 @@ func TestSend_Success(t *testing.T) {
 	}
 }
 
+func TestBotSendUsesAccountIdentityAndStableNonce(t *testing.T) {
+	const channel = "123456789012345678"
+	s := New(Config{BotChannel: channel, BotToken: "fixture.bot.token"})
+	if s == nil || s.endpoint != "https://discord.com/api/v10/channels/"+channel+"/messages" {
+		t.Fatal("bot is not configured for the channel message API")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bot fixture.bot.token" {
+			t.Error("invalid bot authentication or method")
+		}
+		var got webhookPayload
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		if got.Username != "" || got.AvatarURL != "" || !got.EnforceNonce || len(got.Nonce) != 24 ||
+			got.AllowedMentions.Parse == nil || len(got.AllowedMentions.Parse) != 0 || len(got.Embeds) != 1 ||
+			got.Embeds[0].Author == nil || got.Embeds[0].Author.Name != "Chronicler" {
+			t.Errorf("unexpected bot payload: %+v", got)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	s.endpoint = srv.URL
+	event := sample()
+	event.Username, event.AvatarURL = "Chronicler", "https://example.invalid/avatar.png"
+	if err := s.Send(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	first := s.payload(event).Nonce
+	if first != s.payload(event).Nonce {
+		t.Fatal("retry nonce did not remain stable")
+	}
+	event.DedupeKey = "death:2"
+	if first == s.payload(event).Nonce {
+		t.Fatal("different events shared a retry nonce")
+	}
+}
+
 func TestSend_RateLimitIsRetryableWithBodyHint(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "1") // integer seconds, coarser

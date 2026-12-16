@@ -34,7 +34,9 @@ const (
 )
 
 type webhookPayload struct {
-	Username string `json:"username,omitempty"`
+	Username     string `json:"username,omitempty"`
+	Nonce        string `json:"nonce,omitempty"`
+	EnforceNonce bool   `json:"enforce_nonce,omitempty"`
 
 	// AvatarURL overrides the webhook's configured avatar for this message.
 	// Per-message username and avatar overrides are the reason this project
@@ -94,7 +96,7 @@ type embedFooter struct {
 // trip -- prompt, prose, and the payload that would hit Discord -- as a dry
 // run that costs one model call and no message.
 func (s *Sink) Render(e notify.Event) ([]byte, error) {
-	return json.MarshalIndent(s.buildPayload(e), "", "  ")
+	return json.MarshalIndent(s.payload(e), "", "  ")
 }
 
 // buildPayload renders an event. It is pure: same event and config in, same

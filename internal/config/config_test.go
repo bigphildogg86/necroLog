@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,6 +25,8 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"PZ_ARCHIVE_IMPORT_ROOT", "PZ_ARCHIVE_IMPORT_INTERVAL",
 		"NOTIFY_DRAIN_INTERVAL", "NOTIFY_ENABLED_KINDS", "NOTIFY_SERVER_DOWN_AFTER",
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
+		"DISCORD_BOT_TOKEN_FILE", "DISCORD_BOT_CHANNEL_ID",
+		"PZ_DAILY_OBITUARIES_ENABLED", "PZ_DAILY_OBITUARIES_DISCORD", "PZ_DAILY_OBITUARIES_WEBHOOK_URL",
 		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR", "DISCORD_TEST_WEBHOOK_URL",
 		"OBITUARY_PROVIDER", "ANTHROPIC_API_KEY", "XAI_API_KEY", "OLLAMA_BASE_URL",
 		"OLLAMA_THINK", "OLLAMA_KEEP_ALIVE", "OLLAMA_REQUEST_TIMEOUT",
@@ -36,6 +39,33 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		t.Setenv(k, v)
 	}
 	return Load()
+}
+
+func TestLoad_DiscordBotEnablesDailyDeliveryWithoutWebhook(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("fixture.bot.token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadWith(t, map[string]string{
+		"DISCORD_BOT_CHANNEL_ID":      "123456789012345678",
+		"DISCORD_BOT_TOKEN_FILE":      tokenFile,
+		"PZ_DAILY_OBITUARIES_ENABLED": "true",
+		"PZ_DAILY_OBITUARIES_DISCORD": "true",
+	})
+	if err != nil || !cfg.Notify.Discord.Enabled() || cfg.Notify.Discord.BotToken != "fixture.bot.token" ||
+		cfg.Notify.Discord.WebhookURL != "" {
+		t.Fatalf("could not configure bot-only delivery: %v", err)
+	}
+	for _, env := range []map[string]string{
+		{"DISCORD_BOT_CHANNEL_ID": "123456789012345678"},
+		{"DISCORD_BOT_CHANNEL_ID": "123/another-channel", "DISCORD_BOT_TOKEN_FILE": tokenFile},
+		{"DISCORD_BOT_CHANNEL_ID": "123456789012345678", "DISCORD_BOT_TOKEN_FILE": tokenFile,
+			"DISCORD_WEBHOOK_URL": "https://example.invalid/webhook"},
+	} {
+		if _, err := loadWith(t, env); err == nil {
+			t.Error("accepted invalid bot credentials or conflicting delivery settings")
+		}
+	}
 }
 
 func TestLoad_LocalLogSource(t *testing.T) {

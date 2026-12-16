@@ -317,8 +317,17 @@ in `PZ_DAILY_OBITUARIES_TIME_ZONE` (UTC by default). Empty days and imported
 deaths do not produce scheduled posts. Enable Discord separately with
 `PZ_DAILY_OBITUARIES_DISCORD=true` and optionally provide a specific destination
 through `PZ_DAILY_OBITUARIES_WEBHOOK_URL`. Without a digest-specific URL, the
-existing Discord webhook is used. If notification kinds are explicitly
+default Discord destination is used. If notification kinds are explicitly
 allowlisted, include `report.daily-obituaries`.
+
+To use an existing Discord bot account as the default destination, leave
+`DISCORD_WEBHOOK_URL` empty, set `DISCORD_BOT_CHANNEL_ID` to the destination's
+numeric ID, and set `DISCORD_BOT_TOKEN_FILE` to a private file mounted read-only.
+The bot needs **View Channel**, **Send Messages**, and **Embed Links** there.
+The token file contains only the bot token. It is read on startup, so recreate
+the service after replacing it. Existing per-report webhook overrides still
+take priority. Use `NOTIFY_ENABLED_KINDS` to limit bot delivery to obituary and
+report events if the channel is dedicated to news.
 
 The preview supports session recaps, survivor journals, newspapers, and weekly
 reports. Scheduled reports use the active ingest world and appear under

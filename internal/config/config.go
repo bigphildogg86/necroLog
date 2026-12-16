@@ -174,6 +174,8 @@ type Notify struct {
 // Discord configures the Discord webhook sink.
 type Discord struct {
 	WebhookURL  string // empty disables the sink (nil-as-no-op)
+	BotToken    string // loaded from a private file, never passed through env
+	BotChannel  string
 	MentionRole string // role id pinged on Critical events; empty = no ping
 	MaxPerDrain int    // embeds posted per drain before an overflow summary
 
@@ -185,7 +187,9 @@ type Discord struct {
 }
 
 // Enabled reports whether the Discord sink should be constructed.
-func (d Discord) Enabled() bool { return d.WebhookURL != "" }
+func (d Discord) Enabled() bool {
+	return d.WebhookURL != "" || (d.BotToken != "" && d.BotChannel != "")
+}
 
 // TestEnabled reports whether the test harness has somewhere to post.
 func (d Discord) TestEnabled() bool { return d.TestWebhookURL != "" }
@@ -399,6 +403,7 @@ func Load() (*Config, error) {
 			IngestFailedAfter: num("NOTIFY_INGEST_FAILED_AFTER", 3),
 			Discord: Discord{
 				WebhookURL:     str("DISCORD_WEBHOOK_URL", ""),
+				BotChannel:     str("DISCORD_BOT_CHANNEL_ID", ""),
 				MentionRole:    str("DISCORD_MENTION_ROLE_ID", ""),
 				MaxPerDrain:    num("DISCORD_MAX_PER_DRAIN", 10),
 				TestWebhookURL: str("DISCORD_TEST_WEBHOOK_URL", ""),
@@ -423,6 +428,27 @@ func Load() (*Config, error) {
 		},
 	}
 
+	botTokenFile := str("DISCORD_BOT_TOKEN_FILE", "")
+	if botTokenFile != "" || cfg.Notify.Discord.BotChannel != "" {
+		discord := &cfg.Notify.Discord
+		switch {
+		case discord.WebhookURL != "":
+			errs = append(errs, errors.New("configure either DISCORD_WEBHOOK_URL or bot delivery as the default Discord destination"))
+		case botTokenFile == "" || discord.BotChannel == "":
+			errs = append(errs, errors.New("Discord bot delivery requires DISCORD_BOT_TOKEN_FILE and DISCORD_BOT_CHANNEL_ID"))
+		default:
+			id, idErr := strconv.ParseUint(discord.BotChannel, 10, 64)
+			raw, fileErr := os.ReadFile(botTokenFile)
+			token := strings.TrimSpace(string(raw))
+			if idErr != nil || id == 0 || strconv.FormatUint(id, 10) != discord.BotChannel {
+				errs = append(errs, errors.New("DISCORD_BOT_CHANNEL_ID must be a numeric Discord channel ID"))
+			} else if fileErr != nil || len(token) == 0 || len(token) > 512 || strings.ContainsAny(token, " \t\r\n") {
+				errs = append(errs, errors.New("DISCORD_BOT_TOKEN_FILE must contain a readable bot token"))
+			} else {
+				discord.BotToken = token
+			}
+		}
+	}
 	cfg.ReportWebhooks = make(map[string]string)
 	cfg.DailyObituaries = boolean("PZ_DAILY_OBITUARIES_ENABLED", false)
 	cfg.DailyObituaryDiscord = boolean("PZ_DAILY_OBITUARIES_DISCORD", false)
@@ -430,7 +456,7 @@ func Load() (*Config, error) {
 		cfg.ReportWebhooks[report.DailyObituaries.NotificationKind()] = webhook
 	}
 	if cfg.DailyObituaryDiscord && cfg.ReportWebhooks[report.DailyObituaries.NotificationKind()] == "" && !cfg.Notify.Discord.Enabled() {
-		errs = append(errs, errors.New("daily obituary delivery requires a digest webhook or DISCORD_WEBHOOK_URL"))
+		errs = append(errs, errors.New("daily obituary delivery requires a digest webhook or a default Discord destination"))
 	}
 	dailyZone := str("PZ_DAILY_OBITUARIES_TIME_ZONE", "UTC")
 	if loc, err := time.LoadLocation(dailyZone); err == nil && dailyZone != "Local" {
@@ -462,7 +488,7 @@ func Load() (*Config, error) {
 			cfg.ReportWebhooks[kind.NotificationKind()] = webhook
 		}
 		if opts.Discord && cfg.ReportWebhooks[kind.NotificationKind()] == "" && !cfg.Notify.Discord.Enabled() {
-			errs = append(errs, fmt.Errorf("%s_DISCORD requires a report webhook or DISCORD_WEBHOOK_URL", prefix))
+			errs = append(errs, fmt.Errorf("%s_DISCORD requires a report webhook or a default Discord destination", prefix))
 		}
 		cfg.Reports = append(cfg.Reports, opts)
 	}

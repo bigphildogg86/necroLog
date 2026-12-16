@@ -103,6 +103,8 @@ func main() {
 	outbox := notify.NewOutbox(db, cfg.Notify.EnabledKinds)
 	prodSink := discord.New(discord.Config{
 		WebhookURL:  cfg.Notify.Discord.WebhookURL,
+		BotToken:    cfg.Notify.Discord.BotToken,
+		BotChannel:  cfg.Notify.Discord.BotChannel,
 		MentionRole: cfg.Notify.Discord.MentionRole,
 		BaseURL:     cfg.Server.PublicBaseURL,
 	})
