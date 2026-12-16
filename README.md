@@ -97,7 +97,8 @@ The ones most likely to bite:
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
 | `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
 | `PUBLIC_BASE_URL` | Without it, Discord embeds drop their links rather than shipping broken ones. |
-| `OBITUARY_PROVIDER` | `anthropic` or `xai`. Each reads its own key, so both can be set and switching is one variable. |
+| `OBITUARY_PROVIDER` | `anthropic`, `xai`, or keyless local `ollama`. Cloud providers read their own key. |
+| `OLLAMA_BASE_URL` | Ollama's private native API URL. Defaults to `http://localhost:11434`; containers normally need an internal service or host-gateway address. |
 | `DISCORD_TEST_WEBHOOK_URL` | A dev channel for the test harness. Not a second sink — live traffic is never mirrored to it. |
 
 ## Notifications
@@ -119,8 +120,10 @@ recorded — you just get no messages.
 A death can be announced as a short written obituary in a persona you configure
 on the System page, posted under that persona's own name and avatar.
 
-Set `ANTHROPIC_API_KEY` or `XAI_API_KEY` (matching `OBITUARY_PROVIDER`) to turn
-it on. The `obituary-generate` job gathers what the server knows about the
+Set `ANTHROPIC_API_KEY` or `XAI_API_KEY` (matching `OBITUARY_PROVIDER`) to use a
+cloud provider. For local generation, set `OBITUARY_PROVIDER=ollama`, point
+`OLLAMA_BASE_URL` at the private Ollama service, and optionally override the
+default `qwen3.5:9b` model with `OBITUARY_MODEL`. The `obituary-generate` job gathers what the server knows about the
 player — playtime, sessions, best skills, how this death compares to their
 previous ones — asks the model for a headline and a few sentences, and queues
 the result. The persona's avatar shows inside the embed as well as beside the
@@ -129,9 +132,15 @@ message.
 The headline is written per death, so the channel does not read as a wall of
 "X has died". When no model wrote one, a static pool supplies it instead.
 
+Ollama uses the native non-streaming `/api/chat` endpoint. Do not publish port
+11434 to the internet; necroLog only needs outbound access to it on loopback or
+the private Docker network. The System page's existing preview can select
+Ollama and exercise the same persona and fact-grounded prompt without writing a
+death, obituary, event, or notification row.
+
 Everything degrades to the plain embed:
 
-- No API key, or no persona configured → the terse embed, exactly as before.
+- Missing cloud API key, or no persona configured → the terse embed, exactly as before.
 - The model refuses, errors repeatedly, or returns nothing → the terse embed.
 
 A death is announced once, as one or the other. It is never silently dropped.
@@ -150,7 +159,7 @@ Two details worth knowing:
 The System page has a harness: pick a player, optionally override the death
 details, and either **Preview** (generate and show the prompt, the prose, and
 the exact Discord payload, posting nothing) or **Send to dev channel**. You can
-also override the provider per run, to compare both voices.
+also override the provider per run, to compare provider voices.
 
 Nothing the harness does is recorded — no death, no obituary, and nothing in
 the outbox. That last one matters: a test event written to the outbox would
@@ -177,6 +186,13 @@ All under `/api`, behind `RequireAuth` (a pass-through when
 | `GET /ingest/runs` | Ingest history |
 | `GET /version` | Running build |
 | `GET /health` | `200 "ok"` (unauthenticated, outside `/api`) |
+
+## Deploying on Debian with Docker
+
+The self-hosted deployment keeps SQLite on a persistent volume, connects to a
+host Ollama service over the private Docker bridge, binds the dashboard to
+loopback, and gives the container no access to Zomboid data. See
+[`docs/DEPLOY-DEBIAN.md`](docs/DEPLOY-DEBIAN.md).
 
 ## Deploying to Fly.io
 

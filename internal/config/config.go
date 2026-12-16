@@ -154,25 +154,22 @@ func (d Discord) Enabled() bool { return d.WebhookURL != "" }
 func (d Discord) TestEnabled() bool { return d.TestWebhookURL != "" }
 
 // Obituary configures LLM-written death announcements.
-//
-// The provider is deployment configuration rather than part of a persona: an
-// API key is a secret, a persona is content, and the two have different
-// lifecycles. Which provider is active is surfaced on the admin page, and the
-// test harness can override it for a single run so both voices can be compared
-// without a redeploy.
 type Obituary struct {
-	// Provider is "anthropic" or "xai". See internal/llm.
+	// Provider is "anthropic", "xai", or "ollama". See internal/llm.
 	Provider string
 
-	// APIKey is the key for the selected provider. Empty disables generation
-	// entirely: deaths still get announced, just with the plain embed. That
-	// is the same degradation an unset RCON_HOST or FTP_HOST gets.
+	// APIKey is the key for a selected cloud provider. Empty disables cloud
+	// generation; the local Ollama provider does not require one. Deaths still
+	// get announced with the plain embed whenever generation is disabled.
 	APIKey string
 
-	// Keys holds every provider's key, not just the active one, so the admin
-	// page's test harness can try the other vendor for a single request. Both
-	// providers read their own conventional env var, so having both set is
-	// normal rather than a misconfiguration.
+	// BaseURL is used by local providers such as Ollama. It should name an
+	// internal service or host address, never a public proxy.
+	BaseURL string
+
+	// Keys holds every cloud provider's key, not just the active one, so the
+	// admin page's test harness can try another provider for a single request.
+	// Having both cloud keys set is normal rather than a misconfiguration.
 	Keys map[string]string
 
 	Model     string
@@ -202,9 +199,11 @@ type Obituary struct {
 	MaxDeathAge time.Duration
 }
 
-// Enabled reports whether obituary generation should run. A configured
-// provider with no key is "off", not "broken" -- see APIKey.
-func (o Obituary) Enabled() bool { return o.APIKey != "" }
+// Enabled reports whether obituary generation should run. Cloud providers
+// need a key; Ollama runs locally without one.
+func (o Obituary) Enabled() bool {
+	return !llm.RequiresAPIKey(o.Provider) || o.APIKey != ""
+}
 
 // KeyFor returns the API key for any provider, not just the active one.
 func (o Obituary) KeyFor(provider string) string { return o.Keys[provider] }
@@ -277,7 +276,9 @@ func Load() (*Config, error) {
 	obituaryProvider := strings.ToLower(str("OBITUARY_PROVIDER", llm.ProviderAnthropic))
 	obituaryKeys := make(map[string]string, len(llm.Providers()))
 	for _, p := range llm.Providers() {
-		obituaryKeys[p] = str(obituaryKeyEnv(p), "")
+		if env := obituaryKeyEnv(p); env != "" {
+			obituaryKeys[p] = str(env, "")
+		}
 	}
 
 	protocol := strings.ToLower(str("FTP_PROTOCOL", "ftp"))
@@ -337,6 +338,7 @@ func Load() (*Config, error) {
 			// one-variable change rather than a secrets rotation.
 			APIKey:      obituaryKeys[obituaryProvider],
 			Keys:        obituaryKeys,
+			BaseURL:     strings.TrimRight(str("OLLAMA_BASE_URL", llm.DefaultBaseURL(llm.ProviderOllama)), "/"),
 			Model:       str("OBITUARY_MODEL", llm.DefaultModel(obituaryProvider)),
 			MaxTokens:   num("OBITUARY_MAX_TOKENS", 2048),
 			Interval:    dur("OBITUARY_INTERVAL", 30*time.Second),
@@ -470,6 +472,8 @@ func obituaryKeyEnv(provider string) string {
 	switch provider {
 	case llm.ProviderXAI:
 		return "XAI_API_KEY"
+	case llm.ProviderOllama:
+		return ""
 	default:
 		return "ANTHROPIC_API_KEY"
 	}

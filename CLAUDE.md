@@ -216,10 +216,10 @@ internal/
   scheduler/
     scheduler.go  Job: one overlap-safe unit of work (TryLock, Status)
     registry.go   Registry: many named jobs, per-job interval, startup jitter
-  llm/          Two-method Provider abstraction over Anthropic and xAI (Grok).
-                anthropic.go uses the official SDK; xai.go is raw net/http
-                against the OpenAI-compatible endpoint. Provider is also the
-                test seam: no test makes a real API call.
+  llm/          Two-method Provider abstraction over Anthropic, xAI (Grok),
+                and Ollama. anthropic.go uses the official SDK; xai.go and
+                ollama.go use raw net/http. Provider is also the test seam: no
+                test makes a real API call.
   obituary/     profile.go (what we know) -> prompt.go (pure, injection-safe)
                 -> generate.go (the only network call) -> job.go (the only
                 writer). Splitting them is what lets the test harness preview
@@ -346,18 +346,21 @@ See `.env.example`; every knob is documented there. The shape:
 (written announcements), and the HTTP/storage basics.
 
 Empty `RCON_HOST` disables live polling; empty `FTP_HOST` disables log ingest;
-an unset provider key disables obituary generation. Disabled sources still
+an unset cloud-provider key disables obituary generation; Ollama is keyless.
+Disabled sources still
 appear as manual-only jobs on the admin page rather than vanishing — a missing
 data source should be visible, not invisible. `obituary-generate` is registered
 unconditionally for the same reason, and because it is what announces deaths
 whether or not it can write them up first.
 
-`OBITUARY_PROVIDER` picks `anthropic` or `xai`. Each reads its own conventional
-key (`ANTHROPIC_API_KEY` / `XAI_API_KEY`), so both can be set at once and
-switching is a one-variable change. The provider is deployment config rather
-than part of a persona: a key is a secret, a persona is content, and the two
-have different lifecycles. The admin page's harness can override the provider
-for a single run so both voices can be compared without a redeploy.
+`OBITUARY_PROVIDER` picks `anthropic`, `xai`, or `ollama`. Cloud providers read
+their conventional key (`ANTHROPIC_API_KEY` / `XAI_API_KEY`), so both can be
+set at once and switching is a one-variable change. Ollama uses
+`OLLAMA_BASE_URL`, defaults to `qwen3.5:9b`, and requires no key. The provider
+is deployment config rather than part of a persona: a key is a secret, a
+persona is content, and the two have different lifecycles. The admin page's
+harness can override the provider for a single run so voices can be compared
+without a redeploy.
 
 ## Deployment (Fly.io)
 

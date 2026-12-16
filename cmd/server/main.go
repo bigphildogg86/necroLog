@@ -148,6 +148,7 @@ func main() {
 	provider, err := llm.New(llm.Config{
 		Provider:  cfg.Obituary.Provider,
 		APIKey:    cfg.Obituary.APIKey,
+		BaseURL:   cfg.Obituary.BaseURL,
 		Model:     cfg.Obituary.Model,
 		MaxTokens: cfg.Obituary.MaxTokens,
 	})
@@ -192,13 +193,11 @@ func main() {
 		ProdSink:           prodSink,
 		TestSink:           testSink,
 		ConfiguredProvider: cfg.Obituary.Provider,
-		// Lets the harness try the other vendor for one request, so both
-		// voices can be compared without a redeploy. Each provider reads its
-		// own conventional key, so both can be configured at once.
 		ProviderFor: func(name string) (llm.Provider, error) {
 			return llm.New(llm.Config{
 				Provider:  name,
 				APIKey:    cfg.Obituary.KeyFor(name),
+				BaseURL:   cfg.Obituary.BaseURL,
 				MaxTokens: cfg.Obituary.MaxTokens,
 			})
 		},

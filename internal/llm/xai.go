@@ -57,10 +57,12 @@ func newXAI(cfg Config) *xaiProvider {
 
 func (p *xaiProvider) Name() string { return ProviderXAI }
 
-type xaiMessage struct {
+type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
+
+type xaiMessage = chatMessage
 
 type xaiRequest struct {
 	Model     string       `json:"model"`
@@ -121,7 +123,7 @@ func (p *xaiProvider) Complete(ctx context.Context, r Request) (Response, error)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Response{}, classifyXAIStatus(resp, raw)
+		return Response{}, classifyHTTPStatus(ProviderXAI, resp, raw)
 	}
 
 	var parsed xaiResponse
@@ -151,14 +153,14 @@ func finishReason(r xaiResponse) string {
 	return r.Choices[0].FinishReason
 }
 
-// classifyXAIStatus mirrors discord.Sink.Send: 429 and 5xx are worth another
+// classifyHTTPStatus mirrors discord.Sink.Send: 429 and 5xx are worth another
 // tick, everything else fails the same way forever.
-func classifyXAIStatus(resp *http.Response, body []byte) error {
+func classifyHTTPStatus(provider string, resp *http.Response, body []byte) error {
 	snippet := bytes.TrimSpace(body)
 	if len(snippet) > 512 {
 		snippet = snippet[:512]
 	}
-	err := fmt.Errorf("xai: returned %d: %s", resp.StatusCode, snippet)
+	err := fmt.Errorf("%s: returned %d: %s", provider, resp.StatusCode, snippet)
 
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		return notify.Retryable(err, parseRetryAfter(resp.Header.Get("Retry-After")))

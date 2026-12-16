@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -428,6 +429,10 @@ func TestHarnessConfigReportsWhatIsAvailable(t *testing.T) {
 	}
 	if resp["configured_provider"] != llm.ProviderXAI {
 		t.Errorf("configured_provider = %v", resp["configured_provider"])
+	}
+	providers, _ := resp["providers"].([]any)
+	if !slices.Contains(providers, any(llm.ProviderOllama)) {
+		t.Errorf("providers = %v, want ollama available to the preview", providers)
 	}
 	// The default persona from migration 0002 should be listed.
 	if personas, _ := resp["personas"].([]any); len(personas) == 0 {

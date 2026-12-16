@@ -1,0 +1,35 @@
+name: necrolog
+
+services:
+  necrolog:
+    image: necrolog:local
+    build:
+      context: .
+      args:
+        VERSION: ${NECROLOG_VERSION:-docker}
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${NECROLOG_BIND_ADDRESS:-127.0.0.1}:${NECROLOG_HOST_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal=host-gateway"
+    volumes:
+      - necrolog-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health | grep -qx ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+
+volumes:
+  necrolog-data:

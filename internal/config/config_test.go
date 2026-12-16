@@ -17,7 +17,10 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"FTP_TLS_SKIP_VERIFY", "PZ_LOG_DIR", "LOG_SYNC_INTERVAL",
 		"NOTIFY_DRAIN_INTERVAL", "NOTIFY_ENABLED_KINDS", "NOTIFY_SERVER_DOWN_AFTER",
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
-		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR",
+		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR", "DISCORD_TEST_WEBHOOK_URL",
+		"OBITUARY_PROVIDER", "ANTHROPIC_API_KEY", "XAI_API_KEY", "OLLAMA_BASE_URL",
+		"OBITUARY_MODEL", "OBITUARY_MAX_TOKENS", "OBITUARY_INTERVAL",
+		"OBITUARY_MAX_PER_RUN", "OBITUARY_MAX_ATTEMPTS", "OBITUARY_MAX_DEATH_AGE",
 	} {
 		t.Setenv(k, "")
 	}
@@ -25,6 +28,44 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		t.Setenv(k, v)
 	}
 	return Load()
+}
+
+func TestLoad_OllamaIsEnabledWithoutAPIKey(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{"OBITUARY_PROVIDER": "ollama"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Obituary.Enabled() {
+		t.Error("Ollama should be enabled without an API key")
+	}
+	if cfg.Obituary.Model != "qwen3.5:9b" {
+		t.Errorf("Model = %q, want qwen3.5:9b", cfg.Obituary.Model)
+	}
+	if cfg.Obituary.BaseURL != "http://localhost:11434" {
+		t.Errorf("BaseURL = %q, want http://localhost:11434", cfg.Obituary.BaseURL)
+	}
+}
+
+func TestLoad_CloudProviderStillRequiresAPIKey(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{"OBITUARY_PROVIDER": "anthropic"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Obituary.Enabled() {
+		t.Error("Anthropic should be disabled without an API key")
+	}
+}
+
+func TestLoad_OllamaCustomBaseURL(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{
+		"OBITUARY_PROVIDER": "ollama", "OLLAMA_BASE_URL": "http://ollama:11434/",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Obituary.BaseURL != "http://ollama:11434" {
+		t.Errorf("BaseURL = %q, want trailing slash removed", cfg.Obituary.BaseURL)
+	}
 }
 
 func TestLoad_Defaults(t *testing.T) {

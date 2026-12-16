@@ -1,12 +1,4 @@
-// Package llm is a two-method abstraction over the text-completion APIs this
-// project can talk to.
-//
-// It exists for two reasons. The first is the obvious one: obituaries can be
-// written by Anthropic or by xAI, chosen with a config knob, and neither
-// vendor's SDK should leak into the code that builds prompts. The second is
-// testing — Provider is the seam that lets every obituary test run against a
-// fake instead of a live model. No test in this repository makes a real API
-// call, the same rule the notification tests follow with a fake Sink.
+// Package llm abstracts the text-completion APIs this project can use.
 //
 // Retryability rides on the existing notify.Retryable protocol rather than a
 // second one of its own. A rate-limited model and a rate-limited webhook are
@@ -24,11 +16,12 @@ import (
 const (
 	ProviderAnthropic = "anthropic"
 	ProviderXAI       = "xai"
+	ProviderOllama    = "ollama"
 )
 
 // Providers lists every implemented provider, for config validation and for
 // the admin UI's dropdown.
-func Providers() []string { return []string{ProviderAnthropic, ProviderXAI} }
+func Providers() []string { return []string{ProviderAnthropic, ProviderXAI, ProviderOllama} }
 
 // Request is one completion. There is no conversation history: an obituary is
 // a single shot, and nothing here needs multi-turn state.
@@ -77,18 +70,24 @@ var ErrRefused = errors.New("llm: model refused the request")
 type Config struct {
 	Provider  string
 	APIKey    string
+	BaseURL   string
 	Model     string
 	MaxTokens int
 }
 
+// RequiresAPIKey reports whether a provider needs a cloud credential before it
+// can be constructed. Local Ollama deployments are keyless.
+func RequiresAPIKey(provider string) bool { return provider != ProviderOllama }
+
 // New builds the configured provider.
 //
-// An empty APIKey returns (nil, nil): the feature is off, which is a valid
-// state, not an error. Callers check for nil the same way they check
+// An empty APIKey returns (nil, nil) for cloud providers: the feature is off,
+// which is a valid state, not an error. Ollama is local and keyless, so it is
+// constructed without one. Callers check for nil the same way they check
 // discord.New's result — a disabled source should be visible as disabled, not
 // crash the process at startup.
 func New(cfg Config) (Provider, error) {
-	if cfg.APIKey == "" {
+	if RequiresAPIKey(cfg.Provider) && cfg.APIKey == "" {
 		return nil, nil
 	}
 	switch cfg.Provider {
@@ -96,9 +95,20 @@ func New(cfg Config) (Provider, error) {
 		return newAnthropic(cfg), nil
 	case ProviderXAI:
 		return newXAI(cfg), nil
+	case ProviderOllama:
+		return newOllama(cfg), nil
 	default:
 		return nil, fmt.Errorf("llm: unknown provider %q (want one of %v)", cfg.Provider, Providers())
 	}
+}
+
+// DefaultBaseURL is the local endpoint used when a provider supports an
+// operator-configurable base URL.
+func DefaultBaseURL(provider string) string {
+	if provider == ProviderOllama {
+		return "http://localhost:11434"
+	}
+	return ""
 }
 
 // DefaultModel is the model used when OBITUARY_MODEL is unset. It is
@@ -109,6 +119,8 @@ func DefaultModel(provider string) string {
 		return "claude-opus-5"
 	case ProviderXAI:
 		return "grok-4"
+	case ProviderOllama:
+		return "qwen3.5:9b"
 	default:
 		return ""
 	}
