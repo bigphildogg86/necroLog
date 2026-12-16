@@ -17,6 +17,64 @@ type recapPreview struct {
 	Model  string `json:"model,omitempty"`
 }
 
+type recapWindow struct {
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
+	StartDate string    `json:"start_date"`
+	Through   string    `json:"through_date"`
+	TimeZone  string    `json:"time_zone"`
+}
+
+func (window recapWindow) bounds() (time.Time, time.Time, error) {
+	if window.StartDate == "" && window.Through == "" && window.TimeZone == "" {
+		start, end := window.Start.UTC().Truncate(time.Millisecond), window.End.UTC().Truncate(time.Millisecond)
+		if start.IsZero() || end.IsZero() || !start.Before(end) || end.Sub(start) > report.MaxWindow {
+			return time.Time{}, time.Time{}, errors.New("select a time range greater than zero and at most 31 days")
+		}
+		return start, end, nil
+	}
+	if !window.Start.IsZero() || !window.End.IsZero() {
+		return time.Time{}, time.Time{}, errors.New("provide calendar dates or timestamps")
+	}
+	zone, err := time.LoadLocation(window.TimeZone)
+	if err != nil || window.TimeZone == "" || window.TimeZone == "Local" {
+		return time.Time{}, time.Time{}, errors.New("select a valid time zone")
+	}
+	if window.Through == "" {
+		window.Through = window.StartDate
+	}
+	first, firstErr := time.Parse(time.DateOnly, window.StartDate)
+	last, lastErr := time.Parse(time.DateOnly, window.Through)
+	if firstErr != nil || lastErr != nil || last.Before(first) || !last.Before(first.AddDate(0, 0, 31)) {
+		return time.Time{}, time.Time{}, errors.New("select up to 31 calendar days in order")
+	}
+	next := last.AddDate(0, 0, 1)
+	start, end := calendarStart(first, zone), calendarStart(next, zone)
+	if !start.Before(end) {
+		return time.Time{}, time.Time{}, errors.New("the selected date has no hours in that time zone")
+	}
+	return start.UTC(), end.UTC(), nil
+}
+
+func calendarStart(date time.Time, zone *time.Location) time.Time {
+	midnight := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, zone)
+	begin, end := midnight.ZoneBounds()
+	// Some time zones jump forward at midnight. If Go resolves the gap
+	// backwards, use the transition instant instead.
+	if midnight.Format(time.DateOnly) < date.Format(time.DateOnly) && !end.IsZero() {
+		return end
+	}
+	// If midnight occurs twice, include both occurrences in the day.
+	if !begin.IsZero() {
+		_, priorOffset := begin.Add(-time.Second).Zone()
+		earlier := date.Add(-time.Duration(priorOffset) * time.Second).In(zone)
+		if earlier.Before(midnight) && earlier.Format(time.DateTime) == date.Format(time.DateTime) {
+			return earlier
+		}
+	}
+	return midnight
+}
+
 type RecapHandler struct {
 	dashboard *DashboardHandler
 	reports   *report.Service
@@ -42,17 +100,14 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown report type")
 		return
 	}
-	var window struct {
-		Start time.Time `json:"start"`
-		End   time.Time `json:"end"`
-	}
+	var window recapWindow
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&window); err != nil {
-		writeError(w, http.StatusBadRequest, "start and end must be RFC 3339 timestamps")
+		writeError(w, http.StatusBadRequest, "provide calendar dates or RFC 3339 timestamps")
 		return
 	}
-	start, end := window.Start.UTC().Truncate(time.Millisecond), window.End.UTC().Truncate(time.Millisecond)
-	if start.IsZero() || end.IsZero() || !start.Before(end) || end.Sub(start) > report.MaxWindow {
-		writeError(w, http.StatusBadRequest, "select a time range greater than zero and at most 31 days")
+	start, end, err := window.bounds()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 

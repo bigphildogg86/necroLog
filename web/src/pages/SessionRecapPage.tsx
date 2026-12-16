@@ -5,23 +5,24 @@ import type { RecapPreview, ReportKind, SavedReport } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './SessionRecapPage.module.css'
 
-const day = 24 * 60 * 60 * 1000
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const reportNames: Record<ReportKind, string> = {
   'session-recap': 'Session recap', 'survivor-journal': 'Survivor journal', newspaper: 'Newspaper', 'weekly-report': 'Weekly report',
 }
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-function localInputValue(date: Date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+function todayLocal() {
+  const today = new Date()
+  return [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+    .map((part) => String(part).padStart(2, '0')).join('-')
 }
 
 export default function SessionRecapPage() {
   const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
   const [kind, setKind] = useState<ReportKind>('session-recap')
-  const [start, setStart] = useState(() => localInputValue(new Date(Date.now() - day)))
-  const [end, setEnd] = useState(() => localInputValue(new Date()))
+  const [start, setStart] = useState(todayLocal)
+  const [through, setThrough] = useState('')
   const [result, setResult] = useState<RecapPreview>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -40,19 +41,12 @@ export default function SessionRecapPage() {
     if (!world || request.current) return
     setResult(undefined)
     setError('')
-    const from = new Date(start)
-    const through = new Date(end)
-    const duration = through.getTime() - from.getTime()
-    if (!(duration > 0 && duration <= 31 * day)) {
-      setError('Choose a time range longer than zero and at most 31 days.')
-      return
-    }
     const controller = new AbortController()
     request.current = controller
     setLoading(true)
     try {
       setResult(await necrologApi.recapPreview(world.id, kind, {
-        start: from.toISOString(), end: through.toISOString(),
+        start_date: start, through_date: through || undefined, time_zone: timezone,
       }, controller.signal))
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load recap preview.')
@@ -94,21 +88,26 @@ export default function SessionRecapPage() {
           </select>
         </label>
         <label className={shared.field}>
-          <span className={shared.label}>Start</span>
-          <input className={shared.input} type="datetime-local" value={start} required disabled={loading}
-            onChange={(event) => { setStart(event.target.value); setResult(undefined) }} />
+          <span className={shared.label}>Date</span>
+          <input className={shared.input} type="date" value={start} required disabled={loading}
+            onChange={(event) => {
+              setStart(event.target.value)
+              if (through && through < event.target.value) setThrough('')
+              setResult(undefined)
+              setError('')
+            }} />
         </label>
         <label className={shared.field}>
-          <span className={shared.label}>End</span>
-          <input className={shared.input} type="datetime-local" value={end} required disabled={loading}
-            onChange={(event) => { setEnd(event.target.value); setResult(undefined) }} />
+          <span className={shared.label}>Through (optional)</span>
+          <input className={shared.input} type="date" value={through} min={start} disabled={loading}
+            onChange={(event) => { setThrough(event.target.value); setResult(undefined); setError('') }} />
         </label>
       </div>
       <div className={shared.actions}>
         <button className={shared.button} type="submit" disabled={loading}>
           {kind === 'session-recap' ? 'Preview recap' : 'Preview report'}
         </button>
-        <span className={shared.hint}>{timezone} · Up to 31 days</span>
+        <span className={shared.hint}>Full calendar days in {timezone} · Up to 31 days</span>
       </div>
     </form>}
     {loading && <p role="status">Generating recap…</p>}

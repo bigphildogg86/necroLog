@@ -16,7 +16,8 @@ function pageParams(limit: number, offset: number) {
 
 export const necrologApi = {
   worlds: () => api.get<{ items: World[]; movement_map?: boolean; recap_preview?: boolean; world_telemetry?: boolean }>('/worlds'),
-  recapPreview: (world: string, kind: ReportKind, window: { start: string; end: string }, signal: AbortSignal) =>
+  recapPreview: (world: string, kind: ReportKind,
+    window: { start_date: string; through_date?: string; time_zone: string }, signal: AbortSignal) =>
     api.post<RecapPreview>(`/reports/session-recap/preview${query(world, { kind })}`, window, signal),
   savedReports: (world: string, signal: AbortSignal) => api.get<SavedReport[]>(`/reports/history${query(world)}`, signal),
   worldTelemetry: (world: string | undefined, signal: AbortSignal) =>

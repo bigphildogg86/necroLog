@@ -278,8 +278,9 @@ presence data every 15 seconds. Historical worlds keep their historical view.
 On the test instance, set `PZ_SESSION_RECAP_PREVIEW_ENABLED=true` and configure
 the private `OLLAMA_BASE_URL`. The preview uses the model, thinking, token, and
 timeout settings on **System**. In **Session recap**, choose a world from the
-**World** menu and enter a start and end in your browser's local time. The
-window includes the start and excludes the end, and can span up to 31 days.
+**World** menu and pick a date in your browser's time zone. Add a **Through**
+date to include more than one day, up to 31 calendar days. The last day is
+included in full, including on daylight saving time changes.
 
 The preview selects up to three deaths, three skill snapshots, and two character
 creations from the entire window. It favors different survivors and deaths

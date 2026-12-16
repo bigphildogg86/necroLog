@@ -9,10 +9,41 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/report"
 )
+
+func TestRecapWindowUsesInclusiveLocalCalendarDates(t *testing.T) {
+	for _, tc := range []struct {
+		start, through, zone, wantStart, wantEnd string
+	}{
+		{"2026-12-15", "", "UTC", "2026-12-15T00:00:00Z", "2026-12-16T00:00:00Z"},
+		{"2026-03-08", "", "America/New_York", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"},
+		{"2026-11-01", "", "America/New_York", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z"},
+		{"2026-10-02", "2026-11-01", "America/New_York", "2026-10-02T04:00:00Z", "2026-11-02T05:00:00Z"},
+		{"2026-09-06", "", "America/Santiago", "2026-09-06T04:00:00Z", "2026-09-07T03:00:00Z"},
+	} {
+		t.Run(tc.start+" "+tc.zone, func(t *testing.T) {
+			start, end, err := (recapWindow{StartDate: tc.start, Through: tc.through, TimeZone: tc.zone}).bounds()
+			if err != nil || start.Format(time.RFC3339) != tc.wantStart || end.Format(time.RFC3339) != tc.wantEnd {
+				t.Fatalf("bounds = %s to %s, %v; want %s to %s", start, end, err, tc.wantStart, tc.wantEnd)
+			}
+		})
+	}
+	for _, window := range []recapWindow{
+		{StartDate: "2026-10-01", Through: "2026-11-01", TimeZone: "America/New_York"},
+		{StartDate: "2026-12-15", Through: "2026-12-14", TimeZone: "UTC"},
+		{StartDate: "2026-12-15", TimeZone: "Bad/TimeZone"},
+		{StartDate: "2026-02-30", TimeZone: "UTC"},
+		{StartDate: "2011-12-30", TimeZone: "Pacific/Apia"},
+	} {
+		if _, _, err := window.bounds(); err == nil {
+			t.Errorf("accepted invalid calendar window: %#v", window)
+		}
+	}
+}
 
 func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	db := harnessDB(t)
