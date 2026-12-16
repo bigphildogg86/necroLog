@@ -54,8 +54,30 @@ function DeathRow({ death, worldId }: { death: Death; worldId?: string }) {
   )
 }
 
+function WorldTelemetryCard({ worldId }: { worldId?: string }) {
+  const { data, error } = useFetch((signal) => necrologApi.worldTelemetry(worldId, signal), [worldId], 30_000)
+  const sample = data?.sample
+  const percentage = (n: number) => new Intl.NumberFormat(undefined, { style: 'percent' }).format(n)
+  return <section className={`${styles.card} ${styles.stack}`} aria-label="World time and weather">
+    <h2 className={styles.sectionTitle}>World time and weather</h2>
+    {error && <p className={styles.error}>Could not load world telemetry.</p>}
+    {data?.status === 'missing' && <p className={styles.muted}>No sample is available for this world.</p>}
+    {data?.status === 'invalid' && <p className={styles.warning}>The telemetry file is invalid.</p>}
+    {sample && <>
+      <p className={styles.hint}>{data?.status === 'stale' ? 'Stale sample' : 'Last sample'} · {new Date(sample.observed_at).toLocaleString()}</p>
+      <div className={styles.actions}>
+        {sample.game_time && <span>Game time {sample.game_time}</span>}
+        {sample.temperature_c !== undefined && <span>{sample.temperature_c} °C</span>}
+        {sample.rain !== undefined && <span>Rain {percentage(sample.rain)}</span>}
+        {sample.fog !== undefined && <span>Fog {percentage(sample.fog)}</span>}
+        {sample.snow !== undefined && <span>Snow {percentage(sample.snow)}</span>}
+      </div>
+    </>}
+  </section>
+}
+
 export default function DashboardPage() {
-  const { worldId, historical } = useWorldView()
+  const { worldId, historical, worldTelemetry } = useWorldView()
   const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
   const { data: stats, error: statsError } = useFetch(() => necrologApi.stats(worldId), [worldId])
   const { data: status, error: statusError } = useFetch(
@@ -112,6 +134,7 @@ export default function DashboardPage() {
 
       <WorldMetrics key={worldId === undefined ? 'default' : `world:${worldId}`} worldId={worldId}
         period={metricsPeriod} setPeriod={setMetricsPeriod} />
+      {worldTelemetry && <WorldTelemetryCard worldId={worldId} />}
 
       {!historical && <div>
         <h2 className={styles.pageTitle}>Online now</h2>

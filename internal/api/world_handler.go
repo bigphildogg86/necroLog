@@ -10,13 +10,18 @@ import (
 // WorldHandler exposes configured identities without allowing the dashboard
 // to mutate which world ingest writes to.
 type WorldHandler struct {
-	q            *sqlitedb.Queries
-	movementMap  bool
-	recapPreview bool
+	q        *sqlitedb.Queries
+	features WorldFeatures
 }
 
-func NewWorldHandler(db *sql.DB, movementMap, recapPreview bool) *WorldHandler {
-	return &WorldHandler{q: sqlitedb.New(db), movementMap: movementMap, recapPreview: recapPreview}
+type WorldFeatures struct {
+	MovementMap  bool
+	RecapPreview bool
+	Telemetry    bool
+}
+
+func NewWorldHandler(db *sql.DB, features WorldFeatures) *WorldHandler {
+	return &WorldHandler{q: sqlitedb.New(db), features: features}
 }
 
 func (h *WorldHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -31,5 +36,8 @@ func (h *WorldHandler) List(w http.ResponseWriter, r *http.Request) {
 			"id": row.ID, "name": row.Name, "active": row.Active == 1,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "movement_map": h.movementMap, "recap_preview": h.recapPreview})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "movement_map": h.features.MovementMap,
+		"recap_preview": h.features.RecapPreview, "world_telemetry": h.features.Telemetry,
+	})
 }

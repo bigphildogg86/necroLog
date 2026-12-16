@@ -13,6 +13,7 @@ interface WorldView {
   unknown: boolean
   movementMap: boolean
   recapPreview: boolean
+  worldTelemetry: boolean
   loading: boolean
   error: string | null
   reloadWorlds: () => void
@@ -35,7 +36,8 @@ export function WorldViewProvider({ children }: { children: ReactNode }) {
   return (
     <WorldContext.Provider value={{
       worldId, worlds, loading, error, selectWorld, reloadWorlds: reload,
-      movementMap: data?.movement_map === true, recapPreview: data?.recap_preview === true, ...selection,
+      movementMap: data?.movement_map === true, recapPreview: data?.recap_preview === true,
+      worldTelemetry: data?.world_telemetry === true, ...selection,
     }}>
       {children}
     </WorldContext.Provider>

@@ -166,3 +166,27 @@ export interface RecapPreview {
   recap?: string
   model?: string
 }
+
+export type ReportKind = 'session-recap' | 'survivor-journal' | 'newspaper' | 'weekly-report'
+
+export interface SavedReport {
+  kind: ReportKind
+  start: number
+  end: number
+  facts_json: string
+  model: string
+  status: 'ready' | 'facts-only'
+  body: string
+}
+
+export interface WorldTelemetry {
+  status: 'ready' | 'missing' | 'invalid' | 'stale'
+  sample?: {
+    observed_at: string
+    game_time?: string
+    temperature_c?: number
+    rain?: number
+    fog?: number
+    snow?: number
+  }
+}

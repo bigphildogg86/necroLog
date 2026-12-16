@@ -287,6 +287,55 @@ Ollama alongside its recap. Chat and raw log payloads are excluded. An empty
 range skips inference, and the fact bundle remains available if generation
 fails. A preview saves no report and creates no Discord notification.
 
+### Schedule reports and route delivery
+
+The preview supports session recaps, survivor journals, newspapers, and weekly
+reports. Scheduled reports use the active ingest world and appear under
+**Saved reports** for that world. Each type has its own configuration prefix:
+`PZ_REPORT_SESSION_RECAP`, `PZ_REPORT_SURVIVOR_JOURNAL`,
+`PZ_REPORT_NEWSPAPER`, or `PZ_REPORT_WEEKLY_REPORT`.
+
+Append the following suffixes to a prefix to configure that report:
+
+| Suffix | Example | Behavior |
+| --- | --- | --- |
+| `_INTERVAL` | `24h` | Set to a positive duration to schedule the report. Defaults to zero (disabled). Reports use the last completed UTC period. |
+| `_LOOKBACK` | `24h` | Amount of evidence before the period end. Defaults to 24 hours, or 168 hours for a weekly report. |
+| `_PERSONA` | `Plainspoken local reporter` | Optional editorial voice. |
+| `_MODEL` | `qwen3.5:9b` | Optional override of the dashboard Ollama model. |
+| `_MAX_TOKENS` | `384` | Optional override of the dashboard output token limit. |
+| `_DISCORD` | `false` | Set to true to queue successful scheduled reports for delivery. Defaults to false. |
+| `_WEBHOOK_URL` | | Optional private destination for this type. If empty, delivery uses the existing default webhook. |
+
+With a notification kind allowlist, include the relevant kind, for example
+`report.session-recap`. A scheduled report captures its evidence and prompt
+before asking Ollama. Failed generations retry against that evidence and fall
+back to recorded counts after three failures. Previews, empty periods, and
+facts-only results do not enqueue Discord messages.
+
+### Read optional world time and weather
+
+Set `PZ_WORLD_TELEMETRY_ROOT` to an absolute directory mounted read-only into
+necroLog. Leave it empty until a telemetry producer is available. The reader
+accepts one file per world, named `WORLD_ID.json`, and marks readings stale
+after `PZ_WORLD_TELEMETRY_MAX_AGE` (default `5m`). The dashboard shows the
+selected world's latest sample and its timestamp. A report includes a sample
+only if its timestamp falls within the selected window and is fresh at the
+window end.
+
+A companion producer should write to a temporary file and atomically rename it
+to the final filename. Each sample must use schema version 1, identify the
+same world as its filename, and have an RFC 3339 observation timestamp.
+Game time uses a 24-hour `HH:MM` clock. Temperature is Celsius. Rain, fog,
+and snow intensities are fractions from 0 to 1. Omit unavailable readings.
+
+```json
+{"version":1,"world":"FirstLive","observed_at":"2026-12-16T18:00:00Z","game_time":"09:30","temperature_c":12.2,"rain":0}
+```
+
+necroLog reads the companion output only. No game mod or telemetry producer is
+installed by this configuration.
+
 ## 3. Validate and start
 
 Ask Compose to render and validate the complete configuration before creating

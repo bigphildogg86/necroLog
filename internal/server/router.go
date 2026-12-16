@@ -26,6 +26,7 @@ type Deps struct {
 	Metrics        *api.MetricsHandler
 	Movement       *api.MovementHandler
 	Recap          *api.RecapHandler
+	Telemetry      *api.TelemetryHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -66,6 +67,9 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/server", func(r chi.Router) {
 				r.Get("/status", d.Dashboard.ServerStatus)
 				r.Get("/history", d.Dashboard.ServerHistory)
+				if d.Telemetry != nil {
+					r.Get("/world-telemetry", d.Telemetry.Get)
+				}
 				if d.Metrics != nil {
 					r.Get("/metrics/live", d.Metrics.Live)
 					r.Get("/metrics/history", d.Metrics.History)
@@ -91,6 +95,7 @@ func NewRouter(d Deps) http.Handler {
 			}
 			if d.Recap != nil {
 				r.Post("/reports/session-recap/preview", d.Recap.Preview)
+				r.Get("/reports/history", d.Recap.Recent)
 			}
 
 			r.Route("/personas", func(r chi.Router) {

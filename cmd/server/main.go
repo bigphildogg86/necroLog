@@ -21,9 +21,11 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/obituary"
 	"github.com/Dmetrikx/necrolog/internal/prometheus"
 	"github.com/Dmetrikx/necrolog/internal/rcon"
+	"github.com/Dmetrikx/necrolog/internal/report"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/scheduler"
 	"github.com/Dmetrikx/necrolog/internal/server"
+	"github.com/Dmetrikx/necrolog/internal/telemetry"
 	"github.com/Dmetrikx/necrolog/internal/version"
 )
 
@@ -114,7 +116,11 @@ func main() {
 		BaseURL:    cfg.Server.PublicBaseURL,
 	})
 
-	dispatcher := notify.NewDispatcher(outbox, logger, prodSink)
+	reportRoutes := make(map[string]*discord.Sink, len(cfg.ReportWebhooks))
+	for kind, webhook := range cfg.ReportWebhooks {
+		reportRoutes[kind] = discord.New(discord.Config{WebhookURL: webhook, BaseURL: cfg.Server.PublicBaseURL})
+	}
+	dispatcher := notify.NewDispatcher(outbox, logger, discord.WithRoutes(prodSink, reportRoutes))
 	if sinks := dispatcher.SinkNames(); len(sinks) == 0 {
 		slog.Warn("no notification sinks configured — events are recorded but not delivered")
 	} else {
@@ -226,6 +232,33 @@ func main() {
 	}, logger)
 	jobs.Register("obituary-generate", cfg.Obituary.Interval, obituaryJob.Run)
 
+	reportProvider, err := providerFor(llm.ProviderOllama)
+	if err != nil {
+		slog.Error("invalid report provider", "err", err)
+		os.Exit(1)
+	}
+	var worldTelemetry *telemetry.Source
+	if cfg.TelemetryRoot != "" {
+		worldTelemetry, err = telemetry.Open(cfg.TelemetryRoot, cfg.TelemetryMaxAge)
+		if err != nil {
+			slog.Error("open configured world telemetry directory", "err", err)
+			os.Exit(1)
+		}
+		defer worldTelemetry.Close()
+	}
+	reportService := report.New(db, reportProvider, worldTelemetry)
+	for _, opts := range cfg.Reports {
+		if opts.Interval > 0 {
+			var published report.Published
+			if opts.Discord {
+				published = report.Delivery(outbox)
+			}
+			jobs.Register("report-"+string(opts.Kind), min(opts.Interval, time.Minute), func(ctx context.Context) error {
+				return reportService.Run(ctx, opts, time.Now(), published)
+			})
+		}
+	}
+
 	jobs.Start(bgCtx)
 
 	// ── Auth ──────────────────────────────────────────────────────────────────
@@ -242,15 +275,16 @@ func main() {
 	dashboard := api.NewDashboardHandler(db, cfg.World.ID)
 	personas := api.NewPersonaHandler(db)
 	ollamaSettingsHandler := api.NewOllamaSettingsHandler(ollamaSettings)
-	worldsHandler := api.NewWorldHandler(db, cfg.MovementMap, cfg.RecapPreview)
+	worldsHandler := api.NewWorldHandler(db, api.WorldFeatures{
+		MovementMap: cfg.MovementMap, RecapPreview: cfg.RecapPreview, Telemetry: worldTelemetry != nil,
+	})
+	var telemetryHandler *api.TelemetryHandler
+	if worldTelemetry != nil {
+		telemetryHandler = api.NewTelemetryHandler(dashboard, worldTelemetry)
+	}
 	var recap *api.RecapHandler
 	if cfg.RecapPreview {
-		ollama, err := providerFor(llm.ProviderOllama)
-		if err != nil {
-			slog.Error("invalid recap provider", "err", err)
-			os.Exit(1)
-		}
-		recap = api.NewRecapHandler(db, dashboard, ollama, logger)
+		recap = api.NewRecapHandler(dashboard, reportService, cfg.Reports, logger)
 	}
 	var movement *api.MovementHandler
 	if cfg.MovementMap {
@@ -287,6 +321,7 @@ func main() {
 		Metrics:        api.NewMetricsHandler(dashboard, metrics, logger),
 		Movement:       movement,
 		Recap:          recap,
+		Telemetry:      telemetryHandler,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

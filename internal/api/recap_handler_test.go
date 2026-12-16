@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Dmetrikx/necrolog/internal/llm"
+	"github.com/Dmetrikx/necrolog/internal/report"
 )
 
 func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
@@ -40,7 +41,7 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 			Messages []struct{ Role, Content string }
 		}
 		if r.URL.Path != "/api/chat" || json.NewDecoder(r.Body).Decode(&request) != nil ||
-			len(request.Messages) != 2 || request.Messages[0].Content != recapInstructions || request.Messages[1].Role != "user" {
+			len(request.Messages) != 2 || !strings.Contains(request.Messages[0].Content, report.Instructions) || request.Messages[1].Role != "user" {
 			t.Error("unexpected Ollama request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -53,7 +54,7 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewRecapHandler(db, NewDashboardHandler(db, "default"), p, slog.Default())
+	h := NewRecapHandler(NewDashboardHandler(db, "default"), report.New(db, p, nil), nil, slog.Default())
 	preview := func(world, start, end string) (*httptest.ResponseRecorder, recapPreview) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"start": start, "end": end})
@@ -73,7 +74,7 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if result.Facts != <-prompts {
 		t.Fatal("displayed facts differ from the Ollama user message")
 	}
-	var facts recapFacts
+	var facts report.Facts
 	if err := json.Unmarshal([]byte(result.Facts), &facts); err != nil {
 		t.Fatal(err)
 	}

@@ -19,21 +19,26 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/Dmetrikx/necrolog/internal/llm"
+	"github.com/Dmetrikx/necrolog/internal/report"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 // Config is the whole application configuration, grouped by subsystem.
 type Config struct {
-	Server       Server
-	World        World
-	Prometheus   Prometheus
-	MovementMap  bool
-	RecapPreview bool
-	Basemap      Basemap
-	RCON         RCON
-	Files        Files
-	Notify       Notify
-	Obituary     Obituary
+	Server          Server
+	World           World
+	Prometheus      Prometheus
+	MovementMap     bool
+	RecapPreview    bool
+	Reports         []report.Options
+	ReportWebhooks  map[string]string
+	TelemetryRoot   string
+	TelemetryMaxAge time.Duration
+	Basemap         Basemap
+	RCON            RCON
+	Files           Files
+	Notify          Notify
+	Obituary        Obituary
 }
 
 // Prometheus is optional, read-only telemetry for the world dashboard.
@@ -343,8 +348,10 @@ func Load() (*Config, error) {
 			ID:   str("PZ_WORLD_ID", "default"),
 			Name: str("PZ_WORLD_NAME", "Default World"),
 		},
-		MovementMap:  boolean("PZ_MOVEMENT_MAP_ENABLED", false),
-		RecapPreview: boolean("PZ_SESSION_RECAP_PREVIEW_ENABLED", false),
+		MovementMap:     boolean("PZ_MOVEMENT_MAP_ENABLED", false),
+		RecapPreview:    boolean("PZ_SESSION_RECAP_PREVIEW_ENABLED", false),
+		TelemetryRoot:   str("PZ_WORLD_TELEMETRY_ROOT", ""),
+		TelemetryMaxAge: dur("PZ_WORLD_TELEMETRY_MAX_AGE", 5*time.Minute),
 		Basemap: Basemap{
 			Pyramid: str("PZ_BASEMAP_PYRAMID", ""),
 			Worlds:  splitCSV(str("PZ_BASEMAP_WORLDS", "")),
@@ -411,6 +418,35 @@ func Load() (*Config, error) {
 		},
 	}
 
+	cfg.ReportWebhooks = make(map[string]string)
+	for _, kind := range report.Kinds {
+		prefix := "PZ_REPORT_" + strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
+		lookback := 24 * time.Hour
+		if kind == report.Weekly {
+			lookback *= 7
+		}
+		opts := report.Options{
+			Kind: kind, Interval: dur(prefix+"_INTERVAL", 0), Lookback: dur(prefix+"_LOOKBACK", lookback),
+			Persona: str(prefix+"_PERSONA", ""), Model: str(prefix+"_MODEL", ""), MaxTokens: num(prefix+"_MAX_TOKENS", 0),
+			Discord: boolean(prefix+"_DISCORD", false),
+		}
+		if opts.Interval < 0 || opts.Interval > report.MaxWindow || opts.Interval%time.Second != 0 {
+			errs = append(errs, fmt.Errorf("%s_INTERVAL must be a whole number of seconds from zero to 31 days", prefix))
+		}
+		if opts.Lookback <= 0 || opts.Lookback > report.MaxWindow || opts.Lookback%time.Second != 0 {
+			errs = append(errs, fmt.Errorf("%s_LOOKBACK must be a positive whole number of seconds up to 31 days", prefix))
+		}
+		if opts.MaxTokens < 0 || opts.MaxTokens > 16384 || len(opts.Persona) > 1000 {
+			errs = append(errs, fmt.Errorf("%s max tokens or persona exceeds the supported range", prefix))
+		}
+		if webhook := str(prefix+"_WEBHOOK_URL", ""); webhook != "" {
+			cfg.ReportWebhooks[kind.NotificationKind()] = webhook
+		}
+		if opts.Discord && cfg.ReportWebhooks[kind.NotificationKind()] == "" && !cfg.Notify.Discord.Enabled() {
+			errs = append(errs, fmt.Errorf("%s_DISCORD requires a report webhook or DISCORD_WEBHOOK_URL", prefix))
+		}
+		cfg.Reports = append(cfg.Reports, opts)
+	}
 	errs = append(errs, cfg.validate()...)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -422,6 +458,10 @@ func Load() (*Config, error) {
 // or misbehave at the first tick.
 func (c *Config) validate() []error {
 	var errs []error
+
+	if c.TelemetryRoot != "" && (!filepath.IsAbs(c.TelemetryRoot) || c.TelemetryMaxAge <= 0) {
+		errs = append(errs, errors.New("world telemetry requires an absolute root and positive max age"))
+	}
 
 	if c.Server.Env != "development" && c.Server.Env != "production" {
 		errs = append(errs, fmt.Errorf("ENV: %q must be \"development\" or \"production\"", c.Server.Env))
