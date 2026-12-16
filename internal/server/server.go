@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/Dmetrikx/necrolog/internal/appsettings"
 )
 
-const responseWriteTimeout = 4 * time.Minute
+const responseWriteTimeout = appsettings.MaxOllamaTimeout + time.Minute
 
 // Server wraps http.Server with graceful shutdown support.
 type Server struct {

@@ -163,9 +163,16 @@ that HTTPS origin. Keep `DASHBOARD_PASSWORD` configured.
 ## 5. Test Ollama through necroLog
 
 Once player data exists, open the System page, choose an obituary persona and
-player, select `ollama`, and use **Preview**. A preview calls the same provider
-as the scheduled obituary job but writes no death, obituary, event, or
-notification row.
+player, select `ollama`, and use **Preview**. Before previewing, the **Ollama
+provider** panel can change the model name, maximum output tokens, request
+timeout, keep-alive, and thinking mode. Saved values are stored in necroLog's
+SQLite database and apply to both previews and scheduled obituaries immediately.
+Use **Reset to environment defaults** to remove them. The model is a free-text
+name and must already appear in `ollama list`; necroLog does not pull models.
+`OLLAMA_BASE_URL` remains environment-only.
+
+A preview calls the same provider as the scheduled obituary job but writes no
+death, obituary, event, or notification row.
 
 If generation fails, test from inside the running container:
 

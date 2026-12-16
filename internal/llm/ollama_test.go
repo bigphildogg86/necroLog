@@ -162,3 +162,29 @@ func TestNewOllamaDoesNotRequireAPIKey(t *testing.T) {
 		t.Fatalf("timeout = %v, want %v", got, DefaultOllamaRequestTimeout)
 	}
 }
+
+func TestReloadingProviderUsesLatestConfig(t *testing.T) {
+	var models []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body ollamaRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		models = append(models, body.Model)
+		_, _ = w.Write([]byte(`{"model":"used","message":{"content":"done"}}`))
+	}))
+	defer srv.Close()
+
+	model := "first"
+	p := NewReloading(ProviderOllama, func() Config {
+		return Config{Provider: ProviderOllama, BaseURL: srv.URL, Model: model}
+	})
+	if _, err := p.Complete(context.Background(), Request{User: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	model = "second"
+	if _, err := p.Complete(context.Background(), Request{User: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0] != "first" || models[1] != "second" {
+		t.Fatalf("models = %v", models)
+	}
+}

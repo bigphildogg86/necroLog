@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { opsApi } from '@/api/ops'
 import { necrologApi } from '@/api/necrolog'
 import NotificationTester from '@/components/NotificationTester'
+import OllamaSettings from '@/components/OllamaSettings'
 import PersonaEditor from '@/components/PersonaEditor'
 import { useFetch } from '@/hooks/useFetch'
 import { formatTime } from '@/lib/format'
@@ -130,6 +131,7 @@ export default function AdminPage() {
       </div>
 
       <PersonaEditor onChange={() => setPersonaVersion((v) => v + 1)} />
+      <OllamaSettings />
       <NotificationTester personaVersion={personaVersion} />
 
       <div>

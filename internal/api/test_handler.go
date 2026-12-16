@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Dmetrikx/necrolog/internal/appsettings"
 	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	"github.com/Dmetrikx/necrolog/internal/notify/discord"
@@ -25,9 +26,9 @@ const (
 	targetProd = "prod"
 )
 
-// testTimeout leaves room for the configured default local inference timeout
-// plus response rendering. Provider timeouts still return a bounded error.
-const testTimeout = llm.DefaultOllamaRequestTimeout + 15*time.Second
+// testTimeout leaves room for the largest dashboard-configurable local
+// inference timeout plus response rendering.
+const testTimeout = appsettings.MaxOllamaTimeout + 15*time.Second
 
 // TestHandler is the admin page's notification harness: pick a player, pretend
 // they just died, and see exactly what would be posted.

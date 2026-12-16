@@ -136,9 +136,16 @@ The headline is written per death, so the channel does not read as a wall of
 
 Ollama uses the native non-streaming `/api/chat` endpoint. Do not publish port
 11434 to the internet; necroLog only needs outbound access to it on loopback or
-the private Docker network. The System page's existing preview can select
-Ollama and exercise the same persona and fact-grounded prompt without writing a
-death, obituary, event, or notification row.
+the private Docker network. On the System page, **Ollama provider** can persist
+runtime overrides for the model name, output-token limit, timeout, keep-alive,
+and thinking mode. These take effect on the next preview or scheduled obituary;
+**Reset to environment defaults** removes the overrides. The base URL remains
+environment-only. A model name is free text but must already exist in Ollama —
+necroLog never pulls models automatically.
+
+The System page's preview can select Ollama and exercise the same persona and
+fact-grounded prompt without writing a death, obituary, event, or notification
+row.
 
 Everything degrades to the plain embed:
 

@@ -63,6 +63,31 @@ type Provider interface {
 	Complete(ctx context.Context, r Request) (Response, error)
 }
 
+type reloadingProvider struct {
+	name   string
+	config func() Config
+}
+
+// NewReloading builds a provider facade that resolves its configuration for
+// every completion. This lets authenticated, persisted settings take effect
+// immediately without restarting scheduled jobs or the server.
+func NewReloading(name string, config func() Config) Provider {
+	return &reloadingProvider{name: name, config: config}
+}
+
+func (p *reloadingProvider) Name() string { return p.name }
+
+func (p *reloadingProvider) Complete(ctx context.Context, r Request) (Response, error) {
+	provider, err := New(p.config())
+	if err != nil {
+		return Response{}, err
+	}
+	if provider == nil {
+		return Response{}, fmt.Errorf("llm: provider %q is disabled", p.name)
+	}
+	return provider.Complete(ctx, r)
+}
+
 // ErrRefused reports that the model declined to answer rather than failing.
 //
 // This is a successful HTTP response with no usable content, which is exactly

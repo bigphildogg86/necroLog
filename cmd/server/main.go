@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/api"
+	"github.com/Dmetrikx/necrolog/internal/appsettings"
 	"github.com/Dmetrikx/necrolog/internal/config"
 	"github.com/Dmetrikx/necrolog/internal/ingest"
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
@@ -58,6 +59,19 @@ func main() {
 
 	if err := repository.Migrate(db, logger); err != nil {
 		slog.Error("failed to run migrations", "err", err)
+		os.Exit(1)
+	}
+	ollamaDefaultModel := llm.DefaultModel(llm.ProviderOllama)
+	if cfg.Obituary.Provider == llm.ProviderOllama {
+		ollamaDefaultModel = cfg.Obituary.Model
+	}
+	ollamaSettings, err := appsettings.NewOllamaStore(context.Background(), db, appsettings.OllamaConfig{
+		Model: ollamaDefaultModel, MaxTokens: cfg.Obituary.MaxTokens,
+		Timeout: cfg.Obituary.OllamaTimeout, Think: cfg.Obituary.OllamaThink,
+		KeepAlive: cfg.Obituary.OllamaKeepAlive,
+	})
+	if err != nil {
+		slog.Error("failed to load Ollama settings", "err", err)
 		os.Exit(1)
 	}
 
@@ -145,24 +159,40 @@ func main() {
 	// plain embed, which is exactly what necroLog did before obituaries
 	// existed. Registering it only when enabled would mean an unset key
 	// silently stops deaths being announced at all.
-	provider, err := llm.New(llm.Config{
-		Provider:        cfg.Obituary.Provider,
-		APIKey:          cfg.Obituary.APIKey,
-		BaseURL:         cfg.Obituary.BaseURL,
-		Model:           cfg.Obituary.Model,
-		MaxTokens:       cfg.Obituary.MaxTokens,
-		OllamaThink:     cfg.Obituary.OllamaThink,
-		OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
-		OllamaTimeout:   cfg.Obituary.OllamaTimeout,
-	})
+	providerFor := func(name string) (llm.Provider, error) {
+		if name == llm.ProviderOllama {
+			return llm.NewReloading(name, func() llm.Config {
+				s, _ := ollamaSettings.Get()
+				return llm.Config{
+					Provider: name, BaseURL: cfg.Obituary.BaseURL, Model: s.Model,
+					MaxTokens: s.MaxTokens, OllamaThink: s.Think,
+					OllamaKeepAlive: s.KeepAlive, OllamaTimeout: s.Timeout,
+				}
+			}), nil
+		}
+		model := llm.DefaultModel(name)
+		if name == cfg.Obituary.Provider {
+			model = cfg.Obituary.Model
+		}
+		return llm.New(llm.Config{
+			Provider: name, APIKey: cfg.Obituary.KeyFor(name),
+			Model: model, MaxTokens: cfg.Obituary.MaxTokens,
+		})
+	}
+	provider, err := providerFor(cfg.Obituary.Provider)
 	if err != nil {
 		slog.Error("invalid obituary provider", "err", err)
 		os.Exit(1)
 	}
 	generator := obituary.NewGenerator(provider)
 	if generator.Enabled() {
+		effectiveOllama, _ := ollamaSettings.Get()
+		model := cfg.Obituary.Model
+		if cfg.Obituary.Provider == llm.ProviderOllama {
+			model = effectiveOllama.Model
+		}
 		slog.Info("obituary generation enabled",
-			"provider", cfg.Obituary.Provider, "model", cfg.Obituary.Model)
+			"provider", cfg.Obituary.Provider, "model", model)
 	} else {
 		slog.Warn("obituary generation disabled: no API key for provider " +
 			cfg.Obituary.Provider + " — deaths get the plain embed")
@@ -190,23 +220,14 @@ func main() {
 	opsHandler := api.NewOpsHandler(bgCtx, jobs)
 	dashboard := api.NewDashboardHandler(db)
 	personas := api.NewPersonaHandler(db)
+	ollamaSettingsHandler := api.NewOllamaSettingsHandler(ollamaSettings)
 	testing := api.NewTestHandler(api.TestDeps{
 		DB:                 db,
 		Generator:          generator,
 		ProdSink:           prodSink,
 		TestSink:           testSink,
 		ConfiguredProvider: cfg.Obituary.Provider,
-		ProviderFor: func(name string) (llm.Provider, error) {
-			return llm.New(llm.Config{
-				Provider:        name,
-				APIKey:          cfg.Obituary.KeyFor(name),
-				BaseURL:         cfg.Obituary.BaseURL,
-				MaxTokens:       cfg.Obituary.MaxTokens,
-				OllamaThink:     cfg.Obituary.OllamaThink,
-				OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
-				OllamaTimeout:   cfg.Obituary.OllamaTimeout,
-			})
-		},
+		ProviderFor: providerFor,
 	})
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
@@ -218,6 +239,7 @@ func main() {
 		Dashboard:   dashboard,
 		Personas:    personas,
 		Testing:     testing,
+		OllamaSettings: ollamaSettingsHandler,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

@@ -21,6 +21,7 @@ type Deps struct {
 	Dashboard   *api.DashboardHandler
 	Personas    *api.PersonaHandler
 	Testing     *api.TestHandler
+	OllamaSettings *api.OllamaSettingsHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -91,6 +92,14 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/obituary", d.Testing.Obituary)
 				r.Post("/ping", d.Testing.Ping)
 			})
+
+			if d.OllamaSettings != nil {
+				r.Route("/settings/ollama", func(r chi.Router) {
+					r.Get("/", d.OllamaSettings.Get)
+					r.Put("/", d.OllamaSettings.Update)
+					r.Delete("/", d.OllamaSettings.Reset)
+				})
+			}
 		})
 	})
 
