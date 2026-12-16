@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coordinateGridStep, fitCoordinates, mapBounds, visibleMapImage } from '../src/lib/movement.ts'
+import { coordinateGridStep, fitCoordinates, mapBounds, visibleMapImage, visibleMapTiles } from '../src/lib/movement.ts'
 
 test('fit preserves tile scale and the direction of X and Y', () => {
   const points = [{ x: 7600, y: 3000 }, { x: 7850, y: 3050 }]
@@ -42,4 +42,14 @@ test('map bounds reject empty values, inverted corners and non-finite input', ()
   assert.equal(mapBounds(['', '3000', '7800', '3100']), null)
   assert.equal(mapBounds(['7800', '3000', '7600', '3100']), null)
   assert.equal(mapBounds(['Infinity', '3000', '7800', '3100']), null)
+})
+
+test('game pyramid tiles use the game origin and visible bounds', () => {
+  const map = { tile_size: 256, max_level: 4, bounds: { left: 0, top: 0, right: 19968, bottom: 16128 } }
+  const frame = fitCoordinates([{ x: 7900, y: 11500 }, { x: 8100, y: 11600 }], 488, 288, 1, { x: 0, y: 0 })
+  const tiles = visibleMapTiles(map, frame, 488, 288)
+  assert.ok(tiles.some(({ level, x, y, left, top }) => level === 0 && x === 31 && y === 45 && left === 7936 && top === 11520))
+  assert.ok(tiles.every(({ level, span }) => level === 0 && span === 256))
+  const outside = fitCoordinates([{ x: -1500, y: -1800 }], 488, 288, 1, { x: 0, y: 0 })
+  assert.deepEqual(visibleMapTiles(map, outside, 488, 288), [])
 })

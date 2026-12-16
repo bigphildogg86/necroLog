@@ -246,6 +246,14 @@ are visible to anyone who can open the dashboard.
 
 #### Add a map background
 
+For automatic terrain, mount a read-only copy of the installed game's
+`media/maps/Muldraugh, KY/pyramid.zip`. Set `PZ_BASEMAP_PYRAMID` to its
+container path and `PZ_BASEMAP_WORLDS` to the comma-separated IDs of the
+worlds that use that base map. The package contains the game tile bounds,
+so no manual calibration is needed. Keep the asset outside Git and serve it
+only from your private dashboard. A mod that changes terrain may require
+a different basemap.
+
 Open **Movement → Map background** and choose a top-down PNG, JPEG, or
 WebP image you have permission to use. Enter the game tile coordinates of
 the image's upper-left and lower-right edges. For example, an image covering

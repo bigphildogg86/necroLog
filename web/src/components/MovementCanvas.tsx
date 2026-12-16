@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { coordinateGridStep, fitCoordinates, visibleMapImage } from '@/lib/movement'
-import type { MovementPoint } from '@/types/necrolog'
+import { coordinateGridStep, fitCoordinates, visibleMapImage, visibleMapTiles } from '@/lib/movement'
+import type { Basemap, MovementPoint } from '@/types/necrolog'
 import type { MapBackground } from './MapBackgroundControls'
 import styles from '@/pages/MovementPage.module.css'
 
@@ -23,18 +23,50 @@ function marker(ctx: CanvasRenderingContext2D, x: number, y: number, size: numbe
   ctx.fill()
 }
 
-export default function MovementCanvas({ tracks, logs, points, selected, background, onSelect }: {
+export default function MovementCanvas({ tracks, logs, points, selected, background, basemap, worldId, onSelect }: {
   tracks: MovementPoint[][]; logs: MovementPoint[]; points: MovementPoint[]; selected: MovementPoint;
   background: MapBackground | null;
+  basemap?: Basemap; worldId: string;
   onSelect: (point: MovementPoint) => void
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [size, setSize] = useState({ width: 700, height: 440 })
   const canvas = useRef<HTMLCanvasElement>(null)
+  const images = useMemo(() => new Map<string, HTMLImageElement>(), [])
+  const [tileVersion, setTileVersion] = useState(0)
+  const [showTerrain, setShowTerrain] = useState(true)
   const drag = useRef<{ x: number; y: number; startX: number; startY: number }>()
   const { width, height } = size
   const frame = useMemo(() => fitCoordinates(points, width, height, zoom, pan), [points, width, height, zoom, pan])
+  const tiles = useMemo(() => {
+    if (background || !basemap || !showTerrain) return []
+    return visibleMapTiles(basemap, frame, width, height).map((tile) => ({
+      ...tile, url: `/api/map/tiles/${tile.level}/${tile.x}/${tile.y}?world=${encodeURIComponent(worldId)}`,
+    }))
+  }, [background, basemap, frame, height, showTerrain, width, worldId])
+  const hasTerrain = Boolean(background || tiles.length)
+
+  useEffect(() => () => { images.clear() }, [images])
+
+  useEffect(() => {
+    for (const { url } of tiles) {
+      if (images.has(url)) continue
+      const img = new Image()
+      images.set(url, img)
+      img.onload = () => {
+        if (images.get(url) === img) setTileVersion((value) => value + 1)
+      }
+      img.src = url
+    }
+    if (images.size > 120) {
+      const visible = new Set(tiles.map(({ url }) => url))
+      for (const url of images.keys()) {
+        if (images.size <= 120) break
+        if (!visible.has(url)) images.delete(url)
+      }
+    }
+  }, [images, tiles])
 
   useEffect(() => {
     const element = canvas.current
@@ -56,6 +88,24 @@ export default function MovementCanvas({ tracks, logs, points, selected, backgro
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = '#111c24'
     ctx.fillRect(0, 0, width, height)
+    if (basemap && tiles.length) {
+      const { left, top, right, bottom } = basemap.bounds
+      const a = frame.project({ x: left, y: top })
+      const b = frame.project({ x: right, y: bottom })
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y)
+      ctx.clip()
+      ctx.globalAlpha = 0.74
+      for (const tile of tiles) {
+        const img = images.get(tile.url)
+        if (!img?.complete || !img.naturalWidth) continue
+        const corner = frame.project({ x: tile.left, y: tile.top })
+        const span = tile.span * frame.scale
+        ctx.drawImage(img, corner.x, corner.y, span, span)
+      }
+      ctx.restore()
+    }
     if (background) {
       const { bitmap, bounds } = background
       const image = visibleMapImage(bounds, frame, width, height, bitmap.width, bitmap.height)
@@ -71,8 +121,8 @@ export default function MovementCanvas({ tracks, logs, points, selected, backgro
     const tick = coordinateGridStep(frame.scale)
     const firstX = Math.ceil(low.x / tick)
     const firstY = Math.ceil(low.y / tick)
-    ctx.strokeStyle = background ? '#9dacb644' : '#2b3e48'
-    ctx.fillStyle = background ? '#e0e9ed' : '#92a5ae'
+    ctx.strokeStyle = hasTerrain ? '#9dacb644' : '#2b3e48'
+    ctx.fillStyle = hasTerrain ? '#e0e9ed' : '#92a5ae'
     ctx.font = '11px monospace'
     ctx.beginPath()
     for (let i = firstX; i * tick < high.x; i++) {
@@ -122,7 +172,7 @@ export default function MovementCanvas({ tracks, logs, points, selected, backgro
     ctx.arc(x, y, 8, 0, Math.PI * 2)
     ctx.stroke()
     marker(ctx, x, y, 3, selected.kind ? logColor : traceColor)
-  }, [background, frame, height, logs, selected, tracks, width])
+  }, [background, basemap, frame, hasTerrain, height, images, logs, selected, tiles, tileVersion, tracks, width])
 
   function changeZoom(multiplier: number) {
     setZoom((value) => Math.min(16, Math.max(0.25, value * multiplier)))
@@ -149,7 +199,7 @@ export default function MovementCanvas({ tracks, logs, points, selected, backgro
 
   return <div className={styles.canvasWrap}>
     <canvas ref={canvas} className={styles.canvas} role="img"
-      aria-label={background ? 'Player movement with a map background' : 'Player movement on a world tile coordinate grid'}
+      aria-label={hasTerrain ? 'Player movement with a map background' : 'Player movement on a world tile coordinate grid'}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { x: event.clientX, y: event.clientY, startX: pan.x, startY: pan.y }
@@ -165,7 +215,10 @@ export default function MovementCanvas({ tracks, logs, points, selected, backgro
       <button type="button" aria-label="Zoom in" onClick={() => changeZoom(1.5)}>+</button>
       <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)}>−</button>
       <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>Fit</button>
+      {basemap && !background && <button type="button" aria-pressed={showTerrain}
+        onClick={() => setShowTerrain((value) => !value)}>Terrain</button>}
     </div>
     <span className={styles.orientation} aria-hidden="true">X → &nbsp; Y ↓</span>
+    {tiles.length > 0 && <span className={styles.attribution}>Project Zomboid · The Indie Stone</span>}
   </div>
 }

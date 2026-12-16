@@ -36,6 +36,7 @@ function MovementView({ data, background }: { data: Movement; background: MapBac
       <div className={styles.workspace}>
         <div>
           <MovementCanvas tracks={tracks} logs={logs} points={points} selected={current} background={background}
+            basemap={data.basemap} worldId={data.world_id}
             onSelect={(point) => setPosition(points.indexOf(point))} />
           <div className={styles.replay}>
             <label htmlFor="movement-timeline">Replay observations</label>
@@ -75,7 +76,7 @@ function SelectedMovement({ player, period, world, end, background }: {
   const { data, error, loading, reload } = useFetch(() => necrologApi.movement(player, period, world, end), [player, period, world, end])
   return <>
     <div className={styles.mapHeader}>
-      <span>World tile grid</span>
+      <span>{background || data?.basemap ? 'World map' : 'World tile grid'}</span>
       <button type="button" onClick={reload} disabled={loading}>Refresh</button>
     </div>
     {loading && !data && <p className={styles.noData} role="status">Loading movement…</p>}

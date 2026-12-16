@@ -27,7 +27,7 @@ func TestMovementUsesSelectedWorldAndTime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := NewMovementHandler(db, NewDashboardHandler(db, "default"), nil, slog.Default())
+	h := NewMovementHandler(db, NewDashboardHandler(db, "default"), nil, nil, slog.Default())
 	router := chi.NewRouter()
 	router.Get("/players/{id}/movement", h.Get)
 	rec := httptest.NewRecorder()

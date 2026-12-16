@@ -151,4 +151,11 @@ export interface Movement {
   metrics: 'ready' | 'disabled' | 'unavailable'
   log_positions: MovementPoint[]
   log_limit: boolean
+  basemap?: Basemap
+}
+
+export interface Basemap {
+  bounds: { left: number; top: number; right: number; bottom: number }
+  max_level: number
+  tile_size: number
 }

@@ -84,6 +84,9 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/{id}/obituary/regenerate", d.Testing.RegenerateObituary)
 			})
 			r.Get("/events", d.Dashboard.Events)
+			if d.Movement != nil {
+				r.Get("/map/tiles/{level}/{x}/{y}", d.Movement.MapTile)
+			}
 
 			r.Route("/personas", func(r chi.Router) {
 				r.Get("/", d.Personas.List)

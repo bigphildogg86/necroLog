@@ -28,6 +28,7 @@ type Config struct {
 	World       World
 	Prometheus  Prometheus
 	MovementMap bool
+	Basemap     Basemap
 	RCON        RCON
 	Files       Files
 	Notify      Notify
@@ -38,6 +39,11 @@ type Config struct {
 type Prometheus struct {
 	URL string
 	Job string
+}
+
+type Basemap struct {
+	Pyramid string
+	Worlds  []string
 }
 
 // World is the stable identity attached to every imported fact. ID is used in
@@ -337,6 +343,10 @@ func Load() (*Config, error) {
 			Name: str("PZ_WORLD_NAME", "Default World"),
 		},
 		MovementMap: boolean("PZ_MOVEMENT_MAP_ENABLED", false),
+		Basemap: Basemap{
+			Pyramid: str("PZ_BASEMAP_PYRAMID", ""),
+			Worlds:  splitCSV(str("PZ_BASEMAP_WORLDS", "")),
+		},
 		Prometheus: Prometheus{
 			URL: str("PROMETHEUS_URL", ""),
 			Job: str("PROMETHEUS_JOB", "pzserver"),

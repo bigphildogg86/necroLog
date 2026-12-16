@@ -1,6 +1,27 @@
+import type { Basemap } from '../types/necrolog'
+
 type Point = { x: number; y: number }
 
 export type MapBounds = { left: number; top: number; right: number; bottom: number }
+
+export function visibleMapTiles(atlas: Basemap, view: ReturnType<typeof fitCoordinates>, width: number, height: number) {
+  const level = Math.max(0, Math.min(atlas.max_level, Math.round(Math.log2(1 / view.scale))))
+  const span = atlas.tile_size * 2 ** level
+  const { left, top, right, bottom } = atlas.bounds
+  const min = view.unproject({ x: 0, y: 0 })
+  const max = view.unproject({ x: width, y: height })
+  const firstX = Math.max(0, Math.floor((min.x - left) / span))
+  const firstY = Math.max(0, Math.floor((min.y - top) / span))
+  const lastX = Math.ceil((Math.min(max.x, right) - left) / span) - 1
+  const lastY = Math.ceil((Math.min(max.y, bottom) - top) / span) - 1
+  const tiles = []
+  for (let y = firstY; y <= lastY; y++) {
+    for (let x = firstX; x <= lastX; x++) {
+      tiles.push({ level, x, y, left: left + x * span, top: top + y * span, span })
+    }
+  }
+  return tiles
+}
 
 export function mapBounds(values: [string, string, string, string]): MapBounds | null {
   if (values.some((value) => value.trim() === '')) return null

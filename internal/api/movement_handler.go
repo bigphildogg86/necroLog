@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Dmetrikx/necrolog/internal/basemap"
 	"github.com/Dmetrikx/necrolog/internal/prometheus"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
@@ -19,11 +21,12 @@ type MovementHandler struct {
 	db        *sql.DB
 	dashboard *DashboardHandler
 	metrics   *prometheus.Client
+	pyramid   *basemap.Pyramid
 	logger    *slog.Logger
 }
 
-func NewMovementHandler(db *sql.DB, dashboard *DashboardHandler, metrics *prometheus.Client, logger *slog.Logger) *MovementHandler {
-	return &MovementHandler{db: db, dashboard: dashboard, metrics: metrics, logger: logger}
+func NewMovementHandler(db *sql.DB, dashboard *DashboardHandler, metrics *prometheus.Client, pyramid *basemap.Pyramid, logger *slog.Logger) *MovementHandler {
+	return &MovementHandler{db: db, dashboard: dashboard, metrics: metrics, pyramid: pyramid, logger: logger}
 }
 
 type movementResponse struct {
@@ -35,6 +38,31 @@ type movementResponse struct {
 	Metrics      string                     `json:"metrics"`
 	LogPositions []repository.LogPosition   `json:"log_positions"`
 	LogLimit     bool                       `json:"log_limit"`
+	Basemap      *basemap.Metadata          `json:"basemap,omitempty"`
+}
+
+func (h *MovementHandler) MapTile(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	level, levelErr := strconv.Atoi(chi.URLParam(r, "level"))
+	x, xErr := strconv.Atoi(chi.URLParam(r, "x"))
+	y, yErr := strconv.Atoi(chi.URLParam(r, "y"))
+	if levelErr != nil || xErr != nil || yErr != nil {
+		http.NotFound(w, r)
+		return
+	}
+	tile, err := h.pyramid.Tile(world, level, x, y)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer tile.Close()
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = io.Copy(w, tile)
 }
 
 func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -94,5 +122,6 @@ func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, movementResponse{
 		WorldID: world, PlayerID: player.ID, Start: start.UnixMilli(), End: end.UnixMilli(),
 		Telemetry: telemetry, Metrics: metrics, LogPositions: points, LogLimit: limited,
+		Basemap: h.pyramid.ForWorld(world),
 	})
 }

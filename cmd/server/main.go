@@ -11,6 +11,7 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/api"
 	"github.com/Dmetrikx/necrolog/internal/appsettings"
+	"github.com/Dmetrikx/necrolog/internal/basemap"
 	"github.com/Dmetrikx/necrolog/internal/config"
 	"github.com/Dmetrikx/necrolog/internal/ingest"
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
@@ -244,7 +245,15 @@ func main() {
 	worldsHandler := api.NewWorldHandler(db, cfg.MovementMap)
 	var movement *api.MovementHandler
 	if cfg.MovementMap {
-		movement = api.NewMovementHandler(db, dashboard, metrics, logger)
+		pyramid, err := basemap.Open(cfg.Basemap.Pyramid, cfg.Basemap.Worlds)
+		if err != nil {
+			slog.Error("invalid map tile configuration", "err", err)
+			os.Exit(1)
+		}
+		if pyramid != nil {
+			defer pyramid.Close()
+		}
+		movement = api.NewMovementHandler(db, dashboard, metrics, pyramid, logger)
 	}
 	testing := api.NewTestHandler(api.TestDeps{
 		DB:                 db,

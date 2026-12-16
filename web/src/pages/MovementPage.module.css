@@ -93,7 +93,8 @@
   gap: 4px;
 }
 
-.orientation {
+.orientation,
+.attribution {
   position: absolute;
   right: 12px;
   bottom: 10px;
@@ -103,6 +104,8 @@
   font: 0.75rem var(--font-mono);
   pointer-events: none;
 }
+
+.attribution { left: 12px; right: auto; font-family: var(--font-sans); }
 
 .replay {
   margin-top: 10px;
