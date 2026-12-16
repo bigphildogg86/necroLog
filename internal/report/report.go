@@ -16,12 +16,13 @@ import (
 type Kind string
 
 const (
-	SessionRecap  Kind = "session-recap"
-	Journal       Kind = "survivor-journal"
-	Newspaper     Kind = "newspaper"
-	Weekly        Kind = "weekly-report"
-	PromptVersion      = 5
-	MaxWindow          = 31 * 24 * time.Hour
+	SessionRecap    Kind = "session-recap"
+	Journal         Kind = "survivor-journal"
+	Newspaper       Kind = "newspaper"
+	Weekly          Kind = "weekly-report"
+	DailyObituaries Kind = "daily-obituaries"
+	PromptVersion        = 5
+	MaxWindow            = 31 * 24 * time.Hour
 )
 
 var Kinds = [...]Kind{SessionRecap, Journal, Newspaper, Weekly}
@@ -36,6 +37,8 @@ func (k Kind) Title() string {
 		return "Newspaper"
 	case Weekly:
 		return "Weekly report"
+	case DailyObituaries:
+		return "Daily obituaries"
 	default:
 		return ""
 	}

@@ -25,21 +25,24 @@ import (
 
 // Config is the whole application configuration, grouped by subsystem.
 type Config struct {
-	Server          Server
-	World           World
-	Prometheus      Prometheus
-	MovementMap     bool
-	ReportMovement  bool
-	RecapPreview    bool
-	Reports         []report.Options
-	ReportWebhooks  map[string]string
-	TelemetryRoot   string
-	TelemetryMaxAge time.Duration
-	Basemap         Basemap
-	RCON            RCON
-	Files           Files
-	Notify          Notify
-	Obituary        Obituary
+	Server               Server
+	World                World
+	Prometheus           Prometheus
+	MovementMap          bool
+	ReportMovement       bool
+	RecapPreview         bool
+	Reports              []report.Options
+	ReportWebhooks       map[string]string
+	DailyObituaries      bool
+	DailyObituaryDiscord bool
+	DailyObituaryZone    *time.Location
+	TelemetryRoot        string
+	TelemetryMaxAge      time.Duration
+	Basemap              Basemap
+	RCON                 RCON
+	Files                Files
+	Notify               Notify
+	Obituary             Obituary
 }
 
 // Prometheus is optional, read-only telemetry for the world dashboard.
@@ -421,6 +424,20 @@ func Load() (*Config, error) {
 	}
 
 	cfg.ReportWebhooks = make(map[string]string)
+	cfg.DailyObituaries = boolean("PZ_DAILY_OBITUARIES_ENABLED", false)
+	cfg.DailyObituaryDiscord = boolean("PZ_DAILY_OBITUARIES_DISCORD", false)
+	if webhook := str("PZ_DAILY_OBITUARIES_WEBHOOK_URL", ""); webhook != "" {
+		cfg.ReportWebhooks[report.DailyObituaries.NotificationKind()] = webhook
+	}
+	if cfg.DailyObituaryDiscord && cfg.ReportWebhooks[report.DailyObituaries.NotificationKind()] == "" && !cfg.Notify.Discord.Enabled() {
+		errs = append(errs, errors.New("daily obituary delivery requires a digest webhook or DISCORD_WEBHOOK_URL"))
+	}
+	dailyZone := str("PZ_DAILY_OBITUARIES_TIME_ZONE", "UTC")
+	if loc, err := time.LoadLocation(dailyZone); err == nil && dailyZone != "Local" {
+		cfg.DailyObituaryZone = loc
+	} else {
+		errs = append(errs, fmt.Errorf("invalid PZ_DAILY_OBITUARIES_TIME_ZONE %q", dailyZone))
+	}
 	for _, kind := range report.Kinds {
 		prefix := "PZ_REPORT_" + strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
 		lookback := 24 * time.Hour

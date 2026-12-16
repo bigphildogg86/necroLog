@@ -111,6 +111,25 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if kind == report.DailyObituaries {
+		digest, err := h.reports.ObituaryDigest(r.Context(), world, start, end, true)
+		if err != nil {
+			h.logger.Error("load obituary digest", "err", err)
+			writeError(w, http.StatusInternalServerError, "could not load the obituary digest")
+			return
+		}
+		facts, err := json.MarshalIndent(digest, "", "  ")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not encode obituary records")
+			return
+		}
+		preview := recapPreview{Facts: string(facts), Status: "empty"}
+		if digest.Deaths > 0 {
+			preview.Status, preview.Text = "ready", digest.Text()
+		}
+		writeJSON(w, http.StatusOK, preview)
+		return
+	}
 
 	evidence, err := h.reports.Collect(r.Context(), kind, world, start, end)
 	if err != nil {

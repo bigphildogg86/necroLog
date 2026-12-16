@@ -8,6 +8,7 @@ import styles from './SessionRecapPage.module.css'
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const reportNames: Record<ReportKind, string> = {
   'session-recap': 'Session recap', 'survivor-journal': 'Survivor journal', newspaper: 'Newspaper', 'weekly-report': 'Weekly report',
+  'daily-obituaries': 'Daily obituaries',
 }
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -21,6 +22,7 @@ export default function SessionRecapPage() {
   const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
   const [kind, setKind] = useState<ReportKind>('session-recap')
+  const dailyObituaries = kind === 'daily-obituaries'
   const [start, setStart] = useState(todayLocal)
   const [through, setThrough] = useState('')
   const [result, setResult] = useState<RecapPreview>()
@@ -46,7 +48,7 @@ export default function SessionRecapPage() {
     setLoading(true)
     try {
       setResult(await necrologApi.recapPreview(world.id, kind, {
-        start_date: start, through_date: through || undefined, time_zone: timezone,
+        start_date: start, through_date: dailyObituaries ? undefined : through || undefined, time_zone: timezone,
       }, controller.signal))
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load recap preview.')
@@ -97,27 +99,29 @@ export default function SessionRecapPage() {
               setError('')
             }} />
         </label>
-        <label className={shared.field}>
+        {!dailyObituaries && <label className={shared.field}>
           <span className={shared.label}>Through (optional)</span>
           <input className={shared.input} type="date" value={through} min={start} disabled={loading}
             onChange={(event) => { setThrough(event.target.value); setResult(undefined); setError('') }} />
-        </label>
+        </label>}
       </div>
       <div className={shared.actions}>
         <button className={shared.button} type="submit" disabled={loading}>
           {kind === 'session-recap' ? 'Preview recap' : 'Preview report'}
         </button>
-        <span className={shared.hint}>Full calendar days in {timezone} · Up to 31 days</span>
+        <span className={shared.hint}>{dailyObituaries ? `Full calendar day in ${timezone}` : `Full calendar days in ${timezone} · Up to 31 days`}</span>
       </div>
     </form>}
-    {loading && <p role="status">Generating recap…</p>}
+    {loading && <p role="status">{dailyObituaries ? 'Loading recorded obituaries…' : 'Generating report…'}</p>}
     {error && <p className={shared.error} role="alert">{error}</p>}
     {result && <div className={styles.preview}>
       <section className={`${shared.card} ${shared.stack}`} aria-label="Recap result">
         <h2 className={shared.sectionTitle}>{reportNames[kind]}</h2>
         {result.model && <span className={shared.hint}>Ollama · {result.model}</span>}
         {result.status === 'ready' && <p className={shared.prose}>{result.recap}</p>}
-        {result.status === 'empty' && <p role="status">No recap events were recorded in this range. Ollama was skipped.</p>}
+        {result.status === 'empty' && <p role="status">
+          {dailyObituaries ? 'No deaths were recorded on this date.' : 'No recap events were recorded in this range. Ollama was skipped.'}
+        </p>}
         {result.status === 'unavailable' && <>
           <p className={shared.warning} role="status">Ollama did not return a usable report. Showing recorded highlights.</p>
           <p className={shared.prose}>{result.recap}</p>
@@ -136,7 +140,9 @@ export default function SessionRecapPage() {
         </div>}
       </section>
       <section className={`${shared.card} ${shared.stack}`} aria-label="Recap facts">
-        <h2 className={shared.sectionTitle}>{result.status === 'ready' ? 'Exact facts sent to Ollama' : 'Exact fact bundle'}</h2>
+        <h2 className={shared.sectionTitle}>
+          {dailyObituaries ? 'Obituary records used' : result.status === 'ready' ? 'Exact facts sent to Ollama' : 'Exact fact bundle'}
+        </h2>
         <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{result.facts_json}</pre>
       </section>
     </div>}
@@ -151,7 +157,8 @@ export default function SessionRecapPage() {
       {saved?.length === 0 && <p className={shared.muted}>No saved reports for this world.</p>}
       {saved?.map((record) => <details key={`${record.kind}:${record.end}`}>
         <summary>{reportNames[record.kind]} · {timestamp.format(record.start)} to {timestamp.format(record.end)}</summary>
-        <p className={shared.hint}>{record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
+        <p className={shared.hint}>{record.kind === 'daily-obituaries' ? 'Recorded obituaries' :
+          record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
         <p className={shared.prose}>{record.body}</p>
         <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>
       </details>)}

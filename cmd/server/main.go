@@ -251,6 +251,15 @@ func main() {
 		reportMovement = metrics
 	}
 	reportService := report.New(db, reportProvider, worldTelemetry, reportMovement)
+	if cfg.DailyObituaries {
+		var published report.Published
+		if cfg.DailyObituaryDiscord {
+			published = report.Delivery(outbox)
+		}
+		jobs.Register("daily-obituaries", time.Minute, func(ctx context.Context) error {
+			return reportService.RunDailyObituaries(ctx, time.Now(), cfg.DailyObituaryZone, published)
+		})
+	}
 	for _, opts := range cfg.Reports {
 		if opts.Interval > 0 {
 			var published report.Published

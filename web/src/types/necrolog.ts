@@ -176,7 +176,7 @@ export interface RecapPreview {
   }
 }
 
-export type ReportKind = 'session-recap' | 'survivor-journal' | 'newspaper' | 'weekly-report'
+export type ReportKind = 'session-recap' | 'survivor-journal' | 'newspaper' | 'weekly-report' | 'daily-obituaries'
 
 export interface SavedReport {
   kind: ReportKind

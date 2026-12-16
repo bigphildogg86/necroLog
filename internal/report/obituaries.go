@@ -1,0 +1,138 @@
+package report
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const obituaryDigestLimit = 10
+
+type DigestEntry struct {
+	Player string    `json:"survivor"`
+	At     time.Time `json:"died_at"`
+	Hours  *float64  `json:"recorded_hours_survived,omitempty"`
+	PvP    bool      `json:"confirmed_pvp,omitempty"`
+	Text   string    `json:"saved_obituary_excerpt,omitempty"`
+}
+
+type ObituaryDigest struct {
+	World   string        `json:"world"`
+	Start   time.Time     `json:"start_inclusive"`
+	End     time.Time     `json:"end_exclusive"`
+	Deaths  int           `json:"recorded_deaths"`
+	Entries []DigestEntry `json:"entries"`
+}
+
+func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end time.Time, includeArchive bool) (ObituaryDigest, error) {
+	digest := ObituaryDigest{World: world, Start: start.UTC(), End: end.UTC(), Entries: []DigestEntry{}}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT substr(p.display_name,1,80),d.died_at,d.hours_alive,d.is_pvp,
+		       CASE WHEN o.status='generated' THEN substr(o.body,1,500) ELSE '' END, COUNT(*) OVER ()
+		FROM deaths d
+		JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
+		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id
+		WHERE d.world_id=? AND d.died_at>=? AND d.died_at<? AND (? OR d.historical=0)
+		ORDER BY d.died_at,d.id LIMIT ?`, world, start.UnixMilli(), end.UnixMilli(), includeArchive, obituaryDigestLimit)
+	if err != nil {
+		return ObituaryDigest{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entry DigestEntry
+		var timestamp int64
+		var hours sql.NullFloat64
+		if err := rows.Scan(&entry.Player, &timestamp, &hours, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
+			return ObituaryDigest{}, err
+		}
+		entry.At = time.UnixMilli(timestamp).UTC()
+		entry.Hours = bounded(hours, 0, 100_000)
+		text := []rune(strings.Join(strings.Fields(entry.Text), " "))
+		if len(text) > 220 {
+			entry.Text = strings.TrimSpace(string(text[:219])) + "…"
+		} else {
+			entry.Text = string(text)
+		}
+		digest.Entries = append(digest.Entries, entry)
+	}
+	return digest, rows.Err()
+}
+
+func (d ObituaryDigest) Text() string {
+	lines := []string{fmt.Sprintf("%d recorded %s in %s.", d.Deaths, deathWord(d.Deaths), d.World)}
+	for _, entry := range d.Entries {
+		name := strings.Join(strings.Fields(entry.Player), " ")
+		detail := entry.Text
+		if detail == "" {
+			detail = "Death recorded."
+			if entry.PvP {
+				detail = "PvP death recorded."
+			}
+			if entry.Hours != nil {
+				detail += fmt.Sprintf(" Recorded survival time: %g hours.", *entry.Hours)
+			}
+		}
+		lines = append(lines, name+" — "+detail)
+	}
+	if remaining := d.Deaths - len(d.Entries); remaining > 0 {
+		lines = append(lines, fmt.Sprintf("%d more in the Obituaries page.", remaining))
+	}
+	return strings.Join(lines, "\n\n")
+}
+
+func deathWord(count int) string {
+	if count == 1 {
+		return "death"
+	}
+	return "deaths"
+}
+
+// RunDailyObituaries prepares the last completed calendar day after giving
+// the active log sync and obituary generator time to settle.
+func (s *Service) RunDailyObituaries(ctx context.Context, now time.Time, zone *time.Location, published Published) error {
+	local := now.In(zone)
+	end := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
+	if now.Before(end.Add(15 * time.Minute)) {
+		return nil
+	}
+	var world string
+	if err := s.db.QueryRowContext(ctx, "SELECT world_id FROM active_world WHERE singleton=1").Scan(&world); err != nil {
+		return err
+	}
+	start := end.AddDate(0, 0, -1)
+	digest, err := s.ObituaryDigest(ctx, world, start, end, false)
+	if err != nil || digest.Deaths == 0 {
+		return err
+	}
+	facts, err := json.MarshalIndent(digest, "", "  ")
+	if err != nil {
+		return err
+	}
+	record := Record{World: world, Kind: DailyObituaries, Start: start.UnixMilli(), End: end.UnixMilli(),
+		Facts: string(facts), Provider: "stored-obituaries", Status: "ready", Body: digest.Text()}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	insert, err := tx.ExecContext(ctx, `
+		INSERT INTO reports (world_id,kind,period_end,period_start,facts_json,prompt_version,system_prompt,max_tokens,provider,model,status,body)
+		VALUES (?,?,?,?,?,0,'',0,?,'',?,?) ON CONFLICT DO NOTHING`,
+		record.World, record.Kind, record.End, record.Start, record.Facts, record.Provider, record.Status, record.Body)
+	if err != nil {
+		return err
+	}
+	added, err := insert.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if added == 1 && published != nil {
+		if err := published(ctx, tx, record); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

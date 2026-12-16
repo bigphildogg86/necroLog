@@ -306,6 +306,20 @@ Sparse log markers do not contribute to travel distances.
 
 ### Schedule reports and route delivery
 
+Choose **Daily obituaries** in the report preview and pick a calendar day
+to see the digest. It reuses saved obituary excerpts and uses recorded death
+details when no obituary is available. It needs no Ollama call. Historical
+deaths are available in the preview.
+
+Set `PZ_DAILY_OBITUARIES_ENABLED=true` to save one digest for the previous
+calendar day of the active ingest world, starting 15 minutes after midnight
+in `PZ_DAILY_OBITUARIES_TIME_ZONE` (UTC by default). Empty days and imported
+deaths do not produce scheduled posts. Enable Discord separately with
+`PZ_DAILY_OBITUARIES_DISCORD=true` and optionally provide a specific destination
+through `PZ_DAILY_OBITUARIES_WEBHOOK_URL`. Without a digest-specific URL, the
+existing Discord webhook is used. If notification kinds are explicitly
+allowlisted, include `report.daily-obituaries`.
+
 The preview supports session recaps, survivor journals, newspapers, and weekly
 reports. Scheduled reports use the active ingest world and appear under
 **Saved reports** for that world. Each type has its own configuration prefix:
