@@ -107,7 +107,7 @@ function SelectedMovement({ survivors, period, world, end, fog, setFog }: Moveme
 
 function MovementControls({ worldId }: { worldId?: string }) {
   const [selection, setSelection] = useState<Set<string>>()
-  const [fog, setFog] = useState(false)
+  const [fog, setFog] = useState(true)
   const [period, setPeriod] = useState<MetricsRange>('24h')
   const [day, setDay] = useState('')
   const { data: roster, loading, error } = useFetch((signal) => necrologApi.movementSurvivors(worldId, signal), [worldId])
