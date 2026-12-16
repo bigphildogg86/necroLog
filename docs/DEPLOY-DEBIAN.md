@@ -244,8 +244,9 @@ are unnecessary for the map.
 Keep the test dashboard loopback-bound or authenticated. Player coordinates
 are visible to anyone who can open the dashboard.
 
-Use **Compare survivors** to display up to four survivors from the selected
-world. Trails and log markers use the colors shown in the survivor legend.
+Open **Survivors** and check individual names, or choose **All survivors** to
+display the selected world's full roster. Trails and log markers use the
+colors shown in the survivor legend.
 **Fog of war** reveals an estimated 42-tile radius around the displayed paths
 and log observations through the current replay time. The fog breaks across
 the same gaps as the trails. The radius represents coverage estimated from

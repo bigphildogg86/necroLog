@@ -15,7 +15,8 @@
   padding: 14px 16px;
 }
 
-.filters label {
+.filters > label,
+.survivorPicker {
   display: grid;
   gap: 4px;
   min-width: 110px;
@@ -24,7 +25,8 @@
 }
 
 .filters select,
-.filters input,
+.filters input[type='date'],
+.survivorPicker summary,
 .filters button,
 .mapHeader button,
 .mapButtons button {
@@ -39,25 +41,39 @@
 .filters input { color-scheme: dark; }
 .filters button, .mapHeader button, .mapButtons button { cursor: pointer; }
 .filters button:disabled, .mapHeader button:disabled { opacity: 0.5; cursor: default; }
-.rosterPages { display: flex; flex-wrap: wrap; gap: 8px; }
-
-.comparePanel {
+.survivorPicker { width: min(200px, 100%); }
+.survivorPicker details { position: relative; }
+.survivorPicker summary {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.survivorOptions {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 5px);
+  width: min(16rem, 75vw);
+  max-height: min(50vh, 20rem);
+  overflow: auto;
+  padding: 4px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
-  font-size: 0.85rem;
+  box-shadow: 0 6px 18px #0005;
 }
-
-.comparePanel summary { cursor: pointer; padding: 10px 14px; overflow-wrap: anywhere; }
-.comparePanel summary span { color: var(--color-text-muted); }
-.compareChoices {
+.survivorOptions label {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--color-border);
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  color: var(--color-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-.compareChoices label { display: flex; align-items: center; gap: 6px; }
+.survivorOptions label:first-child { border-bottom: 1px solid var(--color-border); }
+.survivorOptions label:hover { background: var(--color-bg); }
+.survivorOptions input { flex: none; }
 
 .mapHeader {
   display: flex;
@@ -150,6 +166,8 @@
 
 .legend {
   list-style: none;
+  max-height: 17rem;
+  overflow-y: auto;
   display: grid;
   gap: 6px;
   border-top: 1px solid var(--color-border);

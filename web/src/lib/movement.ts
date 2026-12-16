@@ -1,18 +1,45 @@
-import type { Basemap, MovementPoint } from '../types/necrolog'
+import type { Basemap, Movement, MovementPoint } from '../types/necrolog'
 
 type Point = { x: number; y: number }
 
 export const FOG_RADIUS_TILES = 42
-export const MAX_MAP_SURVIVORS = 4
 const survivorColors = ['#68d8c5', '#f5bf70', '#a8b1ff', '#f38fc0']
 
 export type MapSurvivor = { id: string; name: string; color: string }
+export type SurvivorMovement = { survivor: MapSurvivor; data: Movement }
 export type SurvivorPoint = MovementPoint & { survivor: MapSurvivor }
 export type SurvivorTrail = { tracks: SurvivorPoint[][]; logs: SurvivorPoint[] }
 
 export function colorSurvivors<T extends { id: string; name: string }>(survivors: T[]): (T & { color: string })[] {
   return [...survivors].sort((a, b) => a.id.localeCompare(b.id))
-    .map((survivor, index) => ({ ...survivor, color: survivorColors[index] }))
+    .map((survivor, index) => ({
+      ...survivor, color: survivorColors[index] ?? `hsl(${(index * 137.508) % 360} 75% 72%)`,
+    }))
+}
+
+export async function loadSurvivorMovements(
+  survivors: MapSurvivor[], fetchMovement: (id: string) => Promise<Movement>, signal: AbortSignal,
+) {
+  const movements: SurvivorMovement[] = []
+  const batchSize = 4
+  let failed = 0
+  let lastError: unknown
+  for (let offset = 0; offset < survivors.length; offset += batchSize) {
+    signal.throwIfAborted()
+    const batch = await Promise.allSettled(survivors.slice(offset, offset + batchSize)
+      .map(async (survivor) => ({ survivor, data: await fetchMovement(survivor.id) })))
+    signal.throwIfAborted()
+    for (const result of batch) {
+      if (result.status === 'fulfilled') {
+        movements.push(result.value)
+      } else {
+        failed++
+        lastError = result.reason
+      }
+    }
+  }
+  if (failed && !movements.length) throw lastError
+  return { movements, failed }
 }
 
 export function observationsThrough<T extends { at: number }>(points: T[], until: number): T[] {

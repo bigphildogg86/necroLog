@@ -6,19 +6,23 @@ import { ApiError } from '@/api/client'
  * interval. A 401 is surfaced as `unauthorized` so pages can
  * bounce to the login screen.
  */
-export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = [], refreshMs?: number) {
+export function useFetch<T>(fetcher: (signal: AbortSignal) => Promise<T>, deps: unknown[] = [], refreshMs?: number) {
   const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [unauthorized, setUnauthorized] = useState(false)
   const request = useRef(0)
+  const currentFetch = useRef<AbortController>()
 
   const load = useCallback(() => {
     const current = ++request.current
+    currentFetch.current?.abort()
+    const controller = new AbortController()
+    currentFetch.current = controller
     setLoading(true)
     setError(null)
     setUnauthorized(false)
-    fetcher()
+    fetcher(controller.signal)
       .then((d) => {
         if (request.current === current) setData(d)
       })
@@ -35,7 +39,10 @@ export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = [], ref
 
   useEffect(() => {
     load()
-    return () => { request.current++ }
+    return () => {
+      request.current++
+      currentFetch.current?.abort()
+    }
   }, [load])
 
   useEffect(() => {

@@ -86,6 +86,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/events", d.Dashboard.Events)
 			if d.Movement != nil {
 				r.Get("/map/tiles/{level}/{x}/{y}", d.Movement.MapTile)
+				r.Get("/map/survivors", d.Movement.Survivors)
 			}
 
 			r.Route("/personas", func(r chi.Router) {

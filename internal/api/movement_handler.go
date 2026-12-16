@@ -41,6 +41,42 @@ type movementResponse struct {
 	Basemap      *basemap.Metadata          `json:"basemap,omitempty"`
 }
 
+type movementSurvivor struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Survivors takes one world-scoped snapshot, so a live poll cannot reorder
+// roster pages while the browser is loading the entire comparison.
+func (h *MovementHandler) Survivors(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(r.Context(),
+		"SELECT id, display_name FROM players WHERE world_id = ? ORDER BY online DESC, last_seen_at DESC, id", world)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Survivor list is temporarily unavailable.")
+		return
+	}
+	defer rows.Close()
+	survivors := []movementSurvivor{}
+	for rows.Next() {
+		var survivor movementSurvivor
+		if err := rows.Scan(&survivor.ID, &survivor.Name); err != nil {
+			writeError(w, http.StatusInternalServerError, "Survivor list is temporarily unavailable.")
+			return
+		}
+		survivors = append(survivors, survivor)
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "Survivor list is temporarily unavailable.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, survivors)
+}
+
 func (h *MovementHandler) MapTile(w http.ResponseWriter, r *http.Request) {
 	world, ok := h.dashboard.requestedWorld(w, r)
 	if !ok {

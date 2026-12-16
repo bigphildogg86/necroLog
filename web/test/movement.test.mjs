@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { colorSurvivors, coordinateGridStep, fitCoordinates, observationsThrough, visibleMapTiles } from '../src/lib/movement.ts'
+import { colorSurvivors, coordinateGridStep, fitCoordinates, loadSurvivorMovements,
+  observationsThrough, visibleMapTiles } from '../src/lib/movement.ts'
 
 test('fit preserves tile scale and the direction of X and Y', () => {
   const points = [{ x: 7600, y: 3000 }, { x: 7850, y: 3050 }]
@@ -25,10 +26,21 @@ test('a single point can be centered, panned and zoomed', () => {
 })
 
 test('survivors receive distinct colors regardless of selection order', () => {
-  const survivors = [{ id: 'd', name: 'D' }, { id: 'a', name: 'A' }, { id: 'c', name: 'C' }, { id: 'b', name: 'B' }]
+  const survivors = [...'dacfegb'].map((id) => ({ id, name: id.toUpperCase() }))
   const colors = colorSurvivors(survivors)
-  assert.equal(new Set(colors.map(({ color }) => color)).size, 4)
+  assert.equal(new Set(colors.map(({ color }) => color)).size, survivors.length)
   assert.deepEqual(colorSurvivors([...survivors].reverse()), colors)
+})
+
+test('movement loads more than four survivors and preserves successful paths when one fails', async () => {
+  const survivors = colorSurvivors([...'abcdefg'].map((id) => ({ id, name: id.toUpperCase() })))
+  const { movements, failed } = await loadSurvivorMovements(survivors, async (id) => {
+    if (id === 'b') throw new Error('Timed out')
+    return { id }
+  }, new AbortController().signal)
+  assert.equal(failed, 1)
+  assert.deepEqual(movements.map(({ survivor, data }) => [survivor.id, data.id]),
+    [...'acdefg'].map((id) => [id, id]))
 })
 
 test('replay clips each trail independently and includes observations exactly at the playhead', () => {

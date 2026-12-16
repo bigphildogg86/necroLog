@@ -4,13 +4,13 @@ import { necrologApi } from '@/api/necrolog'
 import MovementCanvas from '@/components/MovementCanvas'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
-import { colorSurvivors, FOG_RADIUS_TILES, MAX_MAP_SURVIVORS, type MapSurvivor, type SurvivorTrail } from '@/lib/movement'
+import { colorSurvivors, FOG_RADIUS_TILES, loadSurvivorMovements,
+  type MapSurvivor, type SurvivorMovement, type SurvivorTrail } from '@/lib/movement'
 import { worldLink } from '@/lib/worlds'
-import type { MetricsRange, Movement } from '@/types/necrolog'
+import type { MetricsRange } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './MovementPage.module.css'
 
-const pageSize = 50
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
 const coordinate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const eventLabels: Record<string, string> = {
@@ -21,8 +21,6 @@ const eventLabels: Record<string, string> = {
 function localDay(date: Date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
-
-type SurvivorMovement = { survivor: MapSurvivor; data: Movement }
 
 function MovementView({ movements, fog, setFog }: {
   movements: SurvivorMovement[]; fog: boolean; setFog: (value: boolean) => void
@@ -68,7 +66,7 @@ function MovementView({ movements, fog, setFog }: {
             <div><dt>Y</dt><dd>{coordinate.format(current.y)}</dd></div>
             {current.z !== undefined && <div><dt>Level</dt><dd>{coordinate.format(current.z)}</dd></div>}
           </dl>
-          <ul className={styles.legend} aria-label="Survivor trail colors">
+          <ul className={styles.legend} aria-label="Survivor trail colors" tabIndex={movements.length > 12 ? 0 : undefined}>
             {movements.map(({ survivor, data }) => <li key={survivor.id}>
               <span><i style={{backgroundColor: survivor.color}} />{survivor.name}</span>
               <small>{data.telemetry.samples.toLocaleString()} trail samples · {data.log_positions.length.toLocaleString()} log markers</small>
@@ -84,53 +82,80 @@ function MovementView({ movements, fog, setFog }: {
   </>
 }
 
-function SelectedMovement({ survivors, period, world, end, fog, setFog }: {
-  survivors: MapSurvivor[]; period: MetricsRange; world?: string; end?: number;
+type MovementWindow = {
+  period: MetricsRange; world?: string; end?: number;
   fog: boolean; setFog: (value: boolean) => void
-}) {
+}
+
+function SelectedMovement({ survivors, period, world, end, fog, setFog }: MovementWindow & { survivors: MapSurvivor[] }) {
   // The page keys this component by survivor IDs and time window.
-  const { data, error, loading, reload } = useFetch(() => Promise.all(survivors.map(async (survivor) => ({
-    survivor, data: await necrologApi.movement(survivor.id, period, world, end),
-  }))), [survivors, period, world, end])
+  const { data, error, loading, reload } = useFetch((signal) => loadSurvivorMovements(
+    survivors, (id) => necrologApi.movement(id, period, world, end, signal), signal,
+  ), [survivors, period, world, end])
   return <>
     <div className={styles.mapHeader}>
-      <span>{data?.[0]?.data.basemap ? 'World map' : 'World tile grid'}</span>
+      <span>{data?.movements[0]?.data.basemap ? 'World map' : 'World tile grid'}</span>
       <button type="button" onClick={reload} disabled={loading}>Refresh</button>
     </div>
     {loading && !data && <p className={styles.noData} role="status">Loading movement…</p>}
     {error && <p className={shared.error}>{error}</p>}
-    {data && <MovementView movements={data} fog={fog} setFog={setFog} />}
+    {(data?.failed ?? 0) > 0 &&
+      <p className={shared.error}>Some survivor paths could not be loaded. Use Refresh to retry.</p>}
+    {(data?.movements.length ?? 0) > 0 && data && <MovementView movements={data.movements} fog={fog} setFog={setFog} />}
   </>
 }
 
 function MovementControls({ worldId }: { worldId?: string }) {
-  const [offset, setOffset] = useState(0)
-  const [selected, setSelected] = useState('')
-  const [compared, setCompared] = useState<string[]>([])
+  const [selection, setSelection] = useState<Set<string>>()
   const [fog, setFog] = useState(false)
   const [period, setPeriod] = useState<MetricsRange>('24h')
   const [day, setDay] = useState('')
-  const { data, loading, error } = useFetch(() => necrologApi.players(pageSize, offset, worldId), [offset, worldId])
-  const roster = useMemo(() => loading ? [] : data?.items ?? [], [data, loading])
-  const player = roster.find(({ id }) => id === selected) ?? roster[0]
-  const survivors = useMemo(() => colorSurvivors(roster
-    .filter(({ id }) => id === player?.id || compared.includes(id))
-    .map(({ id, display_name }) => ({ id, name: display_name }))), [roster, player, compared])
+  const { data: roster, loading, error } = useFetch((signal) => necrologApi.movementSurvivors(worldId, signal), [worldId])
+  const coloredRoster = useMemo(() => colorSurvivors(roster ?? []), [roster])
+  const firstSurvivorId = roster?.[0]?.id
+  const survivors = useMemo(() => coloredRoster.filter(({ id }) => selection ? selection.has(id) : id === firstSurvivorId),
+    [coloredRoster, firstSurvivorId, selection])
+  const all = !!roster?.length && survivors.length === roster.length
+  const selectionLabel = survivors.length === 1 ? survivors[0].name
+    : all ? 'All survivors'
+    : survivors.length > 1 ? `${survivors.length} selected` : 'Select survivors'
   const today = localDay(new Date())
   const end = day && day < today ? new Date(`${day}T23:59:59.999`).getTime() : undefined
 
   return <>
     <form className={styles.filters} onSubmit={(event) => event.preventDefault()}>
-      <label>Survivor
-        <select value={player?.id ?? ''} onChange={(event) => {
-          const next = event.target.value
-          setSelected(next)
-          setCompared((ids) => ids.filter((id) => id !== next))
-        }} disabled={!roster.length}>
-          {!roster.length && <option value="">{loading ? 'Loading survivors…' : 'No survivors'}</option>}
-          {roster.map(({ id, display_name }) => <option key={id} value={id}>{display_name}</option>)}
-        </select>
-      </label>
+      {roster && roster.length > 0 && <div className={styles.survivorPicker}>
+        <span id="movement-survivors-label">Survivors</span>
+        <details onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+        }} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return
+          event.currentTarget.open = false
+          event.currentTarget.querySelector('summary')?.focus()
+        }}>
+          <summary aria-labelledby="movement-survivors-label movement-survivors-selection">
+            <span id="movement-survivors-selection">{selectionLabel}</span>
+          </summary>
+          <div className={styles.survivorOptions}>
+            <label>
+              <input type="checkbox" checked={all}
+                ref={(input) => { if (input) input.indeterminate = !all && survivors.length > 0 }}
+                onChange={(event) => setSelection(new Set(event.target.checked ? roster.map(({ id }) => id) : []))} />
+              All survivors
+            </label>
+            {roster.map(({ id, name }, index) => <label key={id}>
+              <input type="checkbox" checked={selection ? selection.has(id) : index === 0}
+                onChange={(event) => {
+                  const next = new Set(selection ?? [roster[0].id])
+                  if (event.target.checked) next.add(id)
+                  else next.delete(id)
+                  setSelection(next)
+                }} />
+              {name}
+            </label>)}
+          </div>
+        </details>
+      </div>}
       <label>Range
         <select value={period} onChange={(event) => setPeriod(event.target.value as MetricsRange)}>
           <option value="1h">1 hour</option><option value="24h">24 hours</option><option value="7d">7 days</option>
@@ -140,32 +165,14 @@ function MovementControls({ worldId }: { worldId?: string }) {
         <input type="date" max={today} value={day} onChange={(event) => setDay(event.target.value)} />
       </label>
       {day && <button type="button" onClick={() => setDay('')}>Use latest</button>}
-      {(data?.total ?? 0) > pageSize && <div className={styles.rosterPages}>
-        <button type="button" disabled={loading || offset === 0}
-          onClick={() => { setCompared([]); setOffset(offset - pageSize) }}>Previous survivors</button>
-        <button type="button" disabled={loading || offset + pageSize >= (data?.total ?? 0)}
-          onClick={() => { setCompared([]); setOffset(offset + pageSize) }}>Next survivors</button>
-      </div>}
     </form>
-    {roster.length > 1 && <details className={styles.comparePanel}>
-      <summary>Compare survivors{survivors.length > 1 && <span> · {survivors.length} shown</span>}</summary>
-      <div className={styles.compareChoices}>
-        {roster.filter(({ id }) => id !== player?.id).map(({ id, display_name }) => {
-          const checked = compared.includes(id)
-          return <label key={id}>
-            <input type="checkbox" checked={checked} disabled={!checked && survivors.length >= MAX_MAP_SURVIVORS}
-              onChange={(event) => {
-                const include = event.target.checked
-                setCompared((ids) => include ? [...ids, id] : ids.filter((item) => item !== id))
-              }} />
-            {display_name}
-          </label>
-        })}
-      </div>
-    </details>}
+    {loading && <p className={styles.noData} role="status">Loading survivors…</p>}
     {error && <p className={shared.error}>{error}</p>}
+    {roster && survivors.length === 0 && <p className={styles.noData}>
+      {roster.length ? 'Select survivors to show their movement.' : 'No survivors recorded for this world.'}
+    </p>}
     {survivors.length > 0 && <SelectedMovement key={JSON.stringify([survivors.map(({ id }) => id), period, end])}
-      survivors={survivors} period={period} world={worldId} end={end} fog={fog} setFog={setFog} />}
+        survivors={survivors} period={period} world={worldId} end={end} fog={fog} setFog={setFog} />}
   </>
 }
 
