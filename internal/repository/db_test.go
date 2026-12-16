@@ -27,7 +27,7 @@ func TestMigrate_FreshDatabase(t *testing.T) {
 
 	// Every table the app depends on must exist after a single migrate.
 	for _, table := range []string{
-		"events", "players", "sessions", "deaths", "skill_levels", "skill_events",
+		"worlds", "events", "players", "sessions", "deaths", "skill_levels", "skill_events",
 		"server_pings", "ingest_files", "ingest_runs", "notifications",
 	} {
 		var name string
@@ -37,6 +37,84 @@ func TestMigrate_FreshDatabase(t *testing.T) {
 		if err != nil {
 			t.Errorf("table %q missing after migrate: %v", table, err)
 		}
+	}
+}
+
+func TestMigrate_WorldScopedIdentityAndDedupe(t *testing.T) {
+	db := openTemp(t)
+	if err := Migrate(db, nil); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO worlds (id, name) VALUES ('other', 'Other World')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, world := range []string{"default", "other"} {
+		if _, err := db.Exec(`
+			INSERT INTO players (world_id, id, display_name, first_seen_at, last_seen_at)
+			VALUES (?, 'same-player', 'Same Player', 1, 1)`, world); err != nil {
+			t.Fatalf("insert player in %s: %v", world, err)
+		}
+		if _, err := db.Exec(`
+			INSERT INTO events (world_id, ts, kind, source, source_ref)
+			VALUES (?, 1, 'player.join', 'logs', 'same.txt:1')`, world); err != nil {
+			t.Fatalf("insert event in %s: %v", world, err)
+		}
+	}
+	if _, err := db.Exec(`
+		INSERT INTO sessions (world_id, player_id, started_at)
+		VALUES ('other', 'same-player', 1)`); err != nil {
+		t.Fatalf("world-local player foreign key rejected: %v", err)
+	}
+}
+
+func TestMigrate_RejectsCrossWorldPlayerReference(t *testing.T) {
+	db := openTemp(t)
+	if err := Migrate(db, nil); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO worlds (id, name) VALUES ('other', 'Other World')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO players (world_id, id, display_name, first_seen_at, last_seen_at)
+		VALUES ('default', 'only-default', 'Only Default', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO sessions (world_id, player_id, started_at)
+		VALUES ('other', 'only-default', 1)`); err == nil {
+		t.Fatal("cross-world session insert succeeded")
+	}
+}
+
+func TestConfigureWorld_ReassignsLegacyRowsOnce(t *testing.T) {
+	db := openTemp(t)
+	if err := Migrate(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO players (id, display_name, first_seen_at, last_seen_at)
+		VALUES ('legacy-player', 'Legacy Player', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureWorld(context.Background(), db, "rosewood-42", "Rosewood Build 42"); err != nil {
+		t.Fatal(err)
+	}
+	var worldID string
+	if err := db.QueryRow(`SELECT world_id FROM players WHERE id = 'legacy-player'`).Scan(&worldID); err != nil {
+		t.Fatal(err)
+	}
+	if worldID != "rosewood-42" {
+		t.Fatalf("legacy player world = %q", worldID)
+	}
+	if err := ConfigureWorld(context.Background(), db, "muldraugh-42", "Muldraugh Build 42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT world_id FROM players WHERE id = 'legacy-player'`).Scan(&worldID); err != nil {
+		t.Fatal(err)
+	}
+	if worldID != "rosewood-42" {
+		t.Fatalf("existing player moved when active world changed: %q", worldID)
 	}
 }
 

@@ -24,10 +24,18 @@ import (
 // Config is the whole application configuration, grouped by subsystem.
 type Config struct {
 	Server   Server
+	World    World
 	RCON     RCON
 	Files    Files
 	Notify   Notify
 	Obituary Obituary
+}
+
+// World is the stable identity attached to every imported fact. ID is used in
+// keys and URLs; Name is the operator-facing label.
+type World struct {
+	ID   string
+	Name string
 }
 
 // Server covers the HTTP listener, storage, and dashboard auth.
@@ -311,6 +319,10 @@ func Load() (*Config, error) {
 			DashboardPassword: str("DASHBOARD_PASSWORD", ""),
 			PublicBaseURL:     strings.TrimRight(str("PUBLIC_BASE_URL", ""), "/"),
 		},
+		World: World{
+			ID:   str("PZ_WORLD_ID", "default"),
+			Name: str("PZ_WORLD_NAME", "Default World"),
+		},
 		RCON: RCON{
 			Host:         str("RCON_HOST", ""),
 			Port:         num("RCON_PORT", 27015),
@@ -379,6 +391,14 @@ func (c *Config) validate() []error {
 
 	if c.Server.Env != "development" && c.Server.Env != "production" {
 		errs = append(errs, fmt.Errorf("ENV: %q must be \"development\" or \"production\"", c.Server.Env))
+	}
+	if !validWorldID(c.World.ID) {
+		errs = append(errs, fmt.Errorf(
+			"PZ_WORLD_ID: %q must be 1-64 ASCII letters, numbers, dots, underscores, or hyphens",
+			c.World.ID))
+	}
+	if strings.TrimSpace(c.World.Name) == "" || len([]rune(c.World.Name)) > 100 {
+		errs = append(errs, errors.New("PZ_WORLD_NAME must be 1-100 characters"))
 	}
 
 	// In production, anything relative resolves against the container's working
@@ -480,6 +500,19 @@ func (c *Config) validate() []error {
 	}
 
 	return errs
+}
+
+func validWorldID(id string) bool {
+	if len(id) < 1 || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
+			(r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // obituaryKeyEnv maps a provider to the environment variable holding its key.

@@ -12,6 +12,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	for _, k := range []string{
 		"PORT", "DATABASE_PATH", "ENV", "DASHBOARD_PASSWORD", "PUBLIC_BASE_URL",
+		"PZ_WORLD_ID", "PZ_WORLD_NAME",
 		"RCON_HOST", "RCON_PORT", "RCON_PASSWORD", "RCON_TIMEOUT", "RCON_POLL_INTERVAL",
 		"FTP_PROTOCOL", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASS", "FTP_TLS",
 		"FTP_TLS_SKIP_VERIFY", "PZ_LOG_DIR", "LOG_SYNC_INTERVAL",
@@ -104,6 +105,28 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if cfg.Notify.Discord.Enabled() {
 		t.Error("Discord should be disabled with no webhook URL")
+	}
+	if cfg.World.ID != "default" || cfg.World.Name != "Default World" {
+		t.Errorf("World = %+v, want default identity", cfg.World)
+	}
+}
+
+func TestLoad_CustomWorldIdentity(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{
+		"PZ_WORLD_ID": "rosewood-42", "PZ_WORLD_NAME": "Rosewood Build 42",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.World.ID != "rosewood-42" || cfg.World.Name != "Rosewood Build 42" {
+		t.Fatalf("World = %+v", cfg.World)
+	}
+}
+
+func TestLoad_RejectsUnsafeWorldIdentity(t *testing.T) {
+	_, err := loadWith(t, map[string]string{"PZ_WORLD_ID": "../other-world"})
+	if err == nil || !strings.Contains(err.Error(), "PZ_WORLD_ID") {
+		t.Fatalf("expected PZ_WORLD_ID error, got %v", err)
 	}
 }
 

@@ -68,9 +68,10 @@ UPDATE personas SET active = 1, updated_at = sqlc.arg(updated_at) WHERE id = sql
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
 FROM deaths d
-JOIN players p ON p.id = d.player_id
-LEFT JOIN obituaries o ON o.death_id = d.id
-WHERE d.died_at <= sqlc.arg(settled_before)
+JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND d.died_at <= sqlc.arg(settled_before)
   AND d.died_at >= sqlc.arg(announce_after)
   AND (
       o.death_id IS NULL
@@ -90,37 +91,41 @@ LIMIT sqlc.arg(max_rows);
 --
 -- Rows already generated or failed are left alone: they were announced, and
 -- rewriting their status would lose that fact.
-INSERT INTO obituaries (death_id, status, last_error, created_at)
-SELECT d.id, 'skipped', sqlc.arg(reason), sqlc.arg(now)
+INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
+SELECT d.world_id, d.id, 'skipped', sqlc.arg(reason), sqlc.arg(now)
 FROM deaths d
-LEFT JOIN obituaries o ON o.death_id = d.id
-WHERE d.died_at < sqlc.arg(announce_after)
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND d.died_at < sqlc.arg(announce_after)
   AND (o.death_id IS NULL OR o.status = 'pending')
-ON CONFLICT (death_id) DO UPDATE SET
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = 'skipped',
     last_error = excluded.last_error;
 
 -- name: GetObituary :one
 SELECT death_id, persona_id, status, title, body, provider, model, attempts,
        last_error, created_at, generated_at
-FROM obituaries WHERE death_id = ?;
+FROM obituaries WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND death_id = ?;
 
 -- name: GetObituaryText :one
 -- The headline and the prose, for rendering next to a death in the dashboard.
 -- title is '' for anything written before the model was asked for one.
-SELECT title, body FROM obituaries WHERE death_id = ? AND status = 'generated';
+SELECT title, body FROM obituaries
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND death_id = ? AND status = 'generated';
 
 -- name: UpsertObituary :exec
 -- Written in the same transaction as the outbox row it announces.
 INSERT INTO obituaries
-    (death_id, persona_id, status, title, body, provider, model, attempts,
+    (world_id, death_id, persona_id, status, title, body, provider, model, attempts,
      last_error, created_at, generated_at)
 VALUES (
+    (SELECT world_id FROM active_world WHERE singleton = 1),
     sqlc.arg(death_id), sqlc.narg(persona_id), sqlc.arg(status), sqlc.arg(title),
     sqlc.arg(body), sqlc.arg(provider), sqlc.arg(model), 0, '', sqlc.arg(now),
     sqlc.arg(generated_at)
 )
-ON CONFLICT (death_id) DO UPDATE SET
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     persona_id   = excluded.persona_id,
     status       = excluded.status,
     title        = excluded.title,
@@ -134,9 +139,9 @@ ON CONFLICT (death_id) DO UPDATE SET
 -- Bumps attempts and records why. The caller decides the resulting status:
 -- 'pending' to retry on the next tick, 'failed' once the cap is reached or the
 -- error is permanent (a model refusal is never worth retrying).
-INSERT INTO obituaries (death_id, status, attempts, last_error, created_at)
-VALUES (sqlc.arg(death_id), sqlc.arg(status), 1, sqlc.arg(last_error), sqlc.arg(now))
-ON CONFLICT (death_id) DO UPDATE SET
+INSERT INTO obituaries (world_id, death_id, status, attempts, last_error, created_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), sqlc.arg(death_id), sqlc.arg(status), 1, sqlc.arg(last_error), sqlc.arg(now))
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = excluded.status,
     attempts   = obituaries.attempts + 1,
     last_error = excluded.last_error;
@@ -144,4 +149,5 @@ ON CONFLICT (death_id) DO UPDATE SET
 -- name: ResetObituary :exec
 -- Puts a death back on the queue so the next run rewrites it. Used by the
 -- regenerate action and by anyone applying a prompt change retroactively.
-DELETE FROM obituaries WHERE death_id = ?;
+DELETE FROM obituaries
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND death_id = ?;

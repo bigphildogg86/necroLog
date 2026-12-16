@@ -61,6 +61,10 @@ func main() {
 		slog.Error("failed to run migrations", "err", err)
 		os.Exit(1)
 	}
+	if err := repository.ConfigureWorld(context.Background(), db, cfg.World.ID, cfg.World.Name); err != nil {
+		slog.Error("failed to configure world", "world", cfg.World.ID, "err", err)
+		os.Exit(1)
+	}
 	ollamaDefaultModel := llm.DefaultModel(llm.ProviderOllama)
 	if cfg.Obituary.Provider == llm.ProviderOllama {
 		ollamaDefaultModel = cfg.Obituary.Model
@@ -227,18 +231,18 @@ func main() {
 		ProdSink:           prodSink,
 		TestSink:           testSink,
 		ConfiguredProvider: cfg.Obituary.Provider,
-		ProviderFor: providerFor,
+		ProviderFor:        providerFor,
 	})
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
 	router := server.NewRouter(server.Deps{
-		Auth:        authCfg,
-		Sessions:    sessions,
-		AuthHandler: authHandler,
-		OpsHandler:  opsHandler,
-		Dashboard:   dashboard,
-		Personas:    personas,
-		Testing:     testing,
+		Auth:           authCfg,
+		Sessions:       sessions,
+		AuthHandler:    authHandler,
+		OpsHandler:     opsHandler,
+		Dashboard:      dashboard,
+		Personas:       personas,
+		Testing:        testing,
 		OllamaSettings: ollamaSettingsHandler,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)

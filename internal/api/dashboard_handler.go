@@ -325,6 +325,7 @@ func (h *DashboardHandler) IngestRuns(w http.ResponseWriter, r *http.Request) {
 
 func playerJSON(p sqlitedb.Player) map[string]any {
 	return map[string]any{
+		"world_id":          p.WorldID,
 		"id":                p.ID,
 		"display_name":      p.DisplayName,
 		"steam_id":          p.SteamID,

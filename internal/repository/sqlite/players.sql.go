@@ -11,7 +11,7 @@ import (
 )
 
 const clearAllOnline = `-- name: ClearAllOnline :exec
-UPDATE players SET online = 0
+UPDATE players SET online = 0 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) ClearAllOnline(ctx context.Context) error {
@@ -24,7 +24,7 @@ UPDATE sessions
 SET ended_at    = ?1,
     duration_ms = ?1 - started_at,
     end_reason  = ?2
-WHERE id = ?3
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?3
 `
 
 type CloseSessionParams struct {
@@ -43,7 +43,8 @@ UPDATE sessions
 SET ended_at    = ?1,
     duration_ms = ?1 - started_at,
     end_reason  = 'stale'
-WHERE ended_at IS NULL AND started_at < ?2
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND ended_at IS NULL AND started_at < ?2
 `
 
 type CloseStaleSessionsParams struct {
@@ -59,7 +60,7 @@ func (q *Queries) CloseStaleSessions(ctx context.Context, arg CloseStaleSessions
 }
 
 const countDeaths = `-- name: CountDeaths :one
-SELECT COUNT(*) FROM deaths
+SELECT COUNT(*) FROM deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) CountDeaths(ctx context.Context) (int64, error) {
@@ -70,7 +71,8 @@ func (q *Queries) CountDeaths(ctx context.Context) (int64, error) {
 }
 
 const countFailedPingsSince = `-- name: CountFailedPingsSince :one
-SELECT COUNT(*) FROM server_pings WHERE online = 0 AND ts > ?
+SELECT COUNT(*) FROM server_pings
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND online = 0 AND ts > ?
 `
 
 func (q *Queries) CountFailedPingsSince(ctx context.Context, ts int64) (int64, error) {
@@ -81,7 +83,7 @@ func (q *Queries) CountFailedPingsSince(ctx context.Context, ts int64) (int64, e
 }
 
 const countPlayers = `-- name: CountPlayers :one
-SELECT COUNT(*) FROM players
+SELECT COUNT(*) FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) CountPlayers(ctx context.Context) (int64, error) {
@@ -101,7 +103,7 @@ UPDATE deaths SET
     z           = COALESCE(z, ?6),
     survived_ms = COALESCE(survived_ms, ?7),
     hours_alive = COALESCE(hours_alive, ?8)
-WHERE id = ?9
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?9
 `
 
 type EnrichDeathParams struct {
@@ -137,7 +139,8 @@ func (q *Queries) EnrichDeath(ctx context.Context, arg EnrichDeathParams) error 
 const findDeathNear = `-- name: FindDeathNear :one
 SELECT id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive
 FROM deaths
-WHERE player_id = ?1
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND player_id = ?1
   AND died_at >= ?2
   AND died_at <= ?3
 ORDER BY died_at ASC LIMIT 1
@@ -149,15 +152,29 @@ type FindDeathNearParams struct {
 	ToTs     int64  `db:"to_ts" json:"to_ts"`
 }
 
+type FindDeathNearRow struct {
+	ID         int64           `db:"id" json:"id"`
+	PlayerID   string          `db:"player_id" json:"player_id"`
+	DiedAt     int64           `db:"died_at" json:"died_at"`
+	Cause      string          `db:"cause" json:"cause"`
+	Killer     string          `db:"killer" json:"killer"`
+	IsPvp      int64           `db:"is_pvp" json:"is_pvp"`
+	X          sql.NullFloat64 `db:"x" json:"x"`
+	Y          sql.NullFloat64 `db:"y" json:"y"`
+	Z          sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+}
+
 // The same death is logged twice: user.txt has the pvp flag but no Steam ID,
 // PerkLog.txt has hours survived, and the two lines can be seconds apart. A
 // proximity lookup collapses them into one obituary instead of two.
 // NB: explicit >= / <= rather than BETWEEN. sqlc v1.30 emits three
 // placeholders for "BETWEEN sqlc.arg(a) AND sqlc.arg(b)" but binds only the
 // first, producing a query that fails at runtime with no build error.
-func (q *Queries) FindDeathNear(ctx context.Context, arg FindDeathNearParams) (Death, error) {
+func (q *Queries) FindDeathNear(ctx context.Context, arg FindDeathNearParams) (FindDeathNearRow, error) {
 	row := q.db.QueryRowContext(ctx, findDeathNear, arg.PlayerID, arg.FromTs, arg.ToTs)
-	var i Death
+	var i FindDeathNearRow
 	err := row.Scan(
 		&i.ID,
 		&i.PlayerID,
@@ -175,15 +192,16 @@ func (q *Queries) FindDeathNear(ctx context.Context, arg FindDeathNearParams) (D
 }
 
 const findPlayerByName = `-- name: FindPlayerByName :one
-SELECT id, display_name, steam_id, first_seen_at, last_seen_at,
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE display_name = ? ORDER BY last_seen_at DESC LIMIT 1
+FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND display_name = ? ORDER BY last_seen_at DESC LIMIT 1
 `
 
 func (q *Queries) FindPlayerByName(ctx context.Context, displayName string) (Player, error) {
 	row := q.db.QueryRowContext(ctx, findPlayerByName, displayName)
 	var i Player
 	err := row.Scan(
+		&i.WorldID,
 		&i.ID,
 		&i.DisplayName,
 		&i.SteamID,
@@ -200,13 +218,22 @@ func (q *Queries) FindPlayerByName(ctx context.Context, displayName string) (Pla
 const getOpenSession = `-- name: GetOpenSession :one
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE player_id = ? AND ended_at IS NULL
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND ended_at IS NULL
 ORDER BY started_at DESC LIMIT 1
 `
 
-func (q *Queries) GetOpenSession(ctx context.Context, playerID string) (Session, error) {
+type GetOpenSessionRow struct {
+	ID         int64         `db:"id" json:"id"`
+	PlayerID   string        `db:"player_id" json:"player_id"`
+	StartedAt  int64         `db:"started_at" json:"started_at"`
+	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
+	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
+	EndReason  string        `db:"end_reason" json:"end_reason"`
+}
+
+func (q *Queries) GetOpenSession(ctx context.Context, playerID string) (GetOpenSessionRow, error) {
 	row := q.db.QueryRowContext(ctx, getOpenSession, playerID)
-	var i Session
+	var i GetOpenSessionRow
 	err := row.Scan(
 		&i.ID,
 		&i.PlayerID,
@@ -221,7 +248,8 @@ func (q *Queries) GetOpenSession(ctx context.Context, playerID string) (Session,
 const getOpenSessionBefore = `-- name: GetOpenSessionBefore :one
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE player_id = ?1
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND player_id = ?1
   AND ended_at IS NULL
   AND started_at <= ?2
 ORDER BY started_at DESC LIMIT 1
@@ -232,12 +260,21 @@ type GetOpenSessionBeforeParams struct {
 	At       int64  `db:"at" json:"at"`
 }
 
+type GetOpenSessionBeforeRow struct {
+	ID         int64         `db:"id" json:"id"`
+	PlayerID   string        `db:"player_id" json:"player_id"`
+	StartedAt  int64         `db:"started_at" json:"started_at"`
+	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
+	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
+	EndReason  string        `db:"end_reason" json:"end_reason"`
+}
+
 // Only sessions that had already started by the given instant are closable by
 // it. Without the started_at guard, a disconnect line from yesterday closes
 // the session RCON opened this minute and the duration comes out negative.
-func (q *Queries) GetOpenSessionBefore(ctx context.Context, arg GetOpenSessionBeforeParams) (Session, error) {
+func (q *Queries) GetOpenSessionBefore(ctx context.Context, arg GetOpenSessionBeforeParams) (GetOpenSessionBeforeRow, error) {
 	row := q.db.QueryRowContext(ctx, getOpenSessionBefore, arg.PlayerID, arg.At)
-	var i Session
+	var i GetOpenSessionBeforeRow
 	err := row.Scan(
 		&i.ID,
 		&i.PlayerID,
@@ -250,15 +287,16 @@ func (q *Queries) GetOpenSessionBefore(ctx context.Context, arg GetOpenSessionBe
 }
 
 const getPlayer = `-- name: GetPlayer :one
-SELECT id, display_name, steam_id, first_seen_at, last_seen_at,
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE id = ?
+FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
 `
 
 func (q *Queries) GetPlayer(ctx context.Context, id string) (Player, error) {
 	row := q.db.QueryRowContext(ctx, getPlayer, id)
 	var i Player
 	err := row.Scan(
+		&i.WorldID,
 		&i.ID,
 		&i.DisplayName,
 		&i.SteamID,
@@ -274,7 +312,7 @@ func (q *Queries) GetPlayer(ctx context.Context, id string) (Player, error) {
 
 const getSkillLevel = `-- name: GetSkillLevel :one
 SELECT player_id, perk, level, updated_at
-FROM skill_levels WHERE player_id = ? AND perk = ?
+FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND perk = ?
 `
 
 type GetSkillLevelParams struct {
@@ -282,9 +320,16 @@ type GetSkillLevelParams struct {
 	Perk     string `db:"perk" json:"perk"`
 }
 
-func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (SkillLevel, error) {
+type GetSkillLevelRow struct {
+	PlayerID  string `db:"player_id" json:"player_id"`
+	Perk      string `db:"perk" json:"perk"`
+	Level     int64  `db:"level" json:"level"`
+	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (GetSkillLevelRow, error) {
 	row := q.db.QueryRowContext(ctx, getSkillLevel, arg.PlayerID, arg.Perk)
-	var i SkillLevel
+	var i GetSkillLevelRow
 	err := row.Scan(
 		&i.PlayerID,
 		&i.Perk,
@@ -296,8 +341,8 @@ func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (S
 
 const insertDeath = `-- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
-    (player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDeathParams struct {
@@ -333,8 +378,8 @@ func (q *Queries) InsertDeath(ctx context.Context, arg InsertDeathParams) (int64
 }
 
 const insertServerPing = `-- name: InsertServerPing :exec
-INSERT OR REPLACE INTO server_pings (ts, online, player_count, latency_ms, error)
-VALUES (?, ?, ?, ?, ?)
+INSERT OR REPLACE INTO server_pings (world_id, ts, online, player_count, latency_ms, error)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?)
 `
 
 type InsertServerPingParams struct {
@@ -357,7 +402,8 @@ func (q *Queries) InsertServerPing(ctx context.Context, arg InsertServerPingPara
 }
 
 const insertSkillEvent = `-- name: InsertSkillEvent :execrows
-INSERT OR IGNORE INTO skill_events (player_id, perk, level, ts) VALUES (?, ?, ?, ?)
+INSERT OR IGNORE INTO skill_events (world_id, player_id, perk, level, ts)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
 `
 
 type InsertSkillEventParams struct {
@@ -381,7 +427,8 @@ func (q *Queries) InsertSkillEvent(ctx context.Context, arg InsertSkillEventPara
 }
 
 const lastOnlinePingTs = `-- name: LastOnlinePingTs :one
-SELECT CAST(COALESCE(MAX(ts), 0) AS INTEGER) AS last_up FROM server_pings WHERE online = 1
+SELECT CAST(COALESCE(MAX(ts), 0) AS INTEGER) AS last_up FROM server_pings
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND online = 1
 `
 
 // CAST keeps sqlc from typing the COALESCE as interface{}: aggregates lose
@@ -396,12 +443,20 @@ func (q *Queries) LastOnlinePingTs(ctx context.Context) (int64, error) {
 
 const latestServerPing = `-- name: LatestServerPing :one
 SELECT ts, online, player_count, latency_ms, error
-FROM server_pings ORDER BY ts DESC LIMIT 1
+FROM server_pings WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) ORDER BY ts DESC LIMIT 1
 `
 
-func (q *Queries) LatestServerPing(ctx context.Context) (ServerPing, error) {
+type LatestServerPingRow struct {
+	Ts          int64         `db:"ts" json:"ts"`
+	Online      int64         `db:"online" json:"online"`
+	PlayerCount int64         `db:"player_count" json:"player_count"`
+	LatencyMs   sql.NullInt64 `db:"latency_ms" json:"latency_ms"`
+	Error       string        `db:"error" json:"error"`
+}
+
+func (q *Queries) LatestServerPing(ctx context.Context) (LatestServerPingRow, error) {
 	row := q.db.QueryRowContext(ctx, latestServerPing)
-	var i ServerPing
+	var i LatestServerPingRow
 	err := row.Scan(
 		&i.Ts,
 		&i.Online,
@@ -417,8 +472,9 @@ SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
-JOIN players p ON p.id = d.player_id
-LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
+JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY d.died_at DESC
 LIMIT ? OFFSET ?
 `
@@ -493,8 +549,8 @@ SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
-LEFT JOIN obituaries o ON o.death_id = d.id AND o.status = 'generated'
-WHERE d.player_id = ?
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND d.player_id = ?
 ORDER BY d.died_at DESC LIMIT ?
 `
 
@@ -557,9 +613,10 @@ func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlay
 }
 
 const listPlayers = `-- name: ListPlayers :many
-SELECT id, display_name, steam_id, first_seen_at, last_seen_at,
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
 FROM players
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY online DESC, last_seen_at DESC
 LIMIT ? OFFSET ?
 `
@@ -579,6 +636,7 @@ func (q *Queries) ListPlayers(ctx context.Context, arg ListPlayersParams) ([]Pla
 	for rows.Next() {
 		var i Player
 		if err := rows.Scan(
+			&i.WorldID,
 			&i.ID,
 			&i.DisplayName,
 			&i.SteamID,
@@ -604,18 +662,26 @@ func (q *Queries) ListPlayers(ctx context.Context, arg ListPlayersParams) ([]Pla
 
 const listServerPingsSince = `-- name: ListServerPingsSince :many
 SELECT ts, online, player_count, latency_ms, error
-FROM server_pings WHERE ts >= ? ORDER BY ts ASC
+FROM server_pings WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND ts >= ? ORDER BY ts ASC
 `
 
-func (q *Queries) ListServerPingsSince(ctx context.Context, ts int64) ([]ServerPing, error) {
+type ListServerPingsSinceRow struct {
+	Ts          int64         `db:"ts" json:"ts"`
+	Online      int64         `db:"online" json:"online"`
+	PlayerCount int64         `db:"player_count" json:"player_count"`
+	LatencyMs   sql.NullInt64 `db:"latency_ms" json:"latency_ms"`
+	Error       string        `db:"error" json:"error"`
+}
+
+func (q *Queries) ListServerPingsSince(ctx context.Context, ts int64) ([]ListServerPingsSinceRow, error) {
 	rows, err := q.db.QueryContext(ctx, listServerPingsSince, ts)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ServerPing
+	var items []ListServerPingsSinceRow
 	for rows.Next() {
-		var i ServerPing
+		var i ListServerPingsSinceRow
 		if err := rows.Scan(
 			&i.Ts,
 			&i.Online,
@@ -638,7 +704,7 @@ func (q *Queries) ListServerPingsSince(ctx context.Context, ts int64) ([]ServerP
 
 const listSessionsForPlayer = `-- name: ListSessionsForPlayer :many
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
-FROM sessions WHERE player_id = ?
+FROM sessions WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
 ORDER BY started_at DESC LIMIT ?
 `
 
@@ -647,15 +713,24 @@ type ListSessionsForPlayerParams struct {
 	Limit    int64  `db:"limit" json:"limit"`
 }
 
-func (q *Queries) ListSessionsForPlayer(ctx context.Context, arg ListSessionsForPlayerParams) ([]Session, error) {
+type ListSessionsForPlayerRow struct {
+	ID         int64         `db:"id" json:"id"`
+	PlayerID   string        `db:"player_id" json:"player_id"`
+	StartedAt  int64         `db:"started_at" json:"started_at"`
+	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
+	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
+	EndReason  string        `db:"end_reason" json:"end_reason"`
+}
+
+func (q *Queries) ListSessionsForPlayer(ctx context.Context, arg ListSessionsForPlayerParams) ([]ListSessionsForPlayerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionsForPlayer, arg.PlayerID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Session
+	var items []ListSessionsForPlayerRow
 	for rows.Next() {
-		var i Session
+		var i ListSessionsForPlayerRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PlayerID,
@@ -679,7 +754,7 @@ func (q *Queries) ListSessionsForPlayer(ctx context.Context, arg ListSessionsFor
 
 const listSkillEventsForPlayer = `-- name: ListSkillEventsForPlayer :many
 SELECT id, player_id, perk, level, ts
-FROM skill_events WHERE player_id = ?
+FROM skill_events WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
 ORDER BY ts DESC LIMIT ?
 `
 
@@ -688,15 +763,23 @@ type ListSkillEventsForPlayerParams struct {
 	Limit    int64  `db:"limit" json:"limit"`
 }
 
-func (q *Queries) ListSkillEventsForPlayer(ctx context.Context, arg ListSkillEventsForPlayerParams) ([]SkillEvent, error) {
+type ListSkillEventsForPlayerRow struct {
+	ID       int64  `db:"id" json:"id"`
+	PlayerID string `db:"player_id" json:"player_id"`
+	Perk     string `db:"perk" json:"perk"`
+	Level    int64  `db:"level" json:"level"`
+	Ts       int64  `db:"ts" json:"ts"`
+}
+
+func (q *Queries) ListSkillEventsForPlayer(ctx context.Context, arg ListSkillEventsForPlayerParams) ([]ListSkillEventsForPlayerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSkillEventsForPlayer, arg.PlayerID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SkillEvent
+	var items []ListSkillEventsForPlayerRow
 	for rows.Next() {
-		var i SkillEvent
+		var i ListSkillEventsForPlayerRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PlayerID,
@@ -719,19 +802,26 @@ func (q *Queries) ListSkillEventsForPlayer(ctx context.Context, arg ListSkillEve
 
 const listSkillsForPlayer = `-- name: ListSkillsForPlayer :many
 SELECT player_id, perk, level, updated_at
-FROM skill_levels WHERE player_id = ? AND level > 0
+FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND level > 0
 ORDER BY level DESC, perk ASC
 `
 
-func (q *Queries) ListSkillsForPlayer(ctx context.Context, playerID string) ([]SkillLevel, error) {
+type ListSkillsForPlayerRow struct {
+	PlayerID  string `db:"player_id" json:"player_id"`
+	Perk      string `db:"perk" json:"perk"`
+	Level     int64  `db:"level" json:"level"`
+	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ListSkillsForPlayer(ctx context.Context, playerID string) ([]ListSkillsForPlayerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSkillsForPlayer, playerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SkillLevel
+	var items []ListSkillsForPlayerRow
 	for rows.Next() {
-		var i SkillLevel
+		var i ListSkillsForPlayerRow
 		if err := rows.Scan(
 			&i.PlayerID,
 			&i.Perk,
@@ -752,7 +842,8 @@ func (q *Queries) ListSkillsForPlayer(ctx context.Context, playerID string) ([]S
 }
 
 const openSession = `-- name: OpenSession :execrows
-INSERT OR IGNORE INTO sessions (player_id, started_at) VALUES (?, ?)
+INSERT OR IGNORE INTO sessions (world_id, player_id, started_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?)
 `
 
 type OpenSessionParams struct {
@@ -770,9 +861,10 @@ func (q *Queries) OpenSession(ctx context.Context, arg OpenSessionParams) (int64
 
 const recomputeAllPlayerTotals = `-- name: RecomputeAllPlayerTotals :exec
 UPDATE players SET
-    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.player_id = players.id),
-    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.player_id = players.id),
-    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.player_id = players.id)
+    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.world_id = players.world_id AND d.player_id = players.id)
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 // Bulk form, used after closing stale sessions in one sweep rather than
@@ -784,10 +876,10 @@ func (q *Queries) RecomputeAllPlayerTotals(ctx context.Context) error {
 
 const recomputePlayerTotals = `-- name: RecomputePlayerTotals :exec
 UPDATE players SET
-    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.player_id = players.id),
-    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.player_id = players.id),
-    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.player_id = players.id)
-WHERE players.id = ?
+    session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+    total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+    death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.world_id = players.world_id AND d.player_id = players.id)
+WHERE players.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND players.id = ?
 `
 
 // Totals are derived from the session and death tables rather than
@@ -801,7 +893,7 @@ func (q *Queries) RecomputePlayerTotals(ctx context.Context, id string) error {
 const setPlayerOnline = `-- name: SetPlayerOnline :exec
 UPDATE players
 SET online = ?1, last_seen_at = MAX(last_seen_at, ?2)
-WHERE id = ?3
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?3
 `
 
 type SetPlayerOnlineParams struct {
@@ -817,9 +909,9 @@ func (q *Queries) SetPlayerOnline(ctx context.Context, arg SetPlayerOnlineParams
 
 const upsertPlayer = `-- name: UpsertPlayer :exec
 
-INSERT INTO players (id, display_name, steam_id, first_seen_at, last_seen_at)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (id) DO UPDATE SET
+INSERT INTO players (world_id, id, display_name, steam_id, first_seen_at, last_seen_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?)
+ON CONFLICT (world_id, id) DO UPDATE SET
     display_name = excluded.display_name,
     steam_id     = CASE WHEN excluded.steam_id != '' THEN excluded.steam_id ELSE players.steam_id END,
     last_seen_at = MAX(players.last_seen_at, excluded.last_seen_at)
@@ -850,9 +942,9 @@ func (q *Queries) UpsertPlayer(ctx context.Context, arg UpsertPlayerParams) erro
 }
 
 const upsertSkillLevel = `-- name: UpsertSkillLevel :exec
-INSERT INTO skill_levels (player_id, perk, level, updated_at)
-VALUES (?, ?, ?, ?)
-ON CONFLICT (player_id, perk) DO UPDATE SET
+INSERT INTO skill_levels (world_id, player_id, perk, level, updated_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
+ON CONFLICT (world_id, player_id, perk) DO UPDATE SET
     level      = excluded.level,
     updated_at = excluded.updated_at
 `

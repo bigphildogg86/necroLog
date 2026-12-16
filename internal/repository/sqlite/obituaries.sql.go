@@ -88,7 +88,7 @@ func (q *Queries) GetActivePersona(ctx context.Context) (Persona, error) {
 const getObituary = `-- name: GetObituary :one
 SELECT death_id, persona_id, status, title, body, provider, model, attempts,
        last_error, created_at, generated_at
-FROM obituaries WHERE death_id = ?
+FROM obituaries WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND death_id = ?
 `
 
 type GetObituaryRow struct {
@@ -125,7 +125,9 @@ func (q *Queries) GetObituary(ctx context.Context, deathID int64) (GetObituaryRo
 }
 
 const getObituaryText = `-- name: GetObituaryText :one
-SELECT title, body FROM obituaries WHERE death_id = ? AND status = 'generated'
+SELECT title, body FROM obituaries
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND death_id = ? AND status = 'generated'
 `
 
 type GetObituaryTextRow struct {
@@ -203,9 +205,10 @@ const listDeathsAwaitingObituary = `-- name: ListDeathsAwaitingObituary :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
 FROM deaths d
-JOIN players p ON p.id = d.player_id
-LEFT JOIN obituaries o ON o.death_id = d.id
-WHERE d.died_at <= ?1
+JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND d.died_at <= ?1
   AND d.died_at >= ?2
   AND (
       o.death_id IS NULL
@@ -335,9 +338,9 @@ func (q *Queries) ListPersonas(ctx context.Context) ([]Persona, error) {
 }
 
 const recordObituaryFailure = `-- name: RecordObituaryFailure :exec
-INSERT INTO obituaries (death_id, status, attempts, last_error, created_at)
-VALUES (?1, ?2, 1, ?3, ?4)
-ON CONFLICT (death_id) DO UPDATE SET
+INSERT INTO obituaries (world_id, death_id, status, attempts, last_error, created_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?1, ?2, 1, ?3, ?4)
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = excluded.status,
     attempts   = obituaries.attempts + 1,
     last_error = excluded.last_error
@@ -364,7 +367,8 @@ func (q *Queries) RecordObituaryFailure(ctx context.Context, arg RecordObituaryF
 }
 
 const resetObituary = `-- name: ResetObituary :exec
-DELETE FROM obituaries WHERE death_id = ?
+DELETE FROM obituaries
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND death_id = ?
 `
 
 // Puts a death back on the queue so the next run rewrites it. Used by the
@@ -375,13 +379,14 @@ func (q *Queries) ResetObituary(ctx context.Context, deathID int64) error {
 }
 
 const skipStaleDeaths = `-- name: SkipStaleDeaths :execrows
-INSERT INTO obituaries (death_id, status, last_error, created_at)
-SELECT d.id, 'skipped', ?1, ?2
+INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
+SELECT d.world_id, d.id, 'skipped', ?1, ?2
 FROM deaths d
-LEFT JOIN obituaries o ON o.death_id = d.id
-WHERE d.died_at < ?3
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
+WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+  AND d.died_at < ?3
   AND (o.death_id IS NULL OR o.status = 'pending')
-ON CONFLICT (death_id) DO UPDATE SET
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = 'skipped',
     last_error = excluded.last_error
 `
@@ -443,14 +448,15 @@ func (q *Queries) UpdatePersona(ctx context.Context, arg UpdatePersonaParams) er
 
 const upsertObituary = `-- name: UpsertObituary :exec
 INSERT INTO obituaries
-    (death_id, persona_id, status, title, body, provider, model, attempts,
+    (world_id, death_id, persona_id, status, title, body, provider, model, attempts,
      last_error, created_at, generated_at)
 VALUES (
+    (SELECT world_id FROM active_world WHERE singleton = 1),
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, 0, '', ?8,
     ?9
 )
-ON CONFLICT (death_id) DO UPDATE SET
+ON CONFLICT (world_id, death_id) DO UPDATE SET
     persona_id   = excluded.persona_id,
     status       = excluded.status,
     title        = excluded.title,

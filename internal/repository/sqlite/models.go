@@ -8,8 +8,20 @@ import (
 	"database/sql"
 )
 
+type ActiveWorld struct {
+	Singleton int64  `db:"singleton" json:"singleton"`
+	WorldID   string `db:"world_id" json:"world_id"`
+}
+
+type AppSetting struct {
+	Key       string `db:"key" json:"key"`
+	Value     string `db:"value" json:"value"`
+	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
 type Death struct {
 	ID         int64           `db:"id" json:"id"`
+	WorldID    string          `db:"world_id" json:"world_id"`
 	PlayerID   string          `db:"player_id" json:"player_id"`
 	DiedAt     int64           `db:"died_at" json:"died_at"`
 	Cause      string          `db:"cause" json:"cause"`
@@ -24,6 +36,7 @@ type Death struct {
 
 type Event struct {
 	ID        int64  `db:"id" json:"id"`
+	WorldID   string `db:"world_id" json:"world_id"`
 	Ts        int64  `db:"ts" json:"ts"`
 	Kind      string `db:"kind" json:"kind"`
 	Actor     string `db:"actor" json:"actor"`
@@ -33,6 +46,7 @@ type Event struct {
 }
 
 type IngestFile struct {
+	WorldID     string `db:"world_id" json:"world_id"`
 	Name        string `db:"name" json:"name"`
 	Family      string `db:"family" json:"family"`
 	Size        int64  `db:"size" json:"size"`
@@ -43,6 +57,7 @@ type IngestFile struct {
 
 type IngestRun struct {
 	ID             int64         `db:"id" json:"id"`
+	WorldID        string        `db:"world_id" json:"world_id"`
 	Source         string        `db:"source" json:"source"`
 	TriggerSource  string        `db:"trigger_source" json:"trigger_source"`
 	StartedAt      int64         `db:"started_at" json:"started_at"`
@@ -54,6 +69,7 @@ type IngestRun struct {
 
 type Notification struct {
 	ID          int64         `db:"id" json:"id"`
+	WorldID     string        `db:"world_id" json:"world_id"`
 	Kind        string        `db:"kind" json:"kind"`
 	DedupeKey   string        `db:"dedupe_key" json:"dedupe_key"`
 	Level       string        `db:"level" json:"level"`
@@ -67,6 +83,7 @@ type Notification struct {
 }
 
 type Obituary struct {
+	WorldID     string        `db:"world_id" json:"world_id"`
 	DeathID     int64         `db:"death_id" json:"death_id"`
 	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
 	Status      string        `db:"status" json:"status"`
@@ -92,6 +109,7 @@ type Persona struct {
 }
 
 type Player struct {
+	WorldID         string `db:"world_id" json:"world_id"`
 	ID              string `db:"id" json:"id"`
 	DisplayName     string `db:"display_name" json:"display_name"`
 	SteamID         string `db:"steam_id" json:"steam_id"`
@@ -104,6 +122,7 @@ type Player struct {
 }
 
 type ServerPing struct {
+	WorldID     string        `db:"world_id" json:"world_id"`
 	Ts          int64         `db:"ts" json:"ts"`
 	Online      int64         `db:"online" json:"online"`
 	PlayerCount int64         `db:"player_count" json:"player_count"`
@@ -113,6 +132,7 @@ type ServerPing struct {
 
 type Session struct {
 	ID         int64         `db:"id" json:"id"`
+	WorldID    string        `db:"world_id" json:"world_id"`
 	PlayerID   string        `db:"player_id" json:"player_id"`
 	StartedAt  int64         `db:"started_at" json:"started_at"`
 	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
@@ -122,6 +142,7 @@ type Session struct {
 
 type SkillEvent struct {
 	ID       int64  `db:"id" json:"id"`
+	WorldID  string `db:"world_id" json:"world_id"`
 	PlayerID string `db:"player_id" json:"player_id"`
 	Perk     string `db:"perk" json:"perk"`
 	Level    int64  `db:"level" json:"level"`
@@ -129,8 +150,16 @@ type SkillEvent struct {
 }
 
 type SkillLevel struct {
+	WorldID   string `db:"world_id" json:"world_id"`
 	PlayerID  string `db:"player_id" json:"player_id"`
 	Perk      string `db:"perk" json:"perk"`
 	Level     int64  `db:"level" json:"level"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
+type World struct {
+	ID         string `db:"id" json:"id"`
+	Name       string `db:"name" json:"name"`
+	LegacySeed int64  `db:"legacy_seed" json:"legacy_seed"`
+	CreatedAt  int64  `db:"created_at" json:"created_at"`
 }

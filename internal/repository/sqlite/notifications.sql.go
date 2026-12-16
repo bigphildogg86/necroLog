@@ -13,7 +13,7 @@ import (
 const claimPendingNotifications = `-- name: ClaimPendingNotifications :many
 SELECT id, kind, dedupe_key, level, payload, created_at, occurred_at, attempts
 FROM notifications
-WHERE status = 'pending'
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND status = 'pending'
 ORDER BY occurred_at ASC, id ASC
 LIMIT ?
 `
@@ -62,7 +62,8 @@ func (q *Queries) ClaimPendingNotifications(ctx context.Context, limit int64) ([
 }
 
 const countPendingNotifications = `-- name: CountPendingNotifications :one
-SELECT COUNT(*) FROM notifications WHERE status = 'pending'
+SELECT COUNT(*) FROM notifications
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND status = 'pending'
 `
 
 func (q *Queries) CountPendingNotifications(ctx context.Context) (int64, error) {
@@ -74,8 +75,8 @@ func (q *Queries) CountPendingNotifications(ctx context.Context) (int64, error) 
 
 const enqueueNotification = `-- name: EnqueueNotification :execrows
 
-INSERT OR IGNORE INTO notifications (kind, dedupe_key, level, payload, created_at, occurred_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT OR IGNORE INTO notifications (world_id, kind, dedupe_key, level, payload, created_at, occurred_at)
+VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?)
 `
 
 type EnqueueNotificationParams struct {
@@ -110,7 +111,7 @@ func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificati
 const markNotificationDelivered = `-- name: MarkNotificationDelivered :exec
 UPDATE notifications
 SET status = 'delivered', delivered_at = ?, attempts = attempts + 1, last_error = ''
-WHERE id = ?
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
 `
 
 type MarkNotificationDeliveredParams struct {
@@ -126,7 +127,7 @@ func (q *Queries) MarkNotificationDelivered(ctx context.Context, arg MarkNotific
 const markNotificationFailed = `-- name: MarkNotificationFailed :exec
 UPDATE notifications
 SET status = ?, attempts = attempts + 1, last_error = ?
-WHERE id = ?
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
 `
 
 type MarkNotificationFailedParams struct {

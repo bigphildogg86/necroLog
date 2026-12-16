@@ -92,6 +92,7 @@ The ones most likely to bite:
 |---|---|
 | `DASHBOARD_PASSWORD` | **Empty means no auth.** The dashboard is publicly readable. |
 | `DATABASE_PATH` | Must be absolute and on the mounted volume in production (`/data/necrolog.db`). A relative path lands on ephemeral container storage and is destroyed by every deploy; startup rejects one when `ENV=production`. |
+| `PZ_WORLD_ID` / `PZ_WORLD_NAME` | Stable identity and label for the active save. Existing rows are assigned to this identity on the first world-aware startup; later changes create a separate world without relabelling history. |
 | `OBITUARY_MAX_DEATH_AGE` | Deaths older than this are marked skipped, never announced. Keeps a fresh or restored database from replaying its whole death history into Discord. |
 | `PZ_LOG_TZ` | Log lines carry no UTC offset. A wrong value shifts the whole timeline with no parse error. `UTC` is right for IndifferentBroccoli. |
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
