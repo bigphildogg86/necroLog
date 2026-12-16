@@ -27,6 +27,8 @@ const (
 	// preserves bytes — but it reports into ingest_runs so a silently failing
 	// archive is visible on the admin page rather than only in the logs.
 	SourceArchive = "archive"
+
+	SourceArchiveImport = "archive-import"
 )
 
 // Store wraps the generated queries with the transaction handling ingest
@@ -71,25 +73,38 @@ func recordEvent(ctx context.Context, q *sqlitedb.Queries, e EventRecord) (bool,
 	}
 
 	rows, err := q.InsertEvent(ctx, sqlitedb.InsertEventParams{
-		Ts:        e.At.UnixMilli(),
-		Kind:      e.Kind,
-		Actor:     e.Actor,
-		Payload:   payload,
-		Source:    e.Source,
-		SourceRef: e.SourceRef,
+		TargetWorld: e.ArchiveWorld,
+		Ts:          e.At.UnixMilli(),
+		Kind:        e.Kind,
+		Actor:       e.Actor,
+		Payload:     payload,
+		Source:      e.Source,
+		SourceRef:   e.SourceRef,
 	})
 	if err != nil {
 		return false, fmt.Errorf("insert event %s: %w", e.Kind, err)
+	}
+	if rows == 0 && e.ArchiveWorld.Valid {
+		stored, err := q.GetLogEventByRef(ctx, sqlitedb.GetLogEventByRefParams{
+			WorldID: e.ArchiveWorld.String, SourceRef: e.SourceRef,
+		})
+		if err != nil {
+			return false, err
+		}
+		if stored.Ts != e.At.UnixMilli() || stored.Kind != e.Kind || stored.Actor != e.Actor || stored.Payload != payload {
+			return false, fmt.Errorf("archived log conflicts with the stored event at %s; check the log file and PZ_LOG_TZ", e.SourceRef)
+		}
 	}
 	return rows > 0, nil
 }
 
 // EventRecord is one row destined for the events table.
 type EventRecord struct {
-	At     time.Time
-	Kind   string
-	Actor  string
-	Source string
+	ArchiveWorld sql.NullString
+	At           time.Time
+	Kind         string
+	Actor        string
+	Source       string
 
 	// SourceRef must uniquely identify this fact within Source. For log lines
 	// it is "<filename>:<byte offset>"; for RCON-derived facts it is built

@@ -2,14 +2,15 @@
 -- NB: keep these comments ASCII (see events.sql).
 
 -- name: UpsertPlayer :exec
--- first_seen_at is set once and never touched again. The ON CONFLICT clause
--- deliberately omits it: overwriting it would make every player look new on
--- every sync.
+-- An archive can contain an earlier first sighting or a stale display name.
 INSERT INTO players (world_id, id, display_name, steam_id, first_seen_at, last_seen_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?)
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        sqlc.arg(id), sqlc.arg(display_name), sqlc.arg(steam_id), sqlc.arg(first_seen_at), sqlc.arg(last_seen_at))
 ON CONFLICT (world_id, id) DO UPDATE SET
-    display_name = excluded.display_name,
-    steam_id     = CASE WHEN excluded.steam_id != '' THEN excluded.steam_id ELSE players.steam_id END,
+    first_seen_at = MIN(players.first_seen_at, excluded.first_seen_at),
+    display_name = CASE WHEN excluded.last_seen_at >= players.last_seen_at THEN excluded.display_name ELSE players.display_name END,
+    steam_id     = CASE WHEN excluded.steam_id != '' AND (players.steam_id = '' OR excluded.last_seen_at >= players.last_seen_at)
+                       THEN excluded.steam_id ELSE players.steam_id END,
     last_seen_at = MAX(players.last_seen_at, excluded.last_seen_at);
 
 -- name: GetPlayer :one
@@ -74,16 +75,18 @@ UPDATE players SET
     session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
     total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
     death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.world_id = players.world_id AND d.player_id = players.id)
-WHERE players.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND players.id = ?;
+WHERE players.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND players.id = sqlc.arg(id);
 
 -- name: OpenSession :execrows
-INSERT OR IGNORE INTO sessions (world_id, player_id, started_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?);
+INSERT OR IGNORE INTO sessions (world_id, player_id, started_at, archive_log, end_reason)
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)), sqlc.arg(player_id), sqlc.arg(started_at),
+        sqlc.arg(archive_log), CASE WHEN sqlc.arg(archive_log) != '' THEN 'archive-unclosed' ELSE '' END);
 
 -- name: GetOpenSession :one
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND ended_at IS NULL
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
+  AND ended_at IS NULL AND archive_log = ''
 ORDER BY started_at DESC LIMIT 1;
 
 -- name: GetOpenSessionBefore :one
@@ -92,9 +95,10 @@ ORDER BY started_at DESC LIMIT 1;
 -- the session RCON opened this minute and the duration comes out negative.
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE sessions.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
   AND player_id = sqlc.arg(player_id)
   AND ended_at IS NULL
+  AND ((sqlc.narg(target_world) IS NULL AND archive_log = '') OR archive_log = sqlc.arg(log_name))
   AND started_at <= sqlc.arg(at)
 ORDER BY started_at DESC LIMIT 1;
 
@@ -103,7 +107,7 @@ UPDATE sessions
 SET ended_at    = sqlc.arg(ended_at),
     duration_ms = sqlc.arg(ended_at) - started_at,
     end_reason  = sqlc.arg(end_reason)
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = sqlc.arg(id);
+WHERE sessions.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = sqlc.arg(id);
 
 -- name: CloseStaleSessions :exec
 -- A session left open by a server crash or a missed disconnect line would
@@ -113,7 +117,7 @@ SET ended_at    = sqlc.arg(ended_at),
     duration_ms = sqlc.arg(ended_at) - started_at,
     end_reason  = 'stale'
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND ended_at IS NULL AND started_at < sqlc.arg(older_than);
+  AND ended_at IS NULL AND archive_log = '' AND started_at < sqlc.arg(older_than);
 
 -- name: ListSessionsForPlayer :many
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
@@ -128,8 +132,10 @@ ORDER BY started_at DESC LIMIT sqlc.arg(limit);
 
 -- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
-    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, historical)
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        sqlc.arg(player_id), sqlc.arg(died_at), sqlc.arg(cause), sqlc.arg(killer), sqlc.arg(is_pvp),
+        sqlc.narg(x), sqlc.narg(y), sqlc.narg(z), sqlc.narg(survived_ms), sqlc.narg(hours_alive), sqlc.arg(historical));
 
 -- name: FindDeathNear :one
 -- The same death is logged twice: user.txt has the pvp flag but no Steam ID,
@@ -140,7 +146,7 @@ FROM deaths
 -- NB: explicit >= / <= rather than BETWEEN. sqlc v1.30 emits three
 -- placeholders for "BETWEEN sqlc.arg(a) AND sqlc.arg(b)" but binds only the
 -- first, producing a query that fails at runtime with no build error.
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE deaths.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
   AND player_id = sqlc.arg(player_id)
   AND died_at >= sqlc.arg(from_ts)
   AND died_at <= sqlc.arg(to_ts)
@@ -159,7 +165,7 @@ UPDATE deaths SET
     z           = COALESCE(z, sqlc.narg(z)),
     survived_ms = COALESCE(survived_ms, sqlc.narg(survived_ms)),
     hours_alive = COALESCE(hours_alive, sqlc.narg(hours_alive))
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = sqlc.arg(id);
+WHERE deaths.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = sqlc.arg(id);
 
 -- name: ListDeaths :many
 -- The obituary comes along for the ride so the dashboard can show the prose
@@ -214,14 +220,17 @@ SELECT COUNT(*) FROM deaths WHERE world_id = ?;
 
 -- name: UpsertSkillLevel :exec
 INSERT INTO skill_levels (world_id, player_id, perk, level, updated_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        sqlc.arg(player_id), sqlc.arg(perk), sqlc.arg(level), sqlc.arg(updated_at))
 ON CONFLICT (world_id, player_id, perk) DO UPDATE SET
     level      = excluded.level,
-    updated_at = excluded.updated_at;
+    updated_at = excluded.updated_at
+WHERE excluded.updated_at >= skill_levels.updated_at;
 
 -- name: GetSkillLevel :one
 SELECT player_id, perk, level, updated_at
-FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND perk = ?;
+FROM skill_levels WHERE skill_levels.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
+  AND player_id = sqlc.arg(player_id) AND perk = sqlc.arg(perk);
 
 -- name: ListSkillsForPlayer :many
 SELECT player_id, perk, level, updated_at
@@ -236,7 +245,8 @@ ORDER BY level DESC, perk ASC;
 
 -- name: InsertSkillEvent :execrows
 INSERT OR IGNORE INTO skill_events (world_id, player_id, perk, level, ts)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?);
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        sqlc.arg(player_id), sqlc.arg(perk), sqlc.arg(level), sqlc.arg(ts));
 
 -- name: ListSkillEventsForPlayer :many
 SELECT id, player_id, perk, level, ts

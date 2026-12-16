@@ -8,6 +8,20 @@ import (
 	"time"
 )
 
+// ValidWorldID validates an operator or archive world identifier.
+func ValidWorldID(id string) bool {
+	if len(id) < 1 || len(id) > 64 || id == "." || id == ".." {
+		return false
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
+			(r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 // ConfigureWorld ensures the configured world exists. The first call after
 // the world migration renames its legacy seed, which cascades existing rows to
 // the operator's configured identity. Later world changes add identities and
@@ -58,7 +72,7 @@ func ConfigureWorld(ctx context.Context, db *sql.DB, id, name string) error {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE sessions
 			SET ended_at = ?, duration_ms = ? - started_at, end_reason = 'world-switch'
-			WHERE world_id = ? AND ended_at IS NULL`, now, now, previousWorld); err != nil {
+			WHERE world_id = ? AND ended_at IS NULL AND archive_log = ''`, now, now, previousWorld); err != nil {
 			return fmt.Errorf("configure world: close prior sessions: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `

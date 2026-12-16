@@ -82,16 +82,18 @@ func (q *Queries) GetIngestFile(ctx context.Context, name string) (IngestFile, e
 const insertEvent = `-- name: InsertEvent :execrows
 
 INSERT OR IGNORE INTO events (world_id, ts, kind, actor, payload, source, source_ref)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        ?2, ?3, ?4, ?5, ?6, ?7)
 `
 
 type InsertEventParams struct {
-	Ts        int64  `db:"ts" json:"ts"`
-	Kind      string `db:"kind" json:"kind"`
-	Actor     string `db:"actor" json:"actor"`
-	Payload   string `db:"payload" json:"payload"`
-	Source    string `db:"source" json:"source"`
-	SourceRef string `db:"source_ref" json:"source_ref"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	Ts          int64          `db:"ts" json:"ts"`
+	Kind        string         `db:"kind" json:"kind"`
+	Actor       string         `db:"actor" json:"actor"`
+	Payload     string         `db:"payload" json:"payload"`
+	Source      string         `db:"source" json:"source"`
+	SourceRef   string         `db:"source_ref" json:"source_ref"`
 }
 
 // Event store and ingest bookkeeping.
@@ -102,6 +104,7 @@ type InsertEventParams struct {
 // was genuinely new.
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertEvent,
+		arg.TargetWorld,
 		arg.Ts,
 		arg.Kind,
 		arg.Actor,

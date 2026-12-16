@@ -18,6 +18,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"FTP_PROTOCOL", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASS", "FTP_TLS",
 		"FTP_TLS_SKIP_VERIFY", "PZ_LOG_DIR", "LOG_SYNC_INTERVAL",
 		"PZ_LOG_SOURCE", "PZ_LOCAL_LOG_ROOT",
+		"PZ_ARCHIVE_IMPORT_ROOT", "PZ_ARCHIVE_IMPORT_INTERVAL",
 		"NOTIFY_DRAIN_INTERVAL", "NOTIFY_ENABLED_KINDS", "NOTIFY_SERVER_DOWN_AFTER",
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
 		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR", "DISCORD_TEST_WEBHOOK_URL",
@@ -45,6 +46,23 @@ func TestLoad_LocalLogSource(t *testing.T) {
 	if !cfg.Files.Enabled() || cfg.Files.Source != "local" || cfg.Files.LocalRoot != root {
 		t.Fatalf("local source settings: source=%q root=%q enabled=%v",
 			cfg.Files.Source, cfg.Files.LocalRoot, cfg.Files.Enabled())
+	}
+}
+
+func TestLoad_ArchiveImportCanRunWithoutLiveIngest(t *testing.T) {
+	root := t.TempDir()
+	cfg, err := loadWith(t, map[string]string{"PZ_ARCHIVE_IMPORT_ROOT": root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Files.Enabled() || cfg.Files.ArchiveImportRoot != root || cfg.Files.ArchiveImportInterval != 0 {
+		t.Fatal("archive settings did not enable manual import independently of live ingest")
+	}
+	if _, err := loadWith(t, map[string]string{"PZ_ARCHIVE_IMPORT_INTERVAL": "1h"}); err == nil {
+		t.Fatal("enabled archive schedule without a root")
+	}
+	if _, err := loadWith(t, map[string]string{"PZ_ARCHIVE_IMPORT_ROOT": "relative"}); err == nil {
+		t.Fatal("accepted relative archive path")
 	}
 }
 

@@ -254,7 +254,7 @@ func (p *RCONPoller) closeSession(
 		return fmt.Errorf("close session %s: %w", playerID, err)
 	}
 
-	return q.RecomputePlayerTotals(ctx, playerID)
+	return q.RecomputePlayerTotals(ctx, sqlitedb.RecomputePlayerTotalsParams{ID: playerID})
 }
 
 // checkHealth decides whether the server has crossed the down or up

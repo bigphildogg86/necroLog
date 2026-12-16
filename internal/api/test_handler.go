@@ -292,6 +292,19 @@ func (h *TestHandler) RegenerateObituary(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid death id")
 		return
 	}
+	historical, err := h.q.IsHistoricalDeath(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no such death")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if historical != 0 {
+		writeError(w, http.StatusConflict, "historical deaths are excluded from obituary announcements")
+		return
+	}
 	if err := h.q.ResetObituary(r.Context(), id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

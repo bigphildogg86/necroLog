@@ -24,17 +24,23 @@ UPDATE sessions
 SET ended_at    = ?1,
     duration_ms = ?1 - started_at,
     end_reason  = ?2
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?3
+WHERE sessions.world_id = COALESCE(CAST(?3 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = ?4
 `
 
 type CloseSessionParams struct {
-	EndedAt   sql.NullInt64 `db:"ended_at" json:"ended_at"`
-	EndReason string        `db:"end_reason" json:"end_reason"`
-	ID        int64         `db:"id" json:"id"`
+	EndedAt     sql.NullInt64  `db:"ended_at" json:"ended_at"`
+	EndReason   string         `db:"end_reason" json:"end_reason"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	ID          int64          `db:"id" json:"id"`
 }
 
 func (q *Queries) CloseSession(ctx context.Context, arg CloseSessionParams) error {
-	_, err := q.db.ExecContext(ctx, closeSession, arg.EndedAt, arg.EndReason, arg.ID)
+	_, err := q.db.ExecContext(ctx, closeSession,
+		arg.EndedAt,
+		arg.EndReason,
+		arg.TargetWorld,
+		arg.ID,
+	)
 	return err
 }
 
@@ -44,7 +50,7 @@ SET ended_at    = ?1,
     duration_ms = ?1 - started_at,
     end_reason  = 'stale'
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND ended_at IS NULL AND started_at < ?2
+  AND ended_at IS NULL AND archive_log = '' AND started_at < ?2
 `
 
 type CloseStaleSessionsParams struct {
@@ -125,19 +131,20 @@ UPDATE deaths SET
     z           = COALESCE(z, ?6),
     survived_ms = COALESCE(survived_ms, ?7),
     hours_alive = COALESCE(hours_alive, ?8)
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?9
+WHERE deaths.world_id = COALESCE(CAST(?9 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = ?10
 `
 
 type EnrichDeathParams struct {
-	Cause      string          `db:"cause" json:"cause"`
-	Killer     string          `db:"killer" json:"killer"`
-	IsPvp      interface{}     `db:"is_pvp" json:"is_pvp"`
-	X          sql.NullFloat64 `db:"x" json:"x"`
-	Y          sql.NullFloat64 `db:"y" json:"y"`
-	Z          sql.NullFloat64 `db:"z" json:"z"`
-	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
-	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
-	ID         int64           `db:"id" json:"id"`
+	Cause       string          `db:"cause" json:"cause"`
+	Killer      string          `db:"killer" json:"killer"`
+	IsPvp       interface{}     `db:"is_pvp" json:"is_pvp"`
+	X           sql.NullFloat64 `db:"x" json:"x"`
+	Y           sql.NullFloat64 `db:"y" json:"y"`
+	Z           sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	TargetWorld sql.NullString  `db:"target_world" json:"target_world"`
+	ID          int64           `db:"id" json:"id"`
 }
 
 // Fills in whatever the first-seen record was missing, without overwriting
@@ -153,6 +160,7 @@ func (q *Queries) EnrichDeath(ctx context.Context, arg EnrichDeathParams) error 
 		arg.Z,
 		arg.SurvivedMs,
 		arg.HoursAlive,
+		arg.TargetWorld,
 		arg.ID,
 	)
 	return err
@@ -161,17 +169,18 @@ func (q *Queries) EnrichDeath(ctx context.Context, arg EnrichDeathParams) error 
 const findDeathNear = `-- name: FindDeathNear :one
 SELECT id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive
 FROM deaths
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND player_id = ?1
-  AND died_at >= ?2
-  AND died_at <= ?3
+WHERE deaths.world_id = COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
+  AND player_id = ?2
+  AND died_at >= ?3
+  AND died_at <= ?4
 ORDER BY died_at ASC LIMIT 1
 `
 
 type FindDeathNearParams struct {
-	PlayerID string `db:"player_id" json:"player_id"`
-	FromTs   int64  `db:"from_ts" json:"from_ts"`
-	ToTs     int64  `db:"to_ts" json:"to_ts"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	FromTs      int64          `db:"from_ts" json:"from_ts"`
+	ToTs        int64          `db:"to_ts" json:"to_ts"`
 }
 
 type FindDeathNearRow struct {
@@ -195,7 +204,12 @@ type FindDeathNearRow struct {
 // placeholders for "BETWEEN sqlc.arg(a) AND sqlc.arg(b)" but binds only the
 // first, producing a query that fails at runtime with no build error.
 func (q *Queries) FindDeathNear(ctx context.Context, arg FindDeathNearParams) (FindDeathNearRow, error) {
-	row := q.db.QueryRowContext(ctx, findDeathNear, arg.PlayerID, arg.FromTs, arg.ToTs)
+	row := q.db.QueryRowContext(ctx, findDeathNear,
+		arg.TargetWorld,
+		arg.PlayerID,
+		arg.FromTs,
+		arg.ToTs,
+	)
 	var i FindDeathNearRow
 	err := row.Scan(
 		&i.ID,
@@ -240,7 +254,8 @@ func (q *Queries) FindPlayerByName(ctx context.Context, displayName string) (Pla
 const getOpenSession = `-- name: GetOpenSession :one
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND ended_at IS NULL
+WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
+  AND ended_at IS NULL AND archive_log = ''
 ORDER BY started_at DESC LIMIT 1
 `
 
@@ -270,16 +285,19 @@ func (q *Queries) GetOpenSession(ctx context.Context, playerID string) (GetOpenS
 const getOpenSessionBefore = `-- name: GetOpenSessionBefore :one
 SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND player_id = ?1
+WHERE sessions.world_id = COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
+  AND player_id = ?2
   AND ended_at IS NULL
-  AND started_at <= ?2
+  AND ((?1 IS NULL AND archive_log = '') OR archive_log = ?3)
+  AND started_at <= ?4
 ORDER BY started_at DESC LIMIT 1
 `
 
 type GetOpenSessionBeforeParams struct {
-	PlayerID string `db:"player_id" json:"player_id"`
-	At       int64  `db:"at" json:"at"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	LogName     string         `db:"log_name" json:"log_name"`
+	At          int64          `db:"at" json:"at"`
 }
 
 type GetOpenSessionBeforeRow struct {
@@ -295,7 +313,12 @@ type GetOpenSessionBeforeRow struct {
 // it. Without the started_at guard, a disconnect line from yesterday closes
 // the session RCON opened this minute and the duration comes out negative.
 func (q *Queries) GetOpenSessionBefore(ctx context.Context, arg GetOpenSessionBeforeParams) (GetOpenSessionBeforeRow, error) {
-	row := q.db.QueryRowContext(ctx, getOpenSessionBefore, arg.PlayerID, arg.At)
+	row := q.db.QueryRowContext(ctx, getOpenSessionBefore,
+		arg.TargetWorld,
+		arg.PlayerID,
+		arg.LogName,
+		arg.At,
+	)
 	var i GetOpenSessionBeforeRow
 	err := row.Scan(
 		&i.ID,
@@ -363,12 +386,14 @@ func (q *Queries) GetPlayerForWorld(ctx context.Context, arg GetPlayerForWorldPa
 
 const getSkillLevel = `-- name: GetSkillLevel :one
 SELECT player_id, perk, level, updated_at
-FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND perk = ?
+FROM skill_levels WHERE skill_levels.world_id = COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1))
+  AND player_id = ?2 AND perk = ?3
 `
 
 type GetSkillLevelParams struct {
-	PlayerID string `db:"player_id" json:"player_id"`
-	Perk     string `db:"perk" json:"perk"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	Perk        string         `db:"perk" json:"perk"`
 }
 
 type GetSkillLevelRow struct {
@@ -379,7 +404,7 @@ type GetSkillLevelRow struct {
 }
 
 func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (GetSkillLevelRow, error) {
-	row := q.db.QueryRowContext(ctx, getSkillLevel, arg.PlayerID, arg.Perk)
+	row := q.db.QueryRowContext(ctx, getSkillLevel, arg.TargetWorld, arg.PlayerID, arg.Perk)
 	var i GetSkillLevelRow
 	err := row.Scan(
 		&i.PlayerID,
@@ -392,25 +417,30 @@ func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (G
 
 const insertDeath = `-- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
-    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, historical)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        ?2, ?3, ?4, ?5, ?6,
+        ?7, ?8, ?9, ?10, ?11, ?12)
 `
 
 type InsertDeathParams struct {
-	PlayerID   string          `db:"player_id" json:"player_id"`
-	DiedAt     int64           `db:"died_at" json:"died_at"`
-	Cause      string          `db:"cause" json:"cause"`
-	Killer     string          `db:"killer" json:"killer"`
-	IsPvp      int64           `db:"is_pvp" json:"is_pvp"`
-	X          sql.NullFloat64 `db:"x" json:"x"`
-	Y          sql.NullFloat64 `db:"y" json:"y"`
-	Z          sql.NullFloat64 `db:"z" json:"z"`
-	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
-	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	TargetWorld sql.NullString  `db:"target_world" json:"target_world"`
+	PlayerID    string          `db:"player_id" json:"player_id"`
+	DiedAt      int64           `db:"died_at" json:"died_at"`
+	Cause       string          `db:"cause" json:"cause"`
+	Killer      string          `db:"killer" json:"killer"`
+	IsPvp       int64           `db:"is_pvp" json:"is_pvp"`
+	X           sql.NullFloat64 `db:"x" json:"x"`
+	Y           sql.NullFloat64 `db:"y" json:"y"`
+	Z           sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	Historical  int64           `db:"historical" json:"historical"`
 }
 
 func (q *Queries) InsertDeath(ctx context.Context, arg InsertDeathParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertDeath,
+		arg.TargetWorld,
 		arg.PlayerID,
 		arg.DiedAt,
 		arg.Cause,
@@ -421,6 +451,7 @@ func (q *Queries) InsertDeath(ctx context.Context, arg InsertDeathParams) (int64
 		arg.Z,
 		arg.SurvivedMs,
 		arg.HoursAlive,
+		arg.Historical,
 	)
 	if err != nil {
 		return 0, err
@@ -454,18 +485,21 @@ func (q *Queries) InsertServerPing(ctx context.Context, arg InsertServerPingPara
 
 const insertSkillEvent = `-- name: InsertSkillEvent :execrows
 INSERT OR IGNORE INTO skill_events (world_id, player_id, perk, level, ts)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        ?2, ?3, ?4, ?5)
 `
 
 type InsertSkillEventParams struct {
-	PlayerID string `db:"player_id" json:"player_id"`
-	Perk     string `db:"perk" json:"perk"`
-	Level    int64  `db:"level" json:"level"`
-	Ts       int64  `db:"ts" json:"ts"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	Perk        string         `db:"perk" json:"perk"`
+	Level       int64          `db:"level" json:"level"`
+	Ts          int64          `db:"ts" json:"ts"`
 }
 
 func (q *Queries) InsertSkillEvent(ctx context.Context, arg InsertSkillEventParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertSkillEvent,
+		arg.TargetWorld,
 		arg.PlayerID,
 		arg.Perk,
 		arg.Level,
@@ -1183,17 +1217,25 @@ func (q *Queries) ListSkillsForPlayerInWorld(ctx context.Context, arg ListSkills
 }
 
 const openSession = `-- name: OpenSession :execrows
-INSERT OR IGNORE INTO sessions (world_id, player_id, started_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?)
+INSERT OR IGNORE INTO sessions (world_id, player_id, started_at, archive_log, end_reason)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)), ?2, ?3,
+        ?4, CASE WHEN ?4 != '' THEN 'archive-unclosed' ELSE '' END)
 `
 
 type OpenSessionParams struct {
-	PlayerID  string `db:"player_id" json:"player_id"`
-	StartedAt int64  `db:"started_at" json:"started_at"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	StartedAt   int64          `db:"started_at" json:"started_at"`
+	ArchiveLog  string         `db:"archive_log" json:"archive_log"`
 }
 
 func (q *Queries) OpenSession(ctx context.Context, arg OpenSessionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, openSession, arg.PlayerID, arg.StartedAt)
+	result, err := q.db.ExecContext(ctx, openSession,
+		arg.TargetWorld,
+		arg.PlayerID,
+		arg.StartedAt,
+		arg.ArchiveLog,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1220,14 +1262,19 @@ UPDATE players SET
     session_count     = (SELECT COUNT(*) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
     total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
     death_count       = (SELECT COUNT(*) FROM deaths d WHERE d.world_id = players.world_id AND d.player_id = players.id)
-WHERE players.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND players.id = ?
+WHERE players.world_id = COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND players.id = ?2
 `
+
+type RecomputePlayerTotalsParams struct {
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	ID          string         `db:"id" json:"id"`
+}
 
 // Totals are derived from the session and death tables rather than
 // incremented in place, so a re-ingest or a corrected parse converges on the
 // right number instead of double-counting.
-func (q *Queries) RecomputePlayerTotals(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, recomputePlayerTotals, id)
+func (q *Queries) RecomputePlayerTotals(ctx context.Context, arg RecomputePlayerTotalsParams) error {
+	_, err := q.db.ExecContext(ctx, recomputePlayerTotals, arg.TargetWorld, arg.ID)
 	return err
 }
 
@@ -1251,28 +1298,31 @@ func (q *Queries) SetPlayerOnline(ctx context.Context, arg SetPlayerOnlineParams
 const upsertPlayer = `-- name: UpsertPlayer :exec
 
 INSERT INTO players (world_id, id, display_name, steam_id, first_seen_at, last_seen_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        ?2, ?3, ?4, ?5, ?6)
 ON CONFLICT (world_id, id) DO UPDATE SET
-    display_name = excluded.display_name,
-    steam_id     = CASE WHEN excluded.steam_id != '' THEN excluded.steam_id ELSE players.steam_id END,
+    first_seen_at = MIN(players.first_seen_at, excluded.first_seen_at),
+    display_name = CASE WHEN excluded.last_seen_at >= players.last_seen_at THEN excluded.display_name ELSE players.display_name END,
+    steam_id     = CASE WHEN excluded.steam_id != '' AND (players.steam_id = '' OR excluded.last_seen_at >= players.last_seen_at)
+                       THEN excluded.steam_id ELSE players.steam_id END,
     last_seen_at = MAX(players.last_seen_at, excluded.last_seen_at)
 `
 
 type UpsertPlayerParams struct {
-	ID          string `db:"id" json:"id"`
-	DisplayName string `db:"display_name" json:"display_name"`
-	SteamID     string `db:"steam_id" json:"steam_id"`
-	FirstSeenAt int64  `db:"first_seen_at" json:"first_seen_at"`
-	LastSeenAt  int64  `db:"last_seen_at" json:"last_seen_at"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	ID          string         `db:"id" json:"id"`
+	DisplayName string         `db:"display_name" json:"display_name"`
+	SteamID     string         `db:"steam_id" json:"steam_id"`
+	FirstSeenAt int64          `db:"first_seen_at" json:"first_seen_at"`
+	LastSeenAt  int64          `db:"last_seen_at" json:"last_seen_at"`
 }
 
 // Player roster, sessions, deaths, and skills.
 // NB: keep these comments ASCII (see events.sql).
-// first_seen_at is set once and never touched again. The ON CONFLICT clause
-// deliberately omits it: overwriting it would make every player look new on
-// every sync.
+// An archive can contain an earlier first sighting or a stale display name.
 func (q *Queries) UpsertPlayer(ctx context.Context, arg UpsertPlayerParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPlayer,
+		arg.TargetWorld,
 		arg.ID,
 		arg.DisplayName,
 		arg.SteamID,
@@ -1284,21 +1334,25 @@ func (q *Queries) UpsertPlayer(ctx context.Context, arg UpsertPlayerParams) erro
 
 const upsertSkillLevel = `-- name: UpsertSkillLevel :exec
 INSERT INTO skill_levels (world_id, player_id, perk, level, updated_at)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
+VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        ?2, ?3, ?4, ?5)
 ON CONFLICT (world_id, player_id, perk) DO UPDATE SET
     level      = excluded.level,
     updated_at = excluded.updated_at
+WHERE excluded.updated_at >= skill_levels.updated_at
 `
 
 type UpsertSkillLevelParams struct {
-	PlayerID  string `db:"player_id" json:"player_id"`
-	Perk      string `db:"perk" json:"perk"`
-	Level     int64  `db:"level" json:"level"`
-	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+	TargetWorld sql.NullString `db:"target_world" json:"target_world"`
+	PlayerID    string         `db:"player_id" json:"player_id"`
+	Perk        string         `db:"perk" json:"perk"`
+	Level       int64          `db:"level" json:"level"`
+	UpdatedAt   int64          `db:"updated_at" json:"updated_at"`
 }
 
 func (q *Queries) UpsertSkillLevel(ctx context.Context, arg UpsertSkillLevelParams) error {
 	_, err := q.db.ExecContext(ctx, upsertSkillLevel,
+		arg.TargetWorld,
 		arg.PlayerID,
 		arg.Perk,
 		arg.Level,

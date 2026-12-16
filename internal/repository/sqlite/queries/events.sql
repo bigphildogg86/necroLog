@@ -7,7 +7,8 @@
 -- re-reading a log file a no-op. The row count tells the caller whether this
 -- was genuinely new.
 INSERT OR IGNORE INTO events (world_id, ts, kind, actor, payload, source, source_ref)
-VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?, ?, ?);
+VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
+        sqlc.arg(ts), sqlc.arg(kind), sqlc.arg(actor), sqlc.arg(payload), sqlc.arg(source), sqlc.arg(source_ref));
 
 -- name: ListEvents :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref

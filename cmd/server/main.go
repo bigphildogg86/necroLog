@@ -162,6 +162,10 @@ func main() {
 	} else {
 		slog.Warn("log ingest disabled: FTP_HOST not set")
 	}
+	if cfg.Files.ArchiveImportRoot != "" {
+		importer := ingest.NewArchiveImporter(cfg.Files.ArchiveImportRoot, cfg.Files.TimeZone, store)
+		jobs.Register("archive-import", cfg.Files.ArchiveImportInterval, importer.Run)
+	}
 
 	// ── Obituaries ───────────────────────────────────────────────────────────
 	// This job announces deaths, whether or not it can write them up first.

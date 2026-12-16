@@ -19,6 +19,16 @@ type AppSetting struct {
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
 }
 
+type ArchiveImportFile struct {
+	WorldID       string `db:"world_id" json:"world_id"`
+	RelativePath  string `db:"relative_path" json:"relative_path"`
+	ByteOffset    int64  `db:"byte_offset" json:"byte_offset"`
+	PrefixSha256  string `db:"prefix_sha256" json:"prefix_sha256"`
+	ObservedSize  int64  `db:"observed_size" json:"observed_size"`
+	ObservedMtime int64  `db:"observed_mtime" json:"observed_mtime"`
+	ImportedAt    int64  `db:"imported_at" json:"imported_at"`
+}
+
 type Death struct {
 	ID         int64           `db:"id" json:"id"`
 	WorldID    string          `db:"world_id" json:"world_id"`
@@ -32,6 +42,7 @@ type Death struct {
 	Z          sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	Historical int64           `db:"historical" json:"historical"`
 }
 
 type Event struct {
@@ -138,6 +149,7 @@ type Session struct {
 	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
 	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
 	EndReason  string        `db:"end_reason" json:"end_reason"`
+	ArchiveLog string        `db:"archive_log" json:"archive_log"`
 }
 
 type SkillEvent struct {

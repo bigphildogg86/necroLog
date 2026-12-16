@@ -70,7 +70,7 @@ SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.died_at <= sqlc.arg(settled_before)
+WHERE d.historical = 0 AND d.died_at <= sqlc.arg(settled_before)
   AND d.died_at >= sqlc.arg(announce_after)
   AND (
       o.death_id IS NULL
@@ -94,7 +94,7 @@ INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
 SELECT d.world_id, d.id, 'skipped', sqlc.arg(reason), sqlc.arg(now)
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.died_at < sqlc.arg(announce_after)
+WHERE d.historical = 0 AND d.died_at < sqlc.arg(announce_after)
   AND (o.death_id IS NULL OR o.status = 'pending')
 ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = 'skipped',
@@ -181,3 +181,6 @@ ON CONFLICT (world_id, death_id) DO UPDATE SET
 -- regenerate action and by anyone applying a prompt change retroactively.
 DELETE FROM obituaries
 WHERE death_id = ?;
+
+-- name: IsHistoricalDeath :one
+SELECT historical FROM deaths WHERE id = ?;

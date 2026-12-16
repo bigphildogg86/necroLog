@@ -144,41 +144,53 @@ func (s *LogSyncer) syncFile(ctx context.Context, entry files.FileInfo, family l
 	}
 	// Persist offset 0 even if a truncated file has no complete lines yet.
 	consumed := lastNL + 1
-	return s.applyLines(ctx, family, offset, data[:consumed], sqlitedb.UpsertIngestFileParams{
+	checkpointUpdate := sqlitedb.UpsertIngestFileParams{
 		Name:        entry.Name,
 		Family:      string(family),
 		Size:        entry.Size,
 		ByteOffset:  offset + int64(consumed),
 		FirstSeenAt: firstSeen,
 		LastReadAt:  time.Now().UnixMilli(),
-	})
+	}
+	return s.store.applyLogLines(ctx, logProjection{}, s.loc, family, entry.Name, offset, data[:consumed],
+		func(q *sqlitedb.Queries) error { return q.UpsertIngestFile(ctx, checkpointUpdate) })
 }
 
-func (s *LogSyncer) applyLines(
-	ctx context.Context, family logs.Family, baseOffset int64, data []byte, checkpoint sqlitedb.UpsertIngestFileParams,
+// A historical projection always names its destination and records deaths
+// outside the announcement queue. The zero value projects into the live world.
+type logProjection struct {
+	archiveWorld sql.NullString
+}
+
+func (s *Store) applyLogLines(
+	ctx context.Context, projection logProjection, loc *time.Location, family logs.Family,
+	filename string, baseOffset int64, data []byte, saveCheckpoint func(*sqlitedb.Queries) error,
 ) (int, error) {
 	applied := 0
 
-	err := s.store.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
+	err := s.tx(ctx, func(q *sqlitedb.Queries, _ *sql.Tx) error {
 		lineStart := baseOffset
 		for line := range bytes.Lines(data) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			// The byte offset of the line within its file is what makes
 			// source_ref stable across replays.
-			ref := checkpoint.Name + ":" + strconv.FormatInt(lineStart, 10)
+			ref := filename + ":" + strconv.FormatInt(lineStart, 10)
 			lineStart += int64(len(line))
 
-			e, ok := logs.ParseLine(family, string(line[:len(line)-1]), s.loc)
+			e, ok := logs.ParseLine(family, string(line[:len(line)-1]), loc)
 			if !ok {
 				continue
 			}
 
-			n, err := s.applyEvent(ctx, q, tx, e, ref)
+			n, err := projection.applyEvent(ctx, q, e, filename, ref)
 			if err != nil {
 				return err
 			}
 			applied += n
 		}
-		if err := q.UpsertIngestFile(ctx, checkpoint); err != nil {
+		if err := saveCheckpoint(q); err != nil {
 			return fmt.Errorf("save checkpoint: %w", err)
 		}
 		return nil
@@ -191,8 +203,8 @@ func (s *LogSyncer) applyLines(
 }
 
 // applyEvent records one parsed line and updates the projections it affects.
-func (s *LogSyncer) applyEvent(
-	ctx context.Context, q *sqlitedb.Queries, tx *sql.Tx, e logs.Event, ref string,
+func (p logProjection) applyEvent(
+	ctx context.Context, q *sqlitedb.Queries, e logs.Event, filename, ref string,
 ) (int, error) {
 	if e.Name == "" {
 		return 0, nil
@@ -200,7 +212,24 @@ func (s *LogSyncer) applyEvent(
 	id := PlayerID(e.Name)
 	atMs := e.At.UnixMilli()
 
+	isNew, err := recordEvent(ctx, q, EventRecord{
+		ArchiveWorld: p.archiveWorld,
+		At:           e.At,
+		Kind:         e.Kind,
+		Actor:        id,
+		Source:       SourceLogs,
+		SourceRef:    ref,
+		Payload:      eventPayload(e),
+	})
+	if err != nil {
+		return 0, err
+	}
+	if !isNew {
+		return 0, nil // already applied on an earlier run
+	}
+
 	if err := q.UpsertPlayer(ctx, sqlitedb.UpsertPlayerParams{
+		TargetWorld: p.archiveWorld,
 		ID:          id,
 		DisplayName: e.Name,
 		SteamID:     e.SteamID,
@@ -210,27 +239,23 @@ func (s *LogSyncer) applyEvent(
 		return 0, fmt.Errorf("upsert player %s: %w", e.Name, err)
 	}
 
-	isNew, err := recordEvent(ctx, q, EventRecord{
-		At:        e.At,
-		Kind:      e.Kind,
-		Actor:     id,
-		Source:    SourceLogs,
-		SourceRef: ref,
-		Payload:   eventPayload(e),
-	})
-	if err != nil {
-		return 0, err
-	}
-	if !isNew {
-		return 0, nil // already applied on an earlier run
-	}
-
 	switch e.Kind {
 	case logs.KindPlayerConnected:
+		var archiveLog string
+		if p.archiveWorld.Valid {
+			archiveLog = filename
+		}
 		if _, err := q.OpenSession(ctx, sqlitedb.OpenSessionParams{
-			PlayerID: id, StartedAt: atMs,
+			TargetWorld: p.archiveWorld,
+			ArchiveLog:  archiveLog,
+			PlayerID:    id, StartedAt: atMs,
 		}); err != nil {
 			return 0, fmt.Errorf("open session: %w", err)
+		}
+		if p.archiveWorld.Valid {
+			if err := p.recomputePlayer(ctx, q, id); err != nil {
+				return 0, err
+			}
 		}
 
 	case logs.KindPlayerDisconnected:
@@ -238,36 +263,43 @@ func (s *LogSyncer) applyEvent(
 		// yesterday must not close the session the RCON poller opened this
 		// minute, which would record a negative duration.
 		sess, err := q.GetOpenSessionBefore(ctx, sqlitedb.GetOpenSessionBeforeParams{
-			PlayerID: id,
-			At:       atMs,
+			TargetWorld: p.archiveWorld,
+			LogName:     filename,
+			PlayerID:    id,
+			At:          atMs,
 		})
 		if err == nil {
 			if err := q.CloseSession(ctx, sqlitedb.CloseSessionParams{
-				EndedAt:   sql.NullInt64{Int64: atMs, Valid: true},
-				EndReason: "disconnect",
-				ID:        sess.ID,
+				TargetWorld: p.archiveWorld,
+				EndedAt:     sql.NullInt64{Int64: atMs, Valid: true},
+				EndReason:   "disconnect",
+				ID:          sess.ID,
 			}); err != nil {
 				return 0, fmt.Errorf("close session: %w", err)
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return 0, fmt.Errorf("get open session: %w", err)
 		}
-		if err := q.RecomputePlayerTotals(ctx, id); err != nil {
+		if err := p.recomputePlayer(ctx, q, id); err != nil {
 			return 0, err
 		}
 
 	case logs.KindPlayerDied:
-		if err := s.applyDeath(ctx, q, e, id, atMs); err != nil {
+		if err := p.applyDeath(ctx, q, e, id, atMs); err != nil {
 			return 0, err
 		}
 
 	case logs.KindSkillSnapshot:
-		if err := s.applySkills(ctx, q, e, id, atMs); err != nil {
+		if err := p.applySkills(ctx, q, e, id, atMs); err != nil {
 			return 0, err
 		}
 	}
 
 	return 1, nil
+}
+
+func (p logProjection) recomputePlayer(ctx context.Context, q *sqlitedb.Queries, id string) error {
+	return q.RecomputePlayerTotals(ctx, sqlitedb.RecomputePlayerTotalsParams{TargetWorld: p.archiveWorld, ID: id})
 }
 
 // DeathMergeWindow is how far apart two death records for the same player can
@@ -300,7 +332,7 @@ const DeathMergeWindow = 10 * time.Second
 //
 // The deaths table is the queue. It is durable, written in this transaction,
 // and itself derivable from events.
-func (s *LogSyncer) applyDeath(
+func (p logProjection) applyDeath(
 	ctx context.Context, q *sqlitedb.Queries, e logs.Event, id string, atMs int64,
 ) error {
 	isPvP := e.Fields["pvp"] == "true"
@@ -324,9 +356,10 @@ func (s *LogSyncer) applyDeath(
 	// seconds apart. Merge into whichever record landed first rather than
 	// inserting a second obituary.
 	existing, err := q.FindDeathNear(ctx, sqlitedb.FindDeathNearParams{
-		PlayerID: id,
-		FromTs:   atMs - DeathMergeWindow.Milliseconds(),
-		ToTs:     atMs + DeathMergeWindow.Milliseconds(),
+		TargetWorld: p.archiveWorld,
+		PlayerID:    id,
+		FromTs:      atMs - DeathMergeWindow.Milliseconds(),
+		ToTs:        atMs + DeathMergeWindow.Milliseconds(),
 	})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("find death: %w", err)
@@ -334,15 +367,16 @@ func (s *LogSyncer) applyDeath(
 
 	if err == nil {
 		if err := q.EnrichDeath(ctx, sqlitedb.EnrichDeathParams{
-			Cause:      e.Fields["cause"],
-			Killer:     e.Fields["killer"],
-			IsPvp:      boolInt(isPvP),
-			X:          nullFloat(x),
-			Y:          nullFloat(y),
-			Z:          nullFloat(z),
-			SurvivedMs: nullInt(survivedMs),
-			HoursAlive: nullFloat(hoursAlive),
-			ID:         existing.ID,
+			TargetWorld: p.archiveWorld,
+			Cause:       e.Fields["cause"],
+			Killer:      e.Fields["killer"],
+			IsPvp:       boolInt(isPvP),
+			X:           nullFloat(x),
+			Y:           nullFloat(y),
+			Z:           nullFloat(z),
+			SurvivedMs:  nullInt(survivedMs),
+			HoursAlive:  nullFloat(hoursAlive),
+			ID:          existing.ID,
 		}); err != nil {
 			return fmt.Errorf("enrich death: %w", err)
 		}
@@ -352,57 +386,51 @@ func (s *LogSyncer) applyDeath(
 	}
 
 	if _, err := q.InsertDeath(ctx, sqlitedb.InsertDeathParams{
-		PlayerID:   id,
-		DiedAt:     atMs,
-		Cause:      e.Fields["cause"],
-		Killer:     e.Fields["killer"],
-		IsPvp:      boolInt(isPvP),
-		X:          nullFloat(x),
-		Y:          nullFloat(y),
-		Z:          nullFloat(z),
-		SurvivedMs: nullInt(survivedMs),
-		HoursAlive: nullFloat(hoursAlive),
+		TargetWorld: p.archiveWorld,
+		Historical:  boolInt(p.archiveWorld.Valid),
+		PlayerID:    id,
+		DiedAt:      atMs,
+		Cause:       e.Fields["cause"],
+		Killer:      e.Fields["killer"],
+		IsPvp:       boolInt(isPvP),
+		X:           nullFloat(x),
+		Y:           nullFloat(y),
+		Z:           nullFloat(z),
+		SurvivedMs:  nullInt(survivedMs),
+		HoursAlive:  nullFloat(hoursAlive),
 	}); err != nil {
 		return fmt.Errorf("insert death: %w", err)
 	}
-	return q.RecomputePlayerTotals(ctx, id)
+	return p.recomputePlayer(ctx, q, id)
 }
 
-// applySkills writes the current levels and records a skill_event for each
-// perk that actually changed.
+// applySkills writes the latest levels and records observed skill levels.
 //
 // Skills are only logged as full snapshots at login and character creation
 // (see docs/DATA-SOURCES.md), so "leveled up" has to be derived by diffing
 // against what we last stored.
-func (s *LogSyncer) applySkills(
+func (p logProjection) applySkills(
 	ctx context.Context, q *sqlitedb.Queries, e logs.Event, id string, atMs int64,
 ) error {
 	for perk, level := range e.Skills {
-		prior, err := q.GetSkillLevel(ctx, sqlitedb.GetSkillLevelParams{PlayerID: id, Perk: perk})
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			// First time we've seen this perk. Only record an event if it is
-			// above zero, or a new player's 35 zeroed perks would each
-			// produce a "level up".
-			if level > 0 {
-				if _, err := q.InsertSkillEvent(ctx, sqlitedb.InsertSkillEventParams{
-					PlayerID: id, Perk: perk, Level: int64(level), Ts: atMs,
-				}); err != nil {
-					return fmt.Errorf("insert skill event: %w", err)
-				}
-			}
-		case err != nil:
+		prior, err := q.GetSkillLevel(ctx, sqlitedb.GetSkillLevelParams{TargetWorld: p.archiveWorld, PlayerID: id, Perk: perk})
+		noLevel := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !noLevel {
 			return fmt.Errorf("get skill level: %w", err)
-		case int64(level) > prior.Level:
+		}
+		// A later snapshot cannot tell us if this historical level was an
+		// increase. Keep the positive observation with its actual timestamp.
+		olderArchive := p.archiveWorld.Valid && prior.UpdatedAt > atMs
+		if level > 0 && (noLevel || olderArchive || int64(level) > prior.Level) {
 			if _, err := q.InsertSkillEvent(ctx, sqlitedb.InsertSkillEventParams{
-				PlayerID: id, Perk: perk, Level: int64(level), Ts: atMs,
+				TargetWorld: p.archiveWorld, PlayerID: id, Perk: perk, Level: int64(level), Ts: atMs,
 			}); err != nil {
 				return fmt.Errorf("insert skill event: %w", err)
 			}
 		}
 
 		if err := q.UpsertSkillLevel(ctx, sqlitedb.UpsertSkillLevelParams{
-			PlayerID: id, Perk: perk, Level: int64(level), UpdatedAt: atMs,
+			TargetWorld: p.archiveWorld, PlayerID: id, Perk: perk, Level: int64(level), UpdatedAt: atMs,
 		}); err != nil {
 			return fmt.Errorf("upsert skill level: %w", err)
 		}

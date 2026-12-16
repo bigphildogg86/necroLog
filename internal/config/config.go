@@ -19,6 +19,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/Dmetrikx/necrolog/internal/llm"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 // Config is the whole application configuration, grouped by subsystem.
@@ -112,6 +113,9 @@ type Files struct {
 	ArchiveExclude []string
 
 	ArchiveInterval time.Duration // <= 0 disables the scheduled archive (manual only)
+
+	ArchiveImportRoot     string        // empty disables historical import
+	ArchiveImportInterval time.Duration // zero is manual only
 }
 
 // Enabled reports whether log ingest should run.
@@ -345,9 +349,11 @@ func Load() (*Config, error) {
 			TimeZone:      logTZ,
 			SyncInterval:  dur("LOG_SYNC_INTERVAL", 5*time.Minute),
 
-			ArchiveDir:      str("LOG_ARCHIVE_DIR", ""),
-			ArchiveExclude:  splitCSV(str("LOG_ARCHIVE_EXCLUDE", "DebugLog-server")),
-			ArchiveInterval: dur("LOG_ARCHIVE_INTERVAL", 6*time.Hour),
+			ArchiveDir:            str("LOG_ARCHIVE_DIR", ""),
+			ArchiveExclude:        splitCSV(str("LOG_ARCHIVE_EXCLUDE", "DebugLog-server")),
+			ArchiveInterval:       dur("LOG_ARCHIVE_INTERVAL", 6*time.Hour),
+			ArchiveImportRoot:     str("PZ_ARCHIVE_IMPORT_ROOT", ""),
+			ArchiveImportInterval: dur("PZ_ARCHIVE_IMPORT_INTERVAL", 0),
 		},
 		Notify: Notify{
 			DrainInterval:     dur("NOTIFY_DRAIN_INTERVAL", 30*time.Second),
@@ -395,7 +401,7 @@ func (c *Config) validate() []error {
 	if c.Server.Env != "development" && c.Server.Env != "production" {
 		errs = append(errs, fmt.Errorf("ENV: %q must be \"development\" or \"production\"", c.Server.Env))
 	}
-	if !validWorldID(c.World.ID) {
+	if !repository.ValidWorldID(c.World.ID) {
 		errs = append(errs, fmt.Errorf(
 			"PZ_WORLD_ID: %q must be 1-64 ASCII letters, numbers, dots, underscores, or hyphens",
 			c.World.ID))
@@ -451,6 +457,12 @@ func (c *Config) validate() []error {
 	case "remote":
 	default:
 		errs = append(errs, fmt.Errorf("PZ_LOG_SOURCE: %q must be \"remote\" or \"local\"", c.Files.Source))
+	}
+	if c.Files.ArchiveImportRoot != "" && !filepath.IsAbs(c.Files.ArchiveImportRoot) {
+		errs = append(errs, fmt.Errorf("PZ_ARCHIVE_IMPORT_ROOT must be an absolute path"))
+	}
+	if c.Files.ArchiveImportInterval < 0 || (c.Files.ArchiveImportRoot == "" && c.Files.ArchiveImportInterval > 0) {
+		errs = append(errs, fmt.Errorf("PZ_ARCHIVE_IMPORT_INTERVAL must be nonnegative and requires an archive root when positive"))
 	}
 
 	if c.Files.Source == "remote" && c.Files.Enabled() {
@@ -516,19 +528,6 @@ func (c *Config) validate() []error {
 	}
 
 	return errs
-}
-
-func validWorldID(id string) bool {
-	if len(id) < 1 || len(id) > 64 {
-		return false
-	}
-	for _, r := range id {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
-			(r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
-			return false
-		}
-	}
-	return true
 }
 
 // obituaryKeyEnv maps a provider to the environment variable holding its key.

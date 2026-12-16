@@ -100,6 +100,7 @@ The ones most likely to bite:
 | `PZ_LOG_TZ` | Log lines carry no UTC offset. A wrong value shifts the whole timeline with no parse error. `UTC` is right for IndifferentBroccoli. |
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
 | `PZ_LOG_SOURCE` / `PZ_LOCAL_LOG_ROOT` | Set `local` and an absolute log directory to opt in. The default `remote` uses the existing FTP/SFTP settings. |
+| `PZ_ARCHIVE_IMPORT_ROOT` / `PZ_ARCHIVE_IMPORT_INTERVAL` | Import a world-organized archive separately from live ingestion. Leave the root empty to disable it. The default interval is manual only. |
 | `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
 | `PUBLIC_BASE_URL` | Without it, Discord embeds drop their links rather than shipping broken ones. |
 | `OBITUARY_PROVIDER` | `anthropic`, `xai`, or keyless local `ollama`. Cloud providers read their own key. |

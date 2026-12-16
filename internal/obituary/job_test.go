@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,6 +147,39 @@ func TestRunIsIdempotent(t *testing.T) {
 	}
 	if got := count(t, db, `SELECT COUNT(*) FROM notifications`); got != 1 {
 		t.Errorf("%d notifications after 3 runs, want 1", got)
+	}
+}
+
+func TestFreshArchiveDeathNeverEnqueuesAnAnnouncement(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	root := t.TempDir()
+	startup := filepath.Join(root, "FirstLive", "2026-12-16T01-37-48")
+	if err := os.MkdirAll(startup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Minute)
+	line := "[" + at.Format("02-01-06 15:04:05.000") + "] user Bob died at (10,20,0) (non pvp).\n"
+	if err := os.WriteFile(filepath.Join(startup, "2026-12-16_01-37_user.txt"), []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outbox := notify.NewOutbox(db, nil)
+	if err := ingest.NewArchiveImporter(root, time.UTC, ingest.NewStore(db, outbox)).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM deaths WHERE world_id = 'FirstLive'"); n != 1 {
+		t.Fatalf("archive deaths = %d, want 1", n)
+	}
+	// The previous binary ignores deaths.historical and relies on this row.
+	if n := count(t, db, "SELECT COUNT(*) FROM obituaries WHERE world_id = 'FirstLive' AND status = 'skipped'"); n != 1 {
+		t.Fatalf("archive death is missing its durable obituary skip: %d", n)
+	}
+	model := &fakeProvider{text: "This would be announced for a live death."}
+	if err := newJob(t, db, model, Options{}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM notifications"); n != 0 || model.calls != 0 {
+		t.Fatalf("archive death caused %d outbox rows and %d model calls", n, model.calls)
 	}
 }
 

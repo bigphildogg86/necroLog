@@ -1,0 +1,11 @@
+services:
+  necrolog:
+    environment:
+      PZ_ARCHIVE_IMPORT_ROOT: /pz-archive
+    volumes:
+      - type: bind
+        source: ${PZ_ARCHIVE_HOST_DIR:?Set PZ_ARCHIVE_HOST_DIR to the world-organized Zomboid log archive}
+        target: /pz-archive
+        read_only: true
+        bind:
+          create_host_path: false

@@ -245,13 +245,24 @@ func (q *Queries) InsertPersona(ctx context.Context, arg InsertPersonaParams) (P
 	return i, err
 }
 
+const isHistoricalDeath = `-- name: IsHistoricalDeath :one
+SELECT historical FROM deaths WHERE id = ?
+`
+
+func (q *Queries) IsHistoricalDeath(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isHistoricalDeath, id)
+	var historical int64
+	err := row.Scan(&historical)
+	return historical, err
+}
+
 const listDeathsAwaitingObituary = `-- name: ListDeathsAwaitingObituary :many
 SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.died_at <= ?1
+WHERE d.historical = 0 AND d.died_at <= ?1
   AND d.died_at >= ?2
   AND (
       o.death_id IS NULL
@@ -456,7 +467,7 @@ INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
 SELECT d.world_id, d.id, 'skipped', ?1, ?2
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.died_at < ?3
+WHERE d.historical = 0 AND d.died_at < ?3
   AND (o.death_id IS NULL OR o.status = 'pending')
 ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = 'skipped',

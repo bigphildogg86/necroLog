@@ -137,8 +137,51 @@ Zomboid's timestamped log filenames distinguish server startups. Reusing a
 filename for unrelated content can cause records at already-seen offsets to
 be skipped. When changing saves, select the corresponding `PZ_WORLD_ID` and
 ensure the mounted directory contains that save's logs before restarting
-necroLog. The historical archive is handled separately, so leave
-`LOG_ARCHIVE_DIR` empty in local mode.
+necroLog. Leave `LOG_ARCHIVE_DIR` empty in local mode.
+
+### Import the historical archive
+
+Back up SQLite before starting an image with migration 0006 or importing logs
+into an existing database. To roll back to an older image, restore that
+pre-upgrade backup before starting it. This also rolls back the archive data
+and any other records added after the backup.
+
+Set the archive host path in necroLog's `.env`. This example also sets the
+time zone used by the game server that generated the archived logs.
+
+```dotenv
+PZ_ARCHIVE_HOST_DIR=/home/phil/docker/zomboid-log-archive
+PZ_ARCHIVE_IMPORT_INTERVAL=0s
+PZ_LOG_TZ=Europe/Berlin
+```
+
+Include the archive override alongside the base file. Add
+`-f compose.debian.local-logs.yml` as well if you also use live local logs.
+
+```bash
+docker compose -f compose.debian.yml -f compose.debian.archive-import.yml config --quiet
+docker compose -f compose.debian.yml -f compose.debian.archive-import.yml up -d --build
+```
+
+The override mounts the archive read-only. Without Compose, set the absolute
+`PZ_ARCHIVE_IMPORT_ROOT` visible to necroLog. The importer reads
+`<world>/<startup>/*_user.txt` and `*_PerkLog.txt`, including copies in
+`logs_*` folders inside a startup. World folder names are case-sensitive IDs
+such as `FirstLive` and `servertest`. Set the live `PZ_WORLD_ID` to the
+matching folder name so overlapping live records can be deduplicated.
+
+On **System**, run **archive-import** and check **Ingest history** for the
+batch's event count. A second run on the same unchanged archive reports zero
+new events. Historical deaths never trigger an obituary or Discord delivery.
+To inspect a world other than the active one, use the existing read API, for
+example `/api/players?world=servertest`.
+
+Progress commits with each batch. An incomplete final line stays pending
+until it is completed. If previously imported bytes were edited or truncated,
+the job reports the affected file and preserves its checkpoint. Restore the
+original archived copy before rerunning. If a file conflicts with the live
+event at the same filename and byte offset, first check that the log belongs
+to the correct world and that both sources use the same `PZ_LOG_TZ`.
 
 ## 3. Validate and start
 
