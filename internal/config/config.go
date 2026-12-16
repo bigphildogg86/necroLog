@@ -73,7 +73,8 @@ type Server struct {
 	// (see internal/api/auth.go). Empty disables auth entirely, which is the
 	// default for local development. Set via `fly secrets set` in
 	// production — never in fly.toml [env].
-	DashboardPassword string
+	DashboardPassword  string
+	DashboardGuestView bool
 
 	// PublicBaseURL is the absolute origin the dashboard is reachable at,
 	// used to build links in outbound notifications. Trailing slash trimmed.
@@ -346,11 +347,12 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Server: Server{
-			Port:              str("PORT", "8080"),
-			DatabasePath:      str("DATABASE_PATH", "necrolog.db"),
-			Env:               str("ENV", "development"),
-			DashboardPassword: str("DASHBOARD_PASSWORD", ""),
-			PublicBaseURL:     strings.TrimRight(str("PUBLIC_BASE_URL", ""), "/"),
+			Port:               str("PORT", "8080"),
+			DatabasePath:       str("DATABASE_PATH", "necrolog.db"),
+			Env:                str("ENV", "development"),
+			DashboardPassword:  str("DASHBOARD_PASSWORD", ""),
+			DashboardGuestView: boolean("DASHBOARD_GUEST_VIEW", false),
+			PublicBaseURL:      strings.TrimRight(str("PUBLIC_BASE_URL", ""), "/"),
 		},
 		World: World{
 			ID:   str("PZ_WORLD_ID", "default"),
@@ -503,6 +505,9 @@ func Load() (*Config, error) {
 // or misbehave at the first tick.
 func (c *Config) validate() []error {
 	var errs []error
+	if c.Server.DashboardGuestView && strings.TrimSpace(c.Server.DashboardPassword) == "" {
+		errs = append(errs, errors.New("DASHBOARD_GUEST_VIEW requires DASHBOARD_PASSWORD for admin access"))
+	}
 
 	if c.TelemetryRoot != "" && (!filepath.IsAbs(c.TelemetryRoot) || c.TelemetryMaxAge <= 0) {
 		errs = append(errs, errors.New("world telemetry requires an absolute root and positive max age"))

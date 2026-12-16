@@ -13,7 +13,7 @@ import (
 func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	for _, k := range []string{
-		"PORT", "DATABASE_PATH", "ENV", "DASHBOARD_PASSWORD", "PUBLIC_BASE_URL",
+		"PORT", "DATABASE_PATH", "ENV", "DASHBOARD_PASSWORD", "DASHBOARD_GUEST_VIEW", "PUBLIC_BASE_URL",
 		"PZ_WORLD_ID", "PZ_WORLD_NAME",
 		"PZ_MOVEMENT_MAP_ENABLED",
 		"PZ_BASEMAP_PYRAMID", "PZ_BASEMAP_WORLDS",
@@ -39,6 +39,16 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		t.Setenv(k, v)
 	}
 	return Load()
+}
+
+func TestLoadGuestViewRequiresDashboardPassword(t *testing.T) {
+	if _, err := loadWith(t, map[string]string{"DASHBOARD_GUEST_VIEW": "true"}); err == nil || !strings.Contains(err.Error(), "requires DASHBOARD_PASSWORD") {
+		t.Fatalf("guest view without a dashboard password returned %v", err)
+	}
+	cfg, err := loadWith(t, map[string]string{"DASHBOARD_GUEST_VIEW": "true", "DASHBOARD_PASSWORD": "test-password"})
+	if err != nil || !cfg.Server.DashboardGuestView {
+		t.Fatalf("could not enable guest view: %v", err)
+	}
 }
 
 func TestLoad_DiscordBotEnablesDailyDeliveryWithoutWebhook(t *testing.T) {

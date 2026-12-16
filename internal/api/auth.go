@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -85,14 +86,45 @@ func (s *SessionStore) Revoke(token string) {
 type AuthConfig struct {
 	Password   string // empty disables auth entirely
 	Production bool   // sets Secure on the session cookie
+	GuestView  bool
 }
 
 func (c AuthConfig) enabled() bool {
-	return c.Password != ""
+	return c.Password != "" || c.GuestView
 }
 
 func (c AuthConfig) checkPassword(candidate string) bool {
-	return subtle.ConstantTimeCompare([]byte(candidate), []byte(c.Password)) == 1
+	return c.Password != "" && subtle.ConstantTimeCompare([]byte(candidate), []byte(c.Password)) == 1
+}
+
+func (c AuthConfig) authenticated(r *http.Request, store *SessionStore) bool {
+	if !c.enabled() {
+		return true
+	}
+	cookie, err := r.Cookie(sessionCookie)
+	return err == nil && store.Valid(cookie.Value)
+}
+
+type guestRequestKey struct{}
+
+func guestRequest(r *http.Request) bool {
+	return r.Context().Value(guestRequestKey{}) == true
+}
+
+// AllowGuestReads is used only on the dashboard's explicit read allowlist.
+func AllowGuestReads(cfg AuthConfig, store *SessionStore) func(http.Handler) http.Handler {
+	if !cfg.GuestView {
+		return RequireAuth(cfg, store)
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "private, no-store")
+			if !cfg.authenticated(r, store) {
+				r = r.WithContext(context.WithValue(r.Context(), guestRequestKey{}, true))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // RequireAuth guards routes behind a single shared password. With no
@@ -104,12 +136,10 @@ func (c AuthConfig) checkPassword(candidate string) bool {
 func RequireAuth(cfg AuthConfig, store *SessionStore) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !cfg.enabled() {
-				next.ServeHTTP(w, r)
-				return
+			if cfg.enabled() {
+				w.Header().Set("Cache-Control", "private, no-store")
 			}
-			cookie, err := r.Cookie(sessionCookie)
-			if err != nil || !store.Valid(cookie.Value) {
+			if !cfg.authenticated(r, store) {
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}

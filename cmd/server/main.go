@@ -283,6 +283,7 @@ func main() {
 	authCfg := api.AuthConfig{
 		Password:   cfg.Server.DashboardPassword,
 		Production: !cfg.IsDevelopment(),
+		GuestView:  cfg.Server.DashboardGuestView,
 	}
 	sessions := api.NewSessionStore()
 	authHandler := api.NewAuthHandler(authCfg, sessions)

@@ -21,7 +21,7 @@ export default function ActivityPage() {
   const [offset, setOffset] = useState(0)
   const [kind, setKind] = useState('')
   const { data, loading, error } = useFetch(
-    () => necrologApi.events(PAGE_SIZE, offset, kind || undefined, worldId),
+    () => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, worldId),
     [offset, kind, worldId],
   )
 
@@ -33,7 +33,7 @@ export default function ActivityPage() {
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>Activity</h1>
-          <p className={styles.subtitle}>Raw event log — everything ingested, in order</p>
+          <p className={styles.subtitle}>Recorded events for the selected world</p>
         </div>
         <div>
           {KINDS.map((k) => (

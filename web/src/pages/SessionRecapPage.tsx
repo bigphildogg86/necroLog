@@ -18,7 +18,7 @@ function todayLocal() {
     .map((part) => String(part).padStart(2, '0')).join('-')
 }
 
-export default function SessionRecapPage() {
+export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
   const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
   const [kind, setKind] = useState<ReportKind>('session-recap')
@@ -76,11 +76,11 @@ export default function SessionRecapPage() {
 
   return <div className={shared.page}>
     <header>
-      <h1 className={shared.pageTitle}>{reportNames[kind]} preview</h1>
+      <h1 className={shared.pageTitle}>{canAdmin ? `${reportNames[kind]} preview` : 'Saved reports'}</h1>
       {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
     </header>
-    {!recapPreview && !loadingWorld && <p className={shared.empty}>Session recap preview is disabled.</p>}
-    {recapPreview && world && <form className={`${shared.card} ${shared.stack}`} onSubmit={submit}>
+    {!recapPreview && !loadingWorld && <p className={shared.empty}>Reports are disabled.</p>}
+    {canAdmin && recapPreview && world && <form className={`${shared.card} ${shared.stack}`} onSubmit={submit}>
       <div className={shared.formGrid}>
         <label className={shared.field}>
           <span className={shared.label}>Report type</span>
@@ -148,7 +148,7 @@ export default function SessionRecapPage() {
     </div>}
     {recapPreview && world && <section className={`${shared.card} ${shared.stack}`} aria-label="Saved reports">
       <div className={shared.actions}>
-        <h2 className={shared.sectionTitle}>Saved reports</h2>
+        {canAdmin && <h2 className={shared.sectionTitle}>Saved reports</h2>}
         <button type="button" className={`${shared.button} ${shared.buttonGhost}`} onClick={loadSaved} disabled={loadingSaved}>
           {saved ? 'Refresh saved reports' : 'Load saved reports'}
         </button>
@@ -160,7 +160,7 @@ export default function SessionRecapPage() {
         <p className={shared.hint}>{record.kind === 'daily-obituaries' ? 'Recorded obituaries' :
           record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
         <p className={shared.prose}>{record.body}</p>
-        <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>
+        {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>}
       </details>)}
     </section>}
   </div>

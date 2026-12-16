@@ -23,12 +23,13 @@ const (
 
 // DashboardHandler serves the read side of the dashboard.
 type DashboardHandler struct {
+	db            *sql.DB
 	q             *sqlitedb.Queries
 	activeWorldID string
 }
 
 func NewDashboardHandler(db *sql.DB, activeWorldID string) *DashboardHandler {
-	return &DashboardHandler{q: sqlitedb.New(db), activeWorldID: activeWorldID}
+	return &DashboardHandler{db: db, q: sqlitedb.New(db), activeWorldID: activeWorldID}
 }
 
 func (h *DashboardHandler) requestedWorld(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -114,7 +115,7 @@ func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) 
 	if ping.LatencyMs.Valid {
 		resp["latency_ms"] = ping.LatencyMs.Int64
 	}
-	if ping.Error != "" {
+	if ping.Error != "" && !guestRequest(r) {
 		resp["error"] = ping.Error
 	}
 
@@ -193,7 +194,7 @@ func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]map[string]any, 0, len(rows))
 	for _, p := range rows {
-		items = append(items, playerJSON(p))
+		items = append(items, playerJSON(p, guestRequest(r)))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
@@ -266,7 +267,7 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"player":   playerJSON(p),
+		"player":   playerJSON(p, guestRequest(r)),
 		"sessions": sessionItems,
 		"skills":   skillItems,
 		"deaths":   deathItems,
@@ -389,12 +390,11 @@ func (h *DashboardHandler) IngestRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func playerJSON(p sqlitedb.Player) map[string]any {
-	return map[string]any{
+func playerJSON(p sqlitedb.Player, guest bool) map[string]any {
+	item := map[string]any{
 		"world_id":          p.WorldID,
 		"id":                p.ID,
 		"display_name":      p.DisplayName,
-		"steam_id":          p.SteamID,
 		"first_seen_at":     p.FirstSeenAt,
 		"last_seen_at":      p.LastSeenAt,
 		"total_playtime_ms": p.TotalPlaytimeMs,
@@ -402,6 +402,10 @@ func playerJSON(p sqlitedb.Player) map[string]any {
 		"death_count":       p.DeathCount,
 		"online":            p.Online == 1,
 	}
+	if !guest {
+		item["steam_id"] = p.SteamID
+	}
+	return item
 }
 
 // deathJSON shapes one death for the API.

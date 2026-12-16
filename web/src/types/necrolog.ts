@@ -42,7 +42,7 @@ export interface ServerPing {
 export interface Player {
   id: string
   display_name: string
-  steam_id: string
+  steam_id?: string
   first_seen_at: Millis
   last_seen_at: Millis
   total_playtime_ms: number

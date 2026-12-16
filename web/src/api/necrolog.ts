@@ -43,8 +43,8 @@ export const necrologApi = {
 
   deaths: (limit = 50, offset = 0, world?: string) =>
     api.get<Page<Death>>(`/deaths${query(world, pageParams(limit, offset))}`),
-  events: (limit = 50, offset = 0, kind?: string, world?: string) =>
-    api.get<Page<EventRow>>(`/events${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
+  activity: (limit = 50, offset = 0, kind?: string, world?: string) =>
+    api.get<Page<Pick<EventRow, 'id' | 'ts' | 'kind' | 'actor' | 'source'>>>(`/activity${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
 
   ingestRuns: () => api.get<IngestRun[]>('/ingest/runs'),
 }

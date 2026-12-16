@@ -18,19 +18,16 @@ func NewAuthHandler(cfg AuthConfig, store *SessionStore) *AuthHandler {
 // Me tells the SPA whether auth is required and whether this request is
 // already authenticated. Always accessible, unauthenticated.
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
-	authenticated := !h.cfg.enabled()
-	if h.cfg.enabled() {
-		if cookie, err := r.Cookie(sessionCookie); err == nil {
-			authenticated = h.store.Valid(cookie.Value)
-		}
-	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]bool{
 		"auth_required": h.cfg.enabled(),
-		"authenticated": authenticated,
+		"authenticated": h.cfg.authenticated(r, h.store),
+		"guest_view": h.cfg.GuestView,
 	})
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if !h.cfg.enabled() {
 		writeJSON(w, http.StatusOK, map[string]bool{"authenticated": true})
 		return

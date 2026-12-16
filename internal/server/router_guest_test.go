@@ -1,0 +1,102 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Dmetrikx/necrolog/internal/api"
+	"github.com/Dmetrikx/necrolog/internal/report"
+	"github.com/Dmetrikx/necrolog/internal/repository"
+)
+
+func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
+	db, err := repository.Open(filepath.Join(t.TempDir(), "guest.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := repository.Migrate(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`INSERT INTO players(id,display_name,steam_id,first_seen_at,last_seen_at) VALUES ('sam','Sam','private-steam-id',1,2)`,
+		`INSERT INTO server_pings(world_id,ts,online,player_count,error) VALUES ('default',1,0,0,'private-upstream-error')`,
+		`INSERT INTO reports(world_id,kind,period_end,period_start,facts_json,prompt_version,system_prompt,max_tokens,provider,model,status,body)
+		  VALUES ('default','session-recap',3,2,'private-report-facts',1,'private-system-prompt',10,'ollama','test','ready','Shared recap')`,
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeRouter := func(cfg api.AuthConfig) http.Handler {
+		sessions := api.NewSessionStore()
+		dashboard := api.NewDashboardHandler(db, "default")
+		return NewRouter(Deps{
+			Auth: cfg, Sessions: sessions, AuthHandler: api.NewAuthHandler(cfg, sessions),
+			Dashboard: dashboard, OpsHandler: &api.OpsHandler{}, Testing: &api.TestHandler{},
+			Worlds: api.NewWorldHandler(db, api.WorldFeatures{}), Personas: &api.PersonaHandler{},
+			Recap: api.NewRecapHandler(dashboard, report.New(db, nil, nil, nil), nil, nil),
+			OllamaSettings: &api.OllamaSettingsHandler{},
+		})
+	}
+	router := makeRouter(api.AuthConfig{Password: "test-password", GuestView: true})
+	var session *http.Cookie
+	request := func(router http.Handler, method, path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if session != nil {
+			req.AddCookie(session)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		return rec
+	}
+	for _, path := range []string{"/api/stats", "/api/worlds", "/api/activity", "/api/deaths", "/api/server/history"} {
+		request(router, http.MethodGet, path, "", http.StatusOK)
+	}
+	for path, private := range map[string]string{
+		"/api/players": "private-steam-id", "/api/players/sam": "private-steam-id",
+		"/api/server/status": "private-upstream-error", "/api/reports/history": "private-report-facts",
+	} {
+		rec := request(router, http.MethodGet, path, "", http.StatusOK)
+		if strings.Contains(rec.Body.String(), private) || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("guest response for %s contains private or cacheable data", path)
+		}
+	}
+	for _, route := range [][2]string{
+		{"GET", "/api/version"}, {"GET", "/api/jobs"}, {"POST", "/api/jobs/log-sync/run"},
+		{"GET", "/api/ingest/runs"}, {"GET", "/api/events"}, {"GET", "/api/personas"},
+		{"POST", "/api/personas"}, {"PUT", "/api/personas/1"}, {"DELETE", "/api/personas/1"},
+		{"POST", "/api/personas/1/activate"}, {"GET", "/api/settings/ollama"}, {"PUT", "/api/settings/ollama"},
+		{"DELETE", "/api/settings/ollama"}, {"GET", "/api/test/config"}, {"POST", "/api/test/ping"},
+		{"POST", "/api/test/obituary"}, {"POST", "/api/reports/session-recap/preview"},
+		{"POST", "/api/deaths/1/obituary/regenerate"},
+	} {
+		request(router, route[0], route[1], `{}`, http.StatusUnauthorized)
+	}
+	legacy := makeRouter(api.AuthConfig{Password: "test-password"})
+	request(legacy, "GET", "/api/activity", "", http.StatusUnauthorized)
+	login := request(router, "POST", "/api/login", `{"password":"test-password"}`, http.StatusOK)
+	session = login.Result().Cookies()[0]
+	admin := request(router, "GET", "/api/version", "", http.StatusOK)
+	if !strings.Contains(admin.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("admin response is cacheable")
+	}
+	for path, private := range map[string]string{
+		"/api/players/sam": "private-steam-id", "/api/server/status": "private-upstream-error",
+		"/api/reports/history": "private-report-facts",
+	} {
+		if rec := request(router, "GET", path, "", http.StatusOK); !strings.Contains(rec.Body.String(), private) {
+			t.Fatalf("admin response for %s lost its detail", path)
+		}
+	}
+	request(router, "POST", "/api/logout", "", http.StatusNoContent)
+	request(router, "GET", "/api/version", "", http.StatusUnauthorized)
+	request(router, "GET", "/api/activity", "", http.StatusOK)
+}

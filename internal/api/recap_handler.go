@@ -182,5 +182,10 @@ func (h *RecapHandler) Recent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load reports")
 		return
 	}
+	if guestRequest(r) {
+		for i := range records {
+			records[i].Facts = ""
+		}
+	}
 	writeJSON(w, http.StatusOK, records)
 }

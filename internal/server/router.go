@@ -48,21 +48,12 @@ func NewRouter(d Deps) http.Handler {
 		// Reachable without a session so the SPA can decide what to show.
 		r.Get("/auth/me", d.AuthHandler.Me)
 		r.Post("/login", d.AuthHandler.Login)
+		requireAdmin := api.RequireAuth(d.Auth, d.Sessions)
 
 		r.Group(func(r chi.Router) {
-			r.Use(api.RequireAuth(d.Auth, d.Sessions))
-
-			r.Post("/logout", d.AuthHandler.Logout)
-
-			r.Get("/version", d.OpsHandler.Version)
-
-			r.Route("/jobs", func(r chi.Router) {
-				r.Get("/", d.OpsHandler.Jobs)
-				r.Post("/{name}/run", d.OpsHandler.RunJob)
-			})
+			r.Use(api.AllowGuestReads(d.Auth, d.Sessions))
 
 			r.Get("/stats", d.Dashboard.Stats)
-			r.Get("/ingest/runs", d.Dashboard.IngestRuns)
 
 			r.Route("/server", func(r chi.Router) {
 				r.Get("/status", d.Dashboard.ServerStatus)
@@ -86,16 +77,33 @@ func NewRouter(d Deps) http.Handler {
 
 			r.Route("/deaths", func(r chi.Router) {
 				r.Get("/", d.Dashboard.Deaths)
-				r.Post("/{id}/obituary/regenerate", d.Testing.RegenerateObituary)
+				r.With(requireAdmin).Post("/{id}/obituary/regenerate", d.Testing.RegenerateObituary)
 			})
-			r.Get("/events", d.Dashboard.Events)
+			r.Get("/activity", d.Dashboard.Activity)
 			if d.Movement != nil {
 				r.Get("/map/tiles/{level}/{x}/{y}", d.Movement.MapTile)
 				r.Get("/map/survivors", d.Movement.Survivors)
 			}
 			if d.Recap != nil {
-				r.Post("/reports/session-recap/preview", d.Recap.Preview)
 				r.Get("/reports/history", d.Recap.Recent)
+			}
+			if d.Worlds != nil {
+				r.Get("/worlds", d.Worlds.List)
+			}
+		})
+
+		r.Group(func(r chi.Router) {
+			r.Use(requireAdmin)
+			r.Post("/logout", d.AuthHandler.Logout)
+			r.Get("/version", d.OpsHandler.Version)
+			r.Get("/ingest/runs", d.Dashboard.IngestRuns)
+			r.Get("/events", d.Dashboard.Events)
+			r.Route("/jobs", func(r chi.Router) {
+				r.Get("/", d.OpsHandler.Jobs)
+				r.Post("/{name}/run", d.OpsHandler.RunJob)
+			})
+			if d.Recap != nil {
+				r.Post("/reports/session-recap/preview", d.Recap.Preview)
 			}
 
 			r.Route("/personas", func(r chi.Router) {
@@ -122,9 +130,6 @@ func NewRouter(d Deps) http.Handler {
 					r.Put("/", d.OllamaSettings.Update)
 					r.Delete("/", d.OllamaSettings.Reset)
 				})
-			}
-			if d.Worlds != nil {
-				r.Get("/worlds", d.Worlds.List)
 			}
 		})
 	})

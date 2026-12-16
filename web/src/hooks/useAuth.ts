@@ -1,30 +1,40 @@
 import { useCallback, useEffect, useState } from 'react'
 import { authApi } from '@/api/auth'
+import { ApiError } from '@/api/client'
 import type { AuthState } from '@/types/auth'
 
-// Polls /api/auth/me once on mount. If auth is disabled (no DASHBOARD_PASSWORD
-// set), the failure fallback below still leaves the app usable.
 export function useAuth() {
   const [state, setState] = useState<AuthState | null>(null)
   const [checking, setChecking] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     authApi
       .me()
       .then(setState)
-      .catch(() => setState({ auth_required: false, authenticated: true }))
+      .catch(() => setError('Could not check dashboard access. Reload to try again.'))
       .finally(() => setChecking(false))
   }, [])
 
   const login = useCallback(async (password: string) => {
     await authApi.login(password)
-    setState({ auth_required: true, authenticated: true })
+    const session = await authApi.me()
+    if (!session.authenticated) throw new Error('Sign-in could not be confirmed. Check that your browser accepts the session cookie.')
+    setState(session)
   }, [])
 
   const logout = useCallback(async () => {
-    await authApi.logout().catch(() => undefined)
-    setState({ auth_required: true, authenticated: false })
+    setError('')
+    try {
+      await authApi.logout()
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setError('Could not sign out. Please try again.')
+        return
+      }
+    }
+    setState((current) => current && { ...current, authenticated: false })
   }, [])
 
-  return { state, checking, login, logout }
+  return { state, checking, error, login, logout }
 }

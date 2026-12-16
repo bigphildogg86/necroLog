@@ -10,7 +10,7 @@ import styles from '@/styles/shared.module.css'
 
 const PAGE_SIZE = 50
 
-export default function ObituariesPage() {
+export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
   const { worldId, historical } = useWorldView()
   const [offset, setOffset] = useState(0)
   const { data, loading, error, reload } =
@@ -57,7 +57,7 @@ export default function ObituariesPage() {
               <th>Survived</th>
               <th>Location</th>
               <th>Died</th>
-              {!historical && <th />}
+              {canAdmin && !historical && <th />}
             </tr>
           </thead>
           <tbody>
@@ -90,7 +90,7 @@ export default function ObituariesPage() {
                   {d.x !== undefined ? `${Math.round(d.x)}, ${Math.round(d.y!)}` : '—'}
                 </td>
                 <td className={styles.muted}>{formatTime(d.died_at)}</td>
-                {!historical && <td>
+                {canAdmin && !historical && <td>
                   <button
                     className={`${styles.button} ${styles.buttonGhost}`}
                     onClick={() => regenerate(d.id)}

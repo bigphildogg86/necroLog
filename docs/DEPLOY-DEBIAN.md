@@ -421,6 +421,16 @@ Then visit `http://127.0.0.1:8080`. For permanent remote access, put an HTTPS
 reverse proxy in front of the loopback listener and set `PUBLIC_BASE_URL` to
 that HTTPS origin. Keep `DASHBOARD_PASSWORD` configured.
 
+Set `DASHBOARD_GUEST_VIEW=true` to let visitors browse the dashboard,
+survivors, obituaries, Activity, movement, and saved reports without signing in.
+System, report generation, obituary regeneration, raw event payloads, and
+administrative APIs require the dashboard password. Guests can see player
+names and any available movement paths and death locations. Steam IDs,
+internal polling errors, and saved report fact bundles are omitted for guests.
+The setting defaults to `false` and requires a nonempty `DASHBOARD_PASSWORD`.
+Test guest and admin access over the existing tunnel before adding a public
+HTTPS proxy.
+
 ## 5. Test Ollama through necroLog
 
 Once player data exists, open the System page, choose an obituary persona and
