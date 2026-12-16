@@ -172,11 +172,12 @@ scrape target.
 
 ### PR 6 — Historical/live dashboards and movement maps
 
-Add world-aware timeline APIs and a React map view backed by observed player
-coordinates. Serve a versioned, static map asset or tile manifest; do not read
-live map/save files. Downsample paths server-side and bound time ranges and
-point counts. Make gaps and source coverage visible so a line does not imply
-continuous tracking.
+Add a world-aware movement API and React map using native Prometheus X/Y samples
+and coordinate-bearing activity logs. Start with a game tile coordinate grid.
+Add a separately provisioned, versioned basemap when appropriate assets are
+available. Keep the dashboard independent of live map/save files. Downsample
+paths server-side and bound time ranges and point counts. Show gaps and
+distinguish sampled trails from individual log observations.
 
 Test coordinate transforms, world filtering, downsampling, paging, empty
 ranges, and frontend rendering at desktop/mobile sizes.

@@ -24,6 +24,7 @@ type Deps struct {
 	OllamaSettings *api.OllamaSettingsHandler
 	Worlds         *api.WorldHandler
 	Metrics        *api.MetricsHandler
+	Movement       *api.MovementHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -73,6 +74,9 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/players", func(r chi.Router) {
 				r.Get("/", d.Dashboard.Players)
 				r.Get("/{id}", d.Dashboard.Player)
+				if d.Movement != nil {
+					r.Get("/{id}/movement", d.Movement.Get)
+				}
 			})
 
 			r.Route("/deaths", func(r chi.Router) {

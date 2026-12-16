@@ -224,6 +224,26 @@ history. Older worlds show empty periods where Prometheus collected no labeled
 samples. CPU shows CPU cores used on average over five minutes. Memory is
 resident process memory in GiB. Clearing `PROMETHEUS_URL` disables the section.
 
+### Enable the movement map
+
+Set `PZ_MOVEMENT_MAP_ENABLED=true` on the test instance. Open **Movement**,
+select a world and survivor, and choose a one-hour, 24-hour, or seven-day
+window. **Through** lets you inspect a window ending on an earlier date.
+Drag to pan, use the zoom or **Fit** controls, and scrub the observation
+timeline to inspect recorded locations. The map uses an X/Y tile grid
+with X increasing right and Y increasing down.
+
+The native scrape job provides `player_x` and `player_y`. necroLog pairs
+coordinates from the same scrape and breaks trails when successive samples
+are more than 60 seconds apart. The map matches the native player name to
+the survivor's stored display name and requires the selected world's label.
+Log observations are individual markers. Worlds with no Prometheus position
+history can still show points from imported logs. RCON and game-save mounts
+are unnecessary for the map.
+
+Keep the test dashboard loopback-bound or authenticated. Player coordinates
+are visible to anyone who can open the dashboard.
+
 ## 3. Validate and start
 
 Ask Compose to render and validate the complete configuration before creating

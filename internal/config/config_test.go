@@ -14,6 +14,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	for _, k := range []string{
 		"PORT", "DATABASE_PATH", "ENV", "DASHBOARD_PASSWORD", "PUBLIC_BASE_URL",
 		"PZ_WORLD_ID", "PZ_WORLD_NAME",
+		"PZ_MOVEMENT_MAP_ENABLED",
 		"PROMETHEUS_URL", "PROMETHEUS_JOB",
 		"RCON_HOST", "RCON_PORT", "RCON_PASSWORD", "RCON_TIMEOUT", "RCON_POLL_INTERVAL",
 		"FTP_PROTOCOL", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASS", "FTP_TLS",

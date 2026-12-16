@@ -5,6 +5,7 @@ import PlayersPage from '@/pages/PlayersPage'
 import PlayerDetailPage from '@/pages/PlayerDetailPage'
 import ObituariesPage from '@/pages/ObituariesPage'
 import ActivityPage from '@/pages/ActivityPage'
+import MovementPage from '@/pages/MovementPage'
 import AdminPage from '@/pages/AdminPage'
 import LoginPage from '@/pages/LoginPage'
 import { useAuth } from '@/hooks/useAuth'
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/players/:id" element={<PlayerDetailPage />} />
           <Route path="/obituaries" element={<ObituariesPage />} />
           <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/movement" element={<MovementPage />} />
           <Route path="/system" element={<AdminPage />} />
         </Routes>
       </AppShell>

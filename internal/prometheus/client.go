@@ -144,29 +144,9 @@ type promResponse struct {
 
 func (c *Client) query(ctx context.Context, result *Snapshot, path, kind string, params url.Values) error {
 	params.Set("query", c.expression(result.WorldID))
-	params.Set("timeout", "4s")
-	u := c.base
-	u.Path = strings.TrimRight(u.Path, "/") + path
-	u.RawPath = ""
-	u.RawQuery = params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	body, err := c.readQuery(ctx, path, kind, params, 2<<20)
 	if err != nil {
 		return err
-	}
-	response, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("Prometheus returned HTTP %d", response.StatusCode)
-	}
-	var body promResponse
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&body); err != nil {
-		return err
-	}
-	if body.Status != "success" || body.Data.ResultType != kind {
-		return errors.New("unexpected Prometheus query response")
 	}
 	for _, series := range body.Data.Result {
 		id := series.Metric["metric"]
@@ -187,6 +167,34 @@ func (c *Client) query(ctx context.Context, result *Snapshot, path, kind string,
 	return nil
 }
 
+func (c *Client) readQuery(ctx context.Context, path, kind string, params url.Values, bytes int64) (promResponse, error) {
+	var body promResponse
+	params.Set("timeout", "4s")
+	u := c.base
+	u.Path = strings.TrimRight(u.Path, "/") + path
+	u.RawPath = ""
+	u.RawQuery = params.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return body, err
+	}
+	response, err := c.http.Do(req)
+	if err != nil {
+		return body, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return body, fmt.Errorf("Prometheus returned HTTP %d", response.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, bytes)).Decode(&body); err != nil {
+		return body, err
+	}
+	if body.Status != "success" || body.Data.ResultType != kind {
+		return body, errors.New("unexpected Prometheus query response")
+	}
+	return body, nil
+}
+
 func knownMetric(id string) bool {
 	for _, m := range metrics {
 		if m.id == id {
@@ -197,14 +205,19 @@ func knownMetric(id string) bool {
 }
 
 func parseSample(pair []json.RawMessage) (Sample, bool) {
+	at, value, ok := sampleValues(pair)
+	return Sample{At: int64(at), Value: value}, ok
+}
+
+func sampleValues(pair []json.RawMessage) (float64, float64, bool) {
 	var at float64
 	var raw string
 	if len(pair) != 2 || json.Unmarshal(pair[0], &at) != nil || json.Unmarshal(pair[1], &raw) != nil {
-		return Sample{}, false
+		return 0, 0, false
 	}
 	value, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return Sample{}, false
+	if at <= 0 || at > 1e12 || err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, 0, false
 	}
-	return Sample{At: int64(at), Value: value}, true
+	return at, value, true
 }

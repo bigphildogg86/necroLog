@@ -15,7 +15,7 @@ func TestWorldHandlerListsConfiguredActiveWorld(t *testing.T) {
 	if err := repository.ConfigureWorld(context.Background(), db, "rosewood-42", "Rosewood Build 42"); err != nil {
 		t.Fatal(err)
 	}
-	h := NewWorldHandler(db)
+	h := NewWorldHandler(db, false)
 	rec := httptest.NewRecorder()
 	h.List(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {

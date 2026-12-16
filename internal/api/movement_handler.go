@@ -1,0 +1,98 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Dmetrikx/necrolog/internal/prometheus"
+	"github.com/Dmetrikx/necrolog/internal/repository"
+	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+)
+
+type MovementHandler struct {
+	db        *sql.DB
+	dashboard *DashboardHandler
+	metrics   *prometheus.Client
+	logger    *slog.Logger
+}
+
+func NewMovementHandler(db *sql.DB, dashboard *DashboardHandler, metrics *prometheus.Client, logger *slog.Logger) *MovementHandler {
+	return &MovementHandler{db: db, dashboard: dashboard, metrics: metrics, logger: logger}
+}
+
+type movementResponse struct {
+	WorldID      string                     `json:"world_id"`
+	PlayerID     string                     `json:"player_id"`
+	Start        int64                      `json:"start"`
+	End          int64                      `json:"end"`
+	Telemetry    prometheus.PositionHistory `json:"telemetry"`
+	Metrics      string                     `json:"metrics"`
+	LogPositions []repository.LogPosition   `json:"log_positions"`
+	LogLimit     bool                       `json:"log_limit"`
+}
+
+func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	duration := time.Hour
+	params := r.URL.Query()
+	switch params.Get("range") {
+	case "1h":
+	case "", "24h":
+		duration = 24 * time.Hour
+	case "7d":
+		duration = 7 * 24 * time.Hour
+	default:
+		writeError(w, http.StatusBadRequest, "range must be 1h, 24h, or 7d")
+		return
+	}
+	end := time.Now().Truncate(time.Millisecond)
+	if raw := params.Get("end"); raw != "" {
+		at, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || at < duration.Milliseconds() || at > end.UnixMilli() {
+			writeError(w, http.StatusBadRequest, "end must be a past Unix timestamp in milliseconds")
+			return
+		}
+		end = time.UnixMilli(at)
+	}
+	start := end.Add(-duration)
+	ctx := r.Context()
+	player, err := h.dashboard.q.GetPlayerForWorld(ctx, sqlitedb.GetPlayerForWorldParams{
+		RequestedWorldID: world, ID: chi.URLParam(r, "id"),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no such player in this world")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Player lookup failed.")
+		return
+	}
+	points, limited, err := repository.LogPositions(ctx, h.db, world, player.ID, start.UnixMilli(), end.UnixMilli())
+	if err != nil {
+		h.logger.Warn("movement log query failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "Log positions are temporarily unavailable.")
+		return
+	}
+	telemetry, err := h.metrics.Positions(ctx, world, player.DisplayName, start, end)
+	metrics := "ready"
+	if err != nil {
+		h.logger.Warn("movement telemetry query failed", "world", world, "err", err)
+		metrics = "unavailable"
+	} else if h.metrics == nil {
+		metrics = "disabled"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, movementResponse{
+		WorldID: world, PlayerID: player.ID, Start: start.UnixMilli(), End: end.UnixMilli(),
+		Telemetry: telemetry, Metrics: metrics, LogPositions: points, LogLimit: limited,
+	})
+}

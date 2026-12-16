@@ -241,7 +241,11 @@ func main() {
 	dashboard := api.NewDashboardHandler(db, cfg.World.ID)
 	personas := api.NewPersonaHandler(db)
 	ollamaSettingsHandler := api.NewOllamaSettingsHandler(ollamaSettings)
-	worldsHandler := api.NewWorldHandler(db)
+	worldsHandler := api.NewWorldHandler(db, cfg.MovementMap)
+	var movement *api.MovementHandler
+	if cfg.MovementMap {
+		movement = api.NewMovementHandler(db, dashboard, metrics, logger)
+	}
 	testing := api.NewTestHandler(api.TestDeps{
 		DB:                 db,
 		Generator:          generator,
@@ -263,6 +267,7 @@ func main() {
 		OllamaSettings: ollamaSettingsHandler,
 		Worlds:         worldsHandler,
 		Metrics:        api.NewMetricsHandler(dashboard, metrics, logger),
+		Movement:       movement,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

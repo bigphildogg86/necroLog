@@ -133,3 +133,22 @@ export interface MetricsSnapshot {
   step?: number
   series: Partial<Record<MetricID, MetricSample[]>>
 }
+
+export interface MovementPoint {
+  at: number
+  x: number
+  y: number
+  z?: number
+  kind?: string
+}
+
+export interface Movement {
+  world_id: string
+  player_id: string
+  start: number
+  end: number
+  telemetry: { tracks: MovementPoint[][]; samples: number }
+  metrics: 'ready' | 'disabled' | 'unavailable'
+  log_positions: MovementPoint[]
+  log_limit: boolean
+}
