@@ -68,7 +68,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	preview := recapPreview{Facts: facts, Status: "empty"}
-	if len(evidence.Events) == 0 {
+	if !evidence.HasActivity() {
 		writeJSON(w, http.StatusOK, preview)
 		return
 	}

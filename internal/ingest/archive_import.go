@@ -141,7 +141,7 @@ func archiveFiles(ctx context.Context, root *os.Root) ([]string, error) {
 			return nil
 		}
 		if depth == 1 && entry.Type().IsRegular() {
-			if family, _ := logs.FamilyForFile(entry.Name()); family == logs.FamilyUser || family == logs.FamilyPerk {
+			if family, _ := logs.FamilyForFile(entry.Name()); family == logs.FamilyUser || family == logs.FamilyPerk || family == logs.FamilyPvP {
 				names = append(names, name)
 			}
 		}

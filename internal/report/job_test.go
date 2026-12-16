@@ -56,7 +56,7 @@ func TestReportRetriesSnapshotAndDeliversToOneRoute(t *testing.T) {
 	at := now.Add(-time.Hour).UnixMilli()
 	exec("INSERT INTO worlds(id,name) VALUES ('past','Past')")
 	exec(`INSERT INTO events(world_id,ts,kind,actor,payload,source,source_ref) VALUES
-		('default',?,'player.connected','Alice','{}','logs','a'),
+		('default',?,'player.zombie_attack','Alice','{}','logs','a'),
 		('past',?,'player.died','Past only','{}','logs','b')`, at, at)
 	model := &reportModel{fail: true}
 	service := New(db, model, nil)

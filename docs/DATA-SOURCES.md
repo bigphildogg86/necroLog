@@ -52,7 +52,7 @@ property of the host's configuration, not the game, so the parser takes a
 | `_user.txt` | 6 KB | ✅ | Connects, disconnects, deaths, access denials |
 | `_PerkLog.txt` | 6 KB | ✅ | Deaths with hours survived, skill snapshots, character creation |
 | `_connections.txt` | 15 KB | ⬜ | Structured connection lifecycle with Steam IDs, IPs, roles |
-| `_pvp.txt` | 7 KB | ⬜ | Every combat hit, including PvE |
+| `_pvp.txt` | 7 KB | ✅ (zombie hits only) | Combat log with recorded zombie attacks on survivors |
 | `_ClientActionLog.txt` | 4 KB | ⬜ | Vehicle enter/exit |
 | `_chat.txt` | 7 KB | ⬜ | Chat server lifecycle; message contents |
 | `_cmd.txt` | 6 KB | ⬜ | `ISLogSystem.writeLog` call spam |
@@ -154,7 +154,7 @@ the database, and nothing should ever serve it over HTTP. Redaction belongs at
 the parser, not here. Add `connections` to `LOG_ARCHIVE_EXCLUDE` if that
 tradeoff is not wanted.
 
-### `_pvp.txt` — not consumed in v1
+### `_pvp.txt` — zombie attacks
 
 ```
 [31-07-26 03:08:56.758][LOG] Safety: "dmetrikx" (10770,10271,0) restore true.
@@ -164,7 +164,9 @@ tradeoff is not wanted.
 Misleadingly named: it logs **all** combat, not just player-versus-player.
 Every observed `Combat:` line has the same name on both sides with
 `weapon="zombie"` — that is a zombie hitting a player, attributed to the
-victim. Real PvP would show two different names.
+victim. necroLog consumes that form and the newer `wielder=` / `target=`
+form with the same victim on both sides. It retains no damage values or kill
+counts and deduplicates copies of a hit within a world.
 
 `damage=-1.000000` appears throughout, so damage numbers are not currently
 trustworthy.

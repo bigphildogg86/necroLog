@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -211,6 +212,10 @@ func (p logProjection) applyEvent(
 	}
 	id := PlayerID(e.Name)
 	atMs := e.At.UnixMilli()
+	if e.Kind == logs.KindZombieAttack {
+		// Rotated and staged copies may have different byte offsets.
+		ref = fmt.Sprintf("zombie-attack:%x", sha256.Sum256([]byte(e.Line)))
+	}
 
 	isNew, err := recordEvent(ctx, q, EventRecord{
 		ArchiveWorld: p.archiveWorld,
@@ -226,6 +231,9 @@ func (p logProjection) applyEvent(
 	}
 	if !isNew {
 		return 0, nil // already applied on an earlier run
+	}
+	if e.Kind == logs.KindZombieAttack {
+		return 1, nil // Only a combat observation. Leave player/session projections alone.
 	}
 
 	if err := q.UpsertPlayer(ctx, sqlitedb.UpsertPlayerParams{

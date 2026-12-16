@@ -125,6 +125,33 @@ func TestArchiveImportAndLiveSyncShareEventIdentity(t *testing.T) {
 	}
 }
 
+func TestArchiveZombieAttackIgnoresReplayOffsetsAndPlayerProjections(t *testing.T) {
+	ctx := context.Background()
+	db, syncer, _ := testEnv(t, &fakeSource{})
+	root := t.TempDir()
+	line := `[15-12-26 02:55:13.907][INFO] Combat: wielder="Bob" coords="(10,20,0)" hit target="Bob" coords="(10,20,0)" weapon="zombie" damage=-1.000000.` + "\n"
+	archiveFixture(t, root, "servertest/startup-one/old_pvp.txt", line)
+	archiveFixture(t, root, "servertest/startup-copy/different_pvp.txt", "header before the hit\n"+line)
+	archiveFixture(t, root, "FirstLive/startup-two/logs_previous/old_pvp.txt", line)
+	importer := NewArchiveImporter(root, time.UTC, syncer.store)
+	for range 2 {
+		if err := importer.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM events WHERE world_id='servertest' AND kind='player.zombie_attack'"); n != 1 {
+		t.Fatalf("expected one attack across archive copies, got %d", n)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM events WHERE world_id='FirstLive'"); n != 0 {
+		t.Fatalf("nested combat logs leaked %d events into FirstLive", n)
+	}
+	for _, table := range []string{"players", "sessions", "deaths", "notifications"} {
+		if n := count(t, db, "SELECT COUNT(*) FROM "+table); n != 0 {
+			t.Fatalf("attacks unexpectedly wrote %d rows to %s", n, table)
+		}
+	}
+}
+
 func TestArchiveDisconnectOnlyClosesItsOwnLogSession(t *testing.T) {
 	ctx := context.Background()
 	liveConnect := `[16-12-26 02:05:01.000] 76561198010785339 "Bob" fully connected (10,20,0).` + "\n"

@@ -61,7 +61,7 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 		if err != nil {
 			return err
 		}
-		if len(facts.Events) == 0 {
+		if !facts.HasActivity() {
 			return nil
 		}
 		encoded, err := facts.JSON()

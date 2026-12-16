@@ -47,6 +47,7 @@ const (
 	KindSkillSnapshot    = "skill.snapshot"
 	KindCharacterCreated = "character.created"
 	KindAccessDenied     = "access.denied"
+	KindZombieAttack     = "player.zombie_attack"
 )
 
 // Position is a world coordinate triple.
@@ -159,10 +160,10 @@ func ParseLine(family Family, line string, loc *time.Location) (Event, bool) {
 		return parseUserLine(line, loc)
 	case FamilyPerk:
 		return parsePerkLine(line, loc)
+	case FamilyPvP:
+		return parseZombieAttack(line, loc)
 	default:
-		// pvp and connections are catalogued in docs/DATA-SOURCES.md but not
-		// consumed in v1; user.txt and PerkLog.txt already carry every fact
-		// the v1 dashboard shows, from fewer and simpler line shapes.
+		// Structured connection logs duplicate the authoritative user log.
 		return Event{}, false
 	}
 }

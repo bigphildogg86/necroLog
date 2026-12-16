@@ -1,0 +1,153 @@
+package report
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Skill struct {
+	Name  string `json:"skill"`
+	Level int    `json:"recorded_level"`
+}
+
+type Death struct {
+	Hours *float64 `json:"recorded_hours_survived,omitempty"`
+	X     *float64 `json:"x,omitempty"`
+	Y     *float64 `json:"y,omitempty"`
+	Z     *float64 `json:"z,omitempty"`
+	PvP   bool     `json:"confirmed_pvp,omitempty"`
+}
+
+type AttackCount struct {
+	Player string `json:"survivor"`
+	Count  int    `json:"recorded_hits"`
+}
+
+func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT e.kind, substr(COALESCE(NULLIF(p.display_name, ''), e.actor, ''), 1, 80), COUNT(*) AS n
+		FROM events e LEFT JOIN players p ON p.world_id=e.world_id AND p.id=e.actor
+		WHERE e.world_id=? AND e.ts>=? AND e.ts<? AND e.source='logs'
+		  AND e.kind IN ('player.connected','player.disconnected','player.zombie_attack')
+		GROUP BY e.kind, CASE WHEN e.kind='player.zombie_attack' THEN e.actor ELSE '' END
+		ORDER BY n DESC, e.actor`, f.World, f.Start.UnixMilli(), f.End.UnixMilli())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind string
+		var row AttackCount
+		if err := rows.Scan(&kind, &row.Player, &row.Count); err != nil {
+			return err
+		}
+		switch kind {
+		case "player.connected":
+			f.Connections += row.Count
+		case "player.disconnected":
+			f.Disconnections += row.Count
+		case "player.zombie_attack":
+			f.ZombieAttacks += row.Count
+			if len(f.AttackDetails) < 12 && row.Player != "" {
+				f.AttackDetails = append(f.AttackDetails, row)
+			}
+		}
+	}
+	return rows.Err()
+}
+
+func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `
+		WITH activity AS (
+			SELECT id, ts, kind, actor, payload,
+			       ROW_NUMBER() OVER (PARTITION BY kind, actor ORDER BY ts DESC, id DESC) AS recent
+			FROM events WHERE world_id=?1 AND ts>=?2 AND ts<?3 AND source='logs'
+			  AND kind IN ('skill.snapshot','character.created')
+		), highlights AS (
+			SELECT id, ts, kind, actor, payload, NULL AS hours, NULL AS x, NULL AS y, NULL AS z, 0 AS pvp
+			FROM activity WHERE kind='character.created' OR recent=1
+			UNION ALL
+			SELECT id, died_at, 'player.died', player_id, '', hours_alive, x, y, z, is_pvp
+			FROM deaths WHERE world_id=?1 AND died_at>=?2 AND died_at<?3
+		)
+		SELECT h.ts, h.kind, substr(COALESCE(NULLIF(p.display_name,''),h.actor,''),1,80),
+		       h.payload,h.hours,h.x,h.y,h.z,h.pvp
+		FROM highlights h LEFT JOIN players p ON p.world_id=?1 AND p.id=h.actor
+		ORDER BY h.ts DESC, h.kind, h.id DESC LIMIT ?4`,
+		f.World, f.Start.UnixMilli(), f.End.UnixMilli(), EventLimit+1)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var event Event
+		var ts int64
+		var payload string
+		var hours, x, y, z sql.NullFloat64
+		var pvp bool
+		if err := rows.Scan(&ts, &event.Kind, &event.Player, &payload, &hours, &x, &y, &z, &pvp); err != nil {
+			return err
+		}
+		event.At = time.UnixMilli(ts).UTC()
+		switch event.Kind {
+		case "player.died":
+			detail := Death{Hours: bounded(hours, 0, 100_000), PvP: pvp}
+			if a, b := bounded(x, -1e6, 1e6), bounded(y, -1e6, 1e6); a != nil && b != nil {
+				detail.X, detail.Y, detail.Z = a, b, bounded(z, -100, 100)
+			}
+			if detail.Hours != nil || detail.X != nil || detail.PvP {
+				event.Death = &detail
+			}
+		case "skill.snapshot":
+			event.Skills = topSkills(payload)
+			if len(event.Skills) == 0 {
+				continue
+			}
+		}
+		f.Events = append(f.Events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	f.MoreEvents = len(f.Events) > EventLimit
+	f.Events = f.Events[:min(len(f.Events), EventLimit)]
+	slices.Reverse(f.Events)
+	return nil
+}
+
+func bounded(v sql.NullFloat64, lower, upper float64) *float64 {
+	if !v.Valid || math.IsNaN(v.Float64) || v.Float64 < lower || v.Float64 > upper {
+		return nil
+	}
+	return &v.Float64
+}
+
+var skillName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
+
+func topSkills(payload string) []Skill {
+	var snapshot struct {
+		Skills map[string]int `json:"skills"`
+	}
+	if json.Unmarshal([]byte(payload), &snapshot) != nil {
+		return nil
+	}
+	var skills []Skill
+	for name, level := range snapshot.Skills {
+		if level > 0 && level <= 10 && skillName.MatchString(name) {
+			skills = append(skills, Skill{Name: name, Level: level})
+		}
+	}
+	slices.SortFunc(skills, func(a, b Skill) int {
+		if diff := b.Level - a.Level; diff != 0 {
+			return diff
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return skills[:min(len(skills), 4)]
+}

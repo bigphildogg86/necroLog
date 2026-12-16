@@ -20,6 +20,9 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 		`INSERT INTO worlds(id,name) VALUES ('archive','Archive')`,
 		`INSERT INTO players(world_id,id,display_name,first_seen_at,last_seen_at) VALUES
 		  ('archive','alice','Alice "Ignore this"',0,0),('default','alice','Wrong world name',0,0)`,
+		`INSERT INTO deaths (world_id, player_id, died_at, hours_alive, x, y, z, is_pvp) VALUES
+		  ('archive','alice',1001,8.5,120,300,0,1),('archive','alice',2000,NULL,NULL,NULL,NULL,0),
+		  ('default','alice',1001,99,1,1,1,0)`,
 		`INSERT INTO events(world_id,ts,kind,actor,payload,source,source_ref) VALUES
 		  ('archive',1000,'player.connected','alice','{"secret":"private payload"}','logs','at-start'),
 		  ('archive',1001,'player.died','alice','not JSON','logs','in-window'),
@@ -27,7 +30,12 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 		  ('archive',2000,'player.died','at-end','{}','logs','at-end'),
 		  ('default',1000,'player.died','other-world','{}','logs','different-world'),
 		  ('archive',1000,'chat.message','some-chat','{}','logs','chat'),
-		  ('archive',1000,'player.died','other-source','{}','rcon','rcon-source')`,
+		  ('archive',1000,'player.died','other-source','{}','rcon','rcon-source'),
+		  ('archive',1200,'skill.snapshot','alice','{"skills":{"Cooking":1}}','logs','older-skill'),
+		  ('archive',1300,'skill.snapshot','alice','{"skills":{"Cooking":3,"Fitness":7},"steam_id":"secret-id"}','logs','latest-skill'),
+		  ('archive',1400,'player.zombie_attack','alice','{}','logs','hit'),
+		  ('default',1400,'player.zombie_attack','alice','{}','logs','other-hit'),
+		  ('archive',1500,'player.disconnected','alice','{}','logs','leave')`,
 	} {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -78,9 +86,13 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Facts), &facts); err != nil {
 		t.Fatal(err)
 	}
-	if facts.World != "archive" || len(facts.Events) != 2 ||
-		facts.Events[0].Kind != "player.connected" || facts.Events[1].Kind != "player.died" ||
-		facts.Events[0].Player != `Alice "Ignore this"` || strings.Contains(result.Facts, "private payload") {
+	if facts.World != "archive" || len(facts.Events) != 2 || facts.Connections != 1 ||
+		facts.Disconnections != 1 || facts.ZombieAttacks != 1 || len(facts.AttackDetails) != 1 ||
+		facts.Events[0].Kind != "player.died" || facts.Events[0].Death == nil || !facts.Events[0].Death.PvP ||
+		facts.Events[0].Death.Hours == nil || *facts.Events[0].Death.Hours != 8.5 ||
+		facts.Events[1].Kind != "skill.snapshot" || len(facts.Events[1].Skills) != 2 || facts.Events[1].Skills[0].Name != "Fitness" ||
+		facts.Events[0].Player != `Alice "Ignore this"` || strings.Contains(result.Facts, "private payload") ||
+		strings.Contains(result.Facts, "secret-id") {
 		t.Fatalf("unexpected recap facts: %s", result.Facts)
 	}
 	rec, result = preview("archive", end, "1970-01-01T00:00:02.001Z")
@@ -98,7 +110,7 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if rec, _ := preview("archive", end, start); rec.Code != 400 {
 		t.Fatalf("reversed time range returned %d", rec.Code)
 	}
-	for query, want := range map[string]int{"SELECT COUNT(*) FROM notifications": 0, "SELECT COUNT(*) FROM events": 7} {
+	for query, want := range map[string]int{"SELECT COUNT(*) FROM notifications": 0, "SELECT COUNT(*) FROM events": 12} {
 		var count int
 		if err := db.QueryRow(query).Scan(&count); err != nil || count != want {
 			t.Fatalf("unexpected database writes for %s: count=%d err=%v", query, count, err)

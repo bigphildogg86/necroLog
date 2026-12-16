@@ -295,17 +295,29 @@ func TestParsePerk_CreatedPlayer(t *testing.T) {
 }
 
 func TestParseLine_UnconsumedFamiliesReturnFalse(t *testing.T) {
-	// pvp and connections are catalogued but not consumed in v1. They must
-	// return false rather than misparsing.
-	for _, name := range []string{"pvp.txt", "connections.txt"} {
-		family := FamilyPvP
-		if strings.HasPrefix(name, "conn") {
-			family = FamilyConnections
+	for _, line := range readFixture(t, "connections.txt") {
+		if _, ok := ParseLine(FamilyConnections, line, time.UTC); ok {
+			t.Errorf("unexpectedly consumed %q", line)
 		}
-		for _, line := range readFixture(t, name) {
-			if _, ok := ParseLine(family, line, time.UTC); ok {
-				t.Errorf("%s: unexpectedly consumed %q", name, line)
-			}
+	}
+}
+
+func TestZombieAttackIsAHitOnTheSurvivor(t *testing.T) {
+	line := `[31-07-26 03:13:55.952][INFO] Combat: "Alice" (10751,10283,0) hit "Alice" (10752,10283,0) weapon="zombie" damage=-1.000000.`
+	event, ok := ParseLine(FamilyPvP, line, time.UTC)
+	if !ok || event.Kind != KindZombieAttack || event.Name != "Alice" || event.Pos == nil ||
+		event.Pos.X != 10752 || len(event.Fields) != 0 {
+		t.Fatalf("unexpected zombie attack: %#v", event)
+	}
+	structured := `[31-07-26 03:13:55.952][INFO] Combat: wielder="Alice" coords="(10751,10283,0)" hit target="Alice" coords="(10752,10283,0)" weapon="zombie" damage=-1.000000.`
+	if event, ok := ParseLine(FamilyPvP, structured, time.UTC); !ok || event.Name != "Alice" || event.Kind != KindZombieAttack {
+		t.Fatalf("structured attack: %#v", event)
+	}
+	for _, unrelated := range []string{
+		strings.Replace(line, `hit "Alice"`, `hit "Bob"`, 1), strings.Replace(line, `"zombie"`, `"Axe"`, 1),
+	} {
+		if _, ok := ParseLine(FamilyPvP, unrelated, time.UTC); ok {
+			t.Fatalf("unrelated combat parsed as a zombie attack: %s", unrelated)
 		}
 	}
 }
@@ -321,6 +333,7 @@ func TestParseLine_EveryFixtureLineIsEitherParsedOrDeliberatelyIgnored(t *testin
 	}{
 		{"user.txt", FamilyUser, 10},
 		{"PerkLog.txt", FamilyPerk, 9},
+		{"pvp.txt", FamilyPvP, 6},
 	} {
 		lines := readFixture(t, tc.file)
 		parsed := 0
