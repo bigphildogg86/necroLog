@@ -1,8 +1,24 @@
-import type { Basemap } from '../types/necrolog'
+import type { Basemap, MovementPoint } from '../types/necrolog'
 
 type Point = { x: number; y: number }
 
-export type MapBounds = { left: number; top: number; right: number; bottom: number }
+export const FOG_RADIUS_TILES = 42
+export const MAX_MAP_SURVIVORS = 4
+const survivorColors = ['#68d8c5', '#f5bf70', '#a8b1ff', '#f38fc0']
+
+export type MapSurvivor = { id: string; name: string; color: string }
+export type SurvivorPoint = MovementPoint & { survivor: MapSurvivor }
+export type SurvivorTrail = { tracks: SurvivorPoint[][]; logs: SurvivorPoint[] }
+
+export function colorSurvivors<T extends { id: string; name: string }>(survivors: T[]): (T & { color: string })[] {
+  return [...survivors].sort((a, b) => a.id.localeCompare(b.id))
+    .map((survivor, index) => ({ ...survivor, color: survivorColors[index] }))
+}
+
+export function observationsThrough<T extends { at: number }>(points: T[], until: number): T[] {
+  const next = points.findIndex((point) => point.at > until)
+  return next < 0 ? points : points.slice(0, next)
+}
 
 export function visibleMapTiles(atlas: Basemap, view: ReturnType<typeof fitCoordinates>, width: number, height: number) {
   const level = Math.max(0, Math.min(atlas.max_level, Math.round(Math.log2(1 / view.scale))))
@@ -21,35 +37,6 @@ export function visibleMapTiles(atlas: Basemap, view: ReturnType<typeof fitCoord
     }
   }
   return tiles
-}
-
-export function mapBounds(values: [string, string, string, string]): MapBounds | null {
-  if (values.some((value) => value.trim() === '')) return null
-  const [left, top, right, bottom] = values.map(Number)
-  if (![left, top, right, bottom].every((value) => Number.isFinite(value) && Math.abs(value) <= 1e6) ||
-    right - left < 1 || bottom - top < 1) return null
-  return { left, top, right, bottom }
-}
-
-export function visibleMapImage(bounds: MapBounds, view: ReturnType<typeof fitCoordinates>,
-  width: number, height: number, imageWidth: number, imageHeight: number) {
-  const min = view.unproject({ x: 0, y: 0 })
-  const max = view.unproject({ x: width, y: height })
-  const left = Math.max(min.x, bounds.left)
-  const top = Math.max(min.y, bounds.top)
-  const right = Math.min(max.x, bounds.right)
-  const bottom = Math.min(max.y, bounds.bottom)
-  if (left >= right || top >= bottom) return null
-  const topLeft = view.project({ x: left, y: top })
-  const bottomRight = view.project({ x: right, y: bottom })
-  const pixelsPerX = imageWidth / (bounds.right - bounds.left)
-  const pixelsPerY = imageHeight / (bounds.bottom - bounds.top)
-  return {
-    sx: (left - bounds.left) * pixelsPerX, sy: (top - bounds.top) * pixelsPerY,
-    sw: (right - left) * pixelsPerX, sh: (bottom - top) * pixelsPerY,
-    dx: topLeft.x, dy: topLeft.y,
-    dw: bottomRight.x - topLeft.x, dh: bottomRight.y - topLeft.y,
-  }
 }
 
 export function fitCoordinates(points: Point[], width: number, height: number, zoom: number, pan: Point) {

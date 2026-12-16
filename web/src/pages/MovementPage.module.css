@@ -41,19 +41,23 @@
 .filters button:disabled, .mapHeader button:disabled { opacity: 0.5; cursor: default; }
 .rosterPages { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.backgroundPanel {
+.comparePanel {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
   font-size: 0.85rem;
 }
 
-.backgroundPanel summary { cursor: pointer; padding: 10px 14px; overflow-wrap: anywhere; }
-.backgroundPanel summary span, .backgroundPanel > p { color: var(--color-text-muted); }
-.backgroundPanel > p { padding: 0 14px 10px; }
-.backgroundPanel .filters { border: 0; border-top: 1px solid var(--color-border); }
-.backgroundPanel input[type='number'] { width: 110px; }
-.backgroundPanel input[type='file'] { max-width: 100%; }
+.comparePanel summary { cursor: pointer; padding: 10px 14px; overflow-wrap: anywhere; }
+.comparePanel summary span { color: var(--color-text-muted); }
+.compareChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-border);
+}
+.compareChoices label { display: flex; align-items: center; gap: 6px; }
 
 .mapHeader {
   display: flex;
@@ -90,6 +94,9 @@
   right: 12px;
   top: 27px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 24px);
   gap: 4px;
 }
 
@@ -142,6 +149,7 @@
 .coords dd { font-size: 1rem; }
 
 .legend {
+  list-style: none;
   display: grid;
   gap: 6px;
   border-top: 1px solid var(--color-border);
@@ -149,10 +157,10 @@
   font-size: 0.77rem;
 }
 
-.legend span { display: flex; align-items: center; gap: 7px; }
-.legend b { margin-left: auto; font-family: var(--font-mono); }
-.trackKey { width: 12px; height: 2px; background: #68d8c5; }
-.logKey { width: 7px; height: 7px; margin: 0 2px; background: #f5bf70; transform: rotate(45deg); }
+.legend span, .survivor { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.legend i, .survivor i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.legend small { margin-left: 19px; color: var(--color-text-muted); font-size: 0.72rem; }
+.survivor { font-size: 0.85rem; }
 
 .noData {
   min-height: 180px;

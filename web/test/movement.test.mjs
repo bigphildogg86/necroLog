@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coordinateGridStep, fitCoordinates, mapBounds, visibleMapImage, visibleMapTiles } from '../src/lib/movement.ts'
+import { colorSurvivors, coordinateGridStep, fitCoordinates, observationsThrough, visibleMapTiles } from '../src/lib/movement.ts'
 
 test('fit preserves tile scale and the direction of X and Y', () => {
   const points = [{ x: 7600, y: 3000 }, { x: 7850, y: 3050 }]
@@ -24,24 +24,19 @@ test('a single point can be centered, panned and zoomed', () => {
   assert.ok(coordinateGridStep(view.scale) > 0)
 })
 
-test('map image calibration uses the same coordinates as the trail', () => {
-  const bounds = mapBounds(['7600', '3000', '7800', '3100'])
-  const view = fitCoordinates([{ x: 7600, y: 3000 }, { x: 7800, y: 3100 }], 488, 288, 1, { x: 0, y: 0 })
-  assert.deepEqual(visibleMapImage(bounds, view, 488, 288, 800, 400), {
-    sx: 0, sy: 0, sw: 800, sh: 400, dx: 44, dy: 44, dw: 400, dh: 200,
-  })
-  assert.deepEqual(view.project({ x: 7700, y: 3050 }), { x: 244, y: 144 })
-
-  const zoomed = fitCoordinates([{ x: 7600, y: 3000 }, { x: 7800, y: 3100 }], 488, 288, 2, { x: 0, y: 0 })
-  const crop = visibleMapImage(bounds, zoomed, 488, 288, 800, 400)
-  assert.deepEqual(crop, { sx: 156, sy: 56, sw: 488, sh: 288, dx: 0, dy: 0, dw: 488, dh: 288 })
-  assert.equal(visibleMapImage({ left: 0, top: 0, right: 500, bottom: 500 }, view, 488, 288, 800, 400), null)
+test('survivors receive distinct colors regardless of selection order', () => {
+  const survivors = [{ id: 'd', name: 'D' }, { id: 'a', name: 'A' }, { id: 'c', name: 'C' }, { id: 'b', name: 'B' }]
+  const colors = colorSurvivors(survivors)
+  assert.equal(new Set(colors.map(({ color }) => color)).size, 4)
+  assert.deepEqual(colorSurvivors([...survivors].reverse()), colors)
 })
 
-test('map bounds reject empty values, inverted corners and non-finite input', () => {
-  assert.equal(mapBounds(['', '3000', '7800', '3100']), null)
-  assert.equal(mapBounds(['7800', '3000', '7600', '3100']), null)
-  assert.equal(mapBounds(['Infinity', '3000', '7800', '3100']), null)
+test('replay clips each trail independently and includes observations exactly at the playhead', () => {
+  const tracks = [[{ at: 10 }, { at: 20 }, { at: 30 }], [{ at: 90 }, { at: 100 }]]
+  const replay = (until) => tracks.map((track) => observationsThrough(track, until)).filter((track) => track.length)
+  assert.deepEqual(replay(9), [])
+  assert.deepEqual(replay(20), [[{ at: 10 }, { at: 20 }]])
+  assert.deepEqual(replay(95), [[{ at: 10 }, { at: 20 }, { at: 30 }], [{ at: 90 }]])
 })
 
 test('game pyramid tiles use the game origin and visible bounds', () => {

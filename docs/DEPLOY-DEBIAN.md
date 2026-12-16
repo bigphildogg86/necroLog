@@ -244,7 +244,14 @@ are unnecessary for the map.
 Keep the test dashboard loopback-bound or authenticated. Player coordinates
 are visible to anyone who can open the dashboard.
 
-#### Add a map background
+Use **Compare survivors** to display up to four survivors from the selected
+world. Trails and log markers use the colors shown in the survivor legend.
+**Fog of war** reveals an estimated 42-tile radius around the displayed paths
+and log observations through the current replay time. The fog breaks across
+the same gaps as the trails. The radius represents coverage estimated from
+position samples. The dashboard has no per-tile line-of-sight observations.
+
+#### Enable the installed game tiles
 
 For automatic terrain, mount a read-only copy of the installed game's
 `media/maps/Muldraugh, KY/pyramid.zip`. Set `PZ_BASEMAP_PYRAMID` to its
@@ -253,17 +260,6 @@ worlds that use that base map. The package contains the game tile bounds,
 so no manual calibration is needed. Keep the asset outside Git and serve it
 only from your private dashboard. A mod that changes terrain may require
 a different basemap.
-
-Open **Movement → Map background** and choose a top-down PNG, JPEG, or
-WebP image you have permission to use. Enter the game tile coordinates of
-the image's upper-left and lower-right edges. For example, an image covering
-X 7600–7800 and Y 3000–3100 uses Left X 7600, Top Y 3000, Right X 7800,
-and Bottom Y 3100. The viewer aligns this crop with movement and log points.
-Use a top-down crop with X increasing right and Y increasing down.
-
-The background stays in the current world's Movement view. Changing the
-survivor or time range keeps it loaded. Reloading the page or switching
-worlds clears it. The browser keeps the image in memory.
 
 ### Check player presence with RCON
 
