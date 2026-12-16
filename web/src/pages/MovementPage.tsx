@@ -112,12 +112,11 @@ function MovementControls({ worldId }: { worldId?: string }) {
   const [day, setDay] = useState('')
   const { data: roster, loading, error } = useFetch((signal) => necrologApi.movementSurvivors(worldId, signal), [worldId])
   const coloredRoster = useMemo(() => colorSurvivors(roster ?? []), [roster])
-  const firstSurvivorId = roster?.[0]?.id
-  const survivors = useMemo(() => coloredRoster.filter(({ id }) => selection ? selection.has(id) : id === firstSurvivorId),
-    [coloredRoster, firstSurvivorId, selection])
+  const survivors = useMemo(() => selection ? coloredRoster.filter(({ id }) => selection.has(id)) : coloredRoster,
+    [coloredRoster, selection])
   const all = !!roster?.length && survivors.length === roster.length
-  const selectionLabel = survivors.length === 1 ? survivors[0].name
-    : all ? 'All survivors'
+  const selectionLabel = all ? 'All survivors'
+    : survivors.length === 1 ? survivors[0].name
     : survivors.length > 1 ? `${survivors.length} selected` : 'Select survivors'
   const today = localDay(new Date())
   const end = day && day < today ? new Date(`${day}T23:59:59.999`).getTime() : undefined
@@ -140,13 +139,13 @@ function MovementControls({ worldId }: { worldId?: string }) {
             <label>
               <input type="checkbox" checked={all}
                 ref={(input) => { if (input) input.indeterminate = !all && survivors.length > 0 }}
-                onChange={(event) => setSelection(new Set(event.target.checked ? roster.map(({ id }) => id) : []))} />
+                onChange={(event) => setSelection(event.target.checked ? undefined : new Set())} />
               All survivors
             </label>
-            {roster.map(({ id, name }, index) => <label key={id}>
-              <input type="checkbox" checked={selection ? selection.has(id) : index === 0}
+            {roster.map(({ id, name }) => <label key={id}>
+              <input type="checkbox" checked={selection?.has(id) ?? true}
                 onChange={(event) => {
-                  const next = new Set(selection ?? [roster[0].id])
+                  const next = new Set(selection ?? roster.map((survivor) => survivor.id))
                   if (event.target.checked) next.add(id)
                   else next.delete(id)
                   setSelection(next)
