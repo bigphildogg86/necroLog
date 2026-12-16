@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -81,7 +82,11 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.reports.Generate(r.Context(), opts, preview.Facts)
 	if err != nil {
-		h.logger.Warn("recap generation unavailable", "world", world)
+		reason := "provider error"
+		if errors.Is(err, report.ErrUnusableProse) {
+			reason = "invalid output"
+		}
+		h.logger.Warn("recap generation unavailable", "world", world, "reason", reason)
 		preview.Status = "unavailable"
 		preview.Text = evidence.Summary()
 	} else {

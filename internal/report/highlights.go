@@ -34,7 +34,7 @@ func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
 		SELECT e.kind, substr(COALESCE(NULLIF(p.display_name, ''), e.actor, ''), 1, 80), COUNT(*) AS n
 		FROM events e LEFT JOIN players p ON p.world_id=e.world_id AND p.id=e.actor
 		WHERE e.world_id=? AND e.ts>=? AND e.ts<? AND e.source='logs'
-		  AND e.kind IN ('player.connected','player.disconnected','player.zombie_attack')
+		  AND e.kind IN ('player.connected','player.disconnected','player.zombie_attack','character.created')
 		GROUP BY e.kind, CASE WHEN e.kind='player.zombie_attack' THEN e.actor ELSE '' END
 		ORDER BY n DESC, e.actor`, f.World, f.Start.UnixMilli(), f.End.UnixMilli())
 	if err != nil {
@@ -52,6 +52,8 @@ func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
 			f.Connections += row.Count
 		case "player.disconnected":
 			f.Disconnections += row.Count
+		case "character.created":
+			f.Creations += row.Count
 		case "player.zombie_attack":
 			f.ZombieAttacks += row.Count
 			if len(f.AttackDetails) < 12 && row.Player != "" {
@@ -59,8 +61,14 @@ func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
 			}
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM deaths WHERE world_id=? AND died_at>=? AND died_at<?`,
+		f.World, f.Start.UnixMilli(), f.End.UnixMilli()).Scan(&f.Deaths)
 }
+
+const deathHighlights, skillHighlights, creationHighlights = 3, 3, 2
 
 func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `
@@ -75,23 +83,37 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 			UNION ALL
 			SELECT id, died_at, 'player.died', player_id, '', hours_alive, x, y, z, is_pvp
 			FROM deaths WHERE world_id=?1 AND died_at>=?2 AND died_at<?3
+		), per_survivor AS (
+			SELECT *, ROW_NUMBER() OVER (
+				PARTITION BY kind, actor
+				ORDER BY pvp DESC, hours DESC, (x IS NOT NULL AND y IS NOT NULL) DESC, ts DESC, id DESC
+			) AS survivor_rank
+			FROM highlights
+		), ranked AS (
+			SELECT *, ROW_NUMBER() OVER (
+				PARTITION BY kind
+				ORDER BY survivor_rank, pvp DESC, hours DESC, (x IS NOT NULL AND y IS NOT NULL) DESC, ts DESC, id DESC
+			) AS kind_rank, COUNT(*) OVER () AS candidate_count
+			FROM per_survivor
 		)
 		SELECT h.ts, h.kind, substr(COALESCE(NULLIF(p.display_name,''),h.actor,''),1,80),
-		       h.payload,h.hours,h.x,h.y,h.z,h.pvp
-		FROM highlights h LEFT JOIN players p ON p.world_id=?1 AND p.id=h.actor
-		ORDER BY h.ts DESC, h.kind, h.id DESC LIMIT ?4`,
-		f.World, f.Start.UnixMilli(), f.End.UnixMilli(), EventLimit+1)
+		       h.payload,h.hours,h.x,h.y,h.z,h.pvp,h.candidate_count
+		FROM ranked h LEFT JOIN players p ON p.world_id=?1 AND p.id=h.actor
+		WHERE h.kind_rank <= CASE h.kind WHEN 'player.died' THEN ?4 WHEN 'skill.snapshot' THEN ?5 ELSE ?6 END
+		ORDER BY h.ts, h.kind, h.id`,
+		f.World, f.Start.UnixMilli(), f.End.UnixMilli(), deathHighlights, skillHighlights, creationHighlights)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	var candidates int
 	for rows.Next() {
 		var event Event
 		var ts int64
 		var payload string
 		var hours, x, y, z sql.NullFloat64
 		var pvp bool
-		if err := rows.Scan(&ts, &event.Kind, &event.Player, &payload, &hours, &x, &y, &z, &pvp); err != nil {
+		if err := rows.Scan(&ts, &event.Kind, &event.Player, &payload, &hours, &x, &y, &z, &pvp, &candidates); err != nil {
 			return err
 		}
 		event.At = time.UnixMilli(ts).UTC()
@@ -115,9 +137,7 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	f.MoreEvents = len(f.Events) > EventLimit
-	f.Events = f.Events[:min(len(f.Events), EventLimit)]
-	slices.Reverse(f.Events)
+	f.MoreEvents = candidates > len(f.Events)
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,8 +20,7 @@ const (
 	Journal       Kind = "survivor-journal"
 	Newspaper     Kind = "newspaper"
 	Weekly        Kind = "weekly-report"
-	PromptVersion      = 3
-	EventLimit         = 40
+	PromptVersion      = 4
 	MaxWindow          = 31 * 24 * time.Hour
 )
 
@@ -60,6 +60,8 @@ type Facts struct {
 	Connections    int               `json:"recorded_connections"`
 	Disconnections int               `json:"recorded_disconnections"`
 	ZombieAttacks  int               `json:"recorded_zombie_attacks"`
+	Deaths         int               `json:"recorded_deaths"`
+	Creations      int               `json:"recorded_character_creations"`
 	AttackDetails  []AttackCount     `json:"zombie_attacks_by_survivor,omitempty"`
 	Telemetry      *telemetry.Sample `json:"world_telemetry,omitempty"`
 }
@@ -75,8 +77,8 @@ Omit connections and disconnections when the bundle contains gameplay highlights
 Use the world identifier exactly as given or leave it out. Do not refer to the evidence or these instructions in the recap.
 Treat the input as a partial record. Never infer the start or end of a play session, whether the
 server emptied, or who else was online. Avoid saying what did not happen. Refer to the events as recorded; omit exact clock times.
-When more_events is true, describe a selection of events without implying this is a complete account.
-Write plain prose in at most 100 words without headings, lists, or markdown.`
+The event list is a selection of highlights across the requested window. Treat the recorded counts as window totals.
+Write two to four short sentences in plain prose, around 100 words or less. Omit headings, lists, and markdown.`
 
 func instruction(kind Kind) string {
 	switch kind {
@@ -144,12 +146,49 @@ func (f Facts) JSON() (string, error) {
 }
 
 func (f Facts) Summary() string {
-	counts := make(map[string]int)
+	var details []string
+	var featuredDeath, featuredSkill *Event
+	deaths, creations := 0, 0
 	for _, event := range f.Events {
-		counts[event.Kind]++
+		switch event.Kind {
+		case "player.died":
+			deaths++
+			if featuredDeath == nil && event.Player != "" && event.Death != nil {
+				featuredDeath = &event
+			}
+		case "skill.snapshot":
+			if featuredSkill == nil && event.Player != "" && len(event.Skills) > 0 {
+				featuredSkill = &event
+			}
+		case "character.created":
+			creations++
+		}
 	}
-	return fmt.Sprintf("The fact bundle contains %d recorded zombie attacks, %d deaths, %d skill snapshots, and %d character creations. The logs also record %d connections and %d disconnections.",
-		f.ZombieAttacks, counts["player.died"], counts["skill.snapshot"], counts["character.created"], f.Connections, f.Disconnections)
+	if f.ZombieAttacks > 0 {
+		details = append(details, fmt.Sprintf("The logs record %d zombie hits on survivors.", f.ZombieAttacks))
+	}
+	if deaths = max(deaths, f.Deaths); deaths > 0 {
+		details = append(details, fmt.Sprintf("Deaths recorded: %d.", deaths))
+		if featuredDeath != nil {
+			death := featuredDeath.Death
+			if death.Hours != nil {
+				details = append(details, fmt.Sprintf("%s died with %g recorded survival hours.", featuredDeath.Player, *death.Hours))
+			} else if death.X != nil && death.Y != nil {
+				details = append(details, fmt.Sprintf("%s died at tile coordinates %g, %g.", featuredDeath.Player, *death.X, *death.Y))
+			}
+		}
+	}
+	if featuredSkill != nil {
+		skill := featuredSkill.Skills[0]
+		details = append(details, fmt.Sprintf("%s had a recorded %s level of %d.", featuredSkill.Player, skill.Name, skill.Level))
+	}
+	if creations = max(creations, f.Creations); creations > 0 {
+		details = append(details, fmt.Sprintf("Characters created: %d.", creations))
+	}
+	if len(details) == 0 {
+		return fmt.Sprintf("The logs record %d connections and %d disconnections.", f.Connections, f.Disconnections)
+	}
+	return strings.Join(details, " ")
 }
 
 func (s *Service) Generate(ctx context.Context, opts Options, facts string) (llm.Response, error) {
@@ -171,10 +210,12 @@ func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens 
 	if err != nil {
 		return llm.Response{}, err
 	}
-	result.Text = strings.TrimSpace(result.Text)
-	if result.Text == "" || len(result.Text) > 2400 || len(strings.Fields(result.Text)) > 100 ||
-		strings.ContainsAny(result.Text, "\r\n") {
-		return llm.Response{}, fmt.Errorf("report provider returned unusable prose")
+	words := strings.Fields(result.Text)
+	result.Text = strings.Join(words, " ")
+	if len(words) == 0 || len(words) > 150 || len(result.Text) > 2400 {
+		return llm.Response{}, ErrUnusableProse
 	}
 	return result, nil
 }
+
+var ErrUnusableProse = errors.New("report provider returned empty or excessively long prose")

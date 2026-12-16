@@ -25,6 +25,7 @@ import (
 type reportModel struct {
 	requests []llm.Request
 	fail     bool
+	text     string
 }
 
 func (p *reportModel) Name() string { return "ollama" }
@@ -33,7 +34,18 @@ func (p *reportModel) Complete(_ context.Context, req llm.Request) (llm.Response
 	if p.fail {
 		return llm.Response{}, errors.New("model temporarily unavailable")
 	}
+	if p.text != "" {
+		return llm.Response{Model: "fixture", Text: p.text}, nil
+	}
 	return llm.Response{Model: "fixture", Text: "@everyone Alice connected."}, nil
+}
+
+func TestAcceptsReadableRecapAcrossLines(t *testing.T) {
+	model := &reportModel{text: "\nAlice died after 18 hours.\r\n\r\nBob took three hits.\n"}
+	result, err := New(nil, model, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
+	if err != nil || result.Text != "Alice died after 18 hours. Bob took three hits." {
+		t.Fatalf("multiline prose = %#v, %v", result, err)
+	}
 }
 
 func TestReportRetriesSnapshotAndDeliversToOneRoute(t *testing.T) {

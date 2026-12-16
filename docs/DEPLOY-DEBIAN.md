@@ -281,15 +281,18 @@ timeout settings on **System**. In **Session recap**, choose a world from the
 **World** menu and enter a start and end in your browser's local time. The
 window includes the start and excludes the end, and can span up to 31 days.
 
-The preview includes up to 40 recent deaths, skill snapshots, and character
-creations. Deaths use the merged records and include coordinates, recorded
+The preview selects up to three deaths, three skill snapshots, and two character
+creations from the entire window. It favors different survivors and deaths
+with recorded details. The fact bundle also includes window-wide totals for
+deaths, character creations, and recorded zombie hits. Deaths use the merged records and include coordinates, recorded
 survival time, and confirmed PvP when available. Skills are the highest four
 positive levels in each survivor's latest in-range snapshot. Zombie attacks
 are recorded hits on survivors, aggregated by survivor. Connections and
 disconnections appear as brief totals. The preview displays the exact JSON supplied to
 Ollama alongside its recap. Chat and raw log payloads are excluded. An empty
-range skips inference, and the fact bundle remains available if generation
-fails. A preview saves no report and creates no Discord notification.
+range skips inference. If generation fails, the preview still shows a recap
+of recorded gameplay highlights and the fact bundle. A preview saves no report
+and creates no Discord notification.
 
 ### Schedule reports and route delivery
 

@@ -120,7 +120,7 @@ export default function SessionRecapPage() {
         {result.status === 'ready' && <p className={shared.prose}>{result.recap}</p>}
         {result.status === 'empty' && <p role="status">No recap events were recorded in this range. Ollama was skipped.</p>}
         {result.status === 'unavailable' && <>
-          <p className={shared.warning} role="status">Ollama did not return a usable report. Showing recorded counts.</p>
+          <p className={shared.warning} role="status">Ollama did not return a usable report. Showing recorded highlights.</p>
           <p className={shared.prose}>{result.recap}</p>
         </>}
       </section>
@@ -140,7 +140,7 @@ export default function SessionRecapPage() {
       {saved?.length === 0 && <p className={shared.muted}>No saved reports for this world.</p>}
       {saved?.map((record) => <details key={`${record.kind}:${record.end}`}>
         <summary>{reportNames[record.kind]} · {timestamp.format(record.start)} to {timestamp.format(record.end)}</summary>
-        <p className={shared.hint}>{record.status === 'facts-only' ? 'Recorded counts' : record.model}</p>
+        <p className={shared.hint}>{record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
         <p className={shared.prose}>{record.body}</p>
         <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>
       </details>)}
