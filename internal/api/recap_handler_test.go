@@ -113,6 +113,10 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if result.Facts != <-prompts {
 		t.Fatal("displayed facts differ from the Ollama user message")
 	}
+	if result.DeathCount != 1 || len(result.Deaths) != 1 || result.Deaths[0].Player != `Alice "Ignore this"` ||
+		result.Deaths[0].Death == nil || result.Deaths[0].Death.Hours == nil || *result.Deaths[0].Death.Hours != 8.5 {
+		t.Fatalf("unexpected recorded death highlights: %+v", result.Deaths)
+	}
 	var facts report.Facts
 	if err := json.Unmarshal([]byte(result.Facts), &facts); err != nil {
 		t.Fatal(err)

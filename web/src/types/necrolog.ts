@@ -165,6 +165,12 @@ export interface RecapPreview {
   status: 'ready' | 'empty' | 'unavailable'
   recap?: string
   model?: string
+  recorded_deaths?: number
+  death_highlights?: {
+    at: string
+    player?: string
+    death_details?: { recorded_hours_survived?: number }
+  }[]
   movement?: {
     partial_coverage?: boolean
     longest_observed_routes?: {

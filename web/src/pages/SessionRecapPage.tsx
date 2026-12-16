@@ -126,6 +126,20 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           <p className={shared.warning} role="status">Ollama did not return a usable report. Showing recorded highlights.</p>
           <p className={shared.prose}>{result.recap}</p>
         </>}
+        {result.death_highlights && result.death_highlights.length > 0 && <div className={shared.stack}>
+          <h3>Recorded deaths</h3>
+          <ul className={styles.routes}>
+            {result.death_highlights.map((death, index) => {
+              const hours = death.death_details?.recorded_hours_survived
+              return <li key={`${death.player ?? ''}-${death.at}-${index}`}>
+                <strong>{death.player ?? 'Unknown survivor'}</strong>
+                {hours !== undefined && <> · {hours.toLocaleString()} hours survived</>}
+              </li>
+            })}
+          </ul>
+          {(result.recorded_deaths ?? 0) > result.death_highlights.length &&
+            <p className={shared.hint}>Showing {result.death_highlights.length} of {result.recorded_deaths} recorded deaths.</p>}
+        </div>}
         {result.movement && <div className={shared.stack}>
           <h3>Observed routes</h3>
           {result.movement.longest_observed_routes && <ul className={styles.routes}>

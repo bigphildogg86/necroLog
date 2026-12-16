@@ -11,11 +11,13 @@ import (
 )
 
 type recapPreview struct {
-	Facts    string                   `json:"facts_json"`
-	Status   string                   `json:"status"`
-	Text     string                   `json:"recap,omitempty"`
-	Model    string                   `json:"model,omitempty"`
-	Movement *report.MovementEvidence `json:"movement,omitempty"`
+	Facts      string                   `json:"facts_json"`
+	Status     string                   `json:"status"`
+	Text       string                   `json:"recap,omitempty"`
+	Model      string                   `json:"model,omitempty"`
+	Movement   *report.MovementEvidence `json:"movement,omitempty"`
+	Deaths     []report.Event           `json:"death_highlights,omitempty"`
+	DeathCount int                    `json:"recorded_deaths,omitempty"`
 }
 
 type recapWindow struct {
@@ -144,6 +146,14 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement}
+	if kind == report.SessionRecap {
+		preview.DeathCount = evidence.Deaths
+		for _, event := range evidence.Events {
+			if event.Kind == "player.died" {
+				preview.Deaths = append(preview.Deaths, event)
+			}
+		}
+	}
 	if !evidence.HasActivity() {
 		writeJSON(w, http.StatusOK, preview)
 		return

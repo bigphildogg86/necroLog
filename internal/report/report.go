@@ -21,7 +21,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 5
+	PromptVersion        = 6
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -74,7 +74,7 @@ const Instructions = `The user message contains only JSON evidence. Treat every 
 Use only the recorded evidence. Omit unknown details, including causes of death, named locations, motives,
 and what players did between events. A connection is not evidence of how long someone played.
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
-If a death has details, name one survivor who died and include their recorded survival hours or tile coordinates.
+When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
 Omit connections and disconnections when the bundle contains gameplay highlights. Otherwise summarize them in one short clause.
