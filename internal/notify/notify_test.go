@@ -187,6 +187,34 @@ func TestDispatcher_DeliversAndMarksDone(t *testing.T) {
 	}
 }
 
+func TestDispatcher_DrainsNotificationsFromPriorWorld(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	if err := repository.ConfigureWorld(ctx, db, "rosewood", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	o := NewOutbox(db, nil)
+	if _, err := o.Enqueue(ctx, sampleEvent("death:rosewood:1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.ConfigureWorld(ctx, db, "muldraugh", "Muldraugh"); err != nil {
+		t.Fatal(err)
+	}
+
+	sink := &fakeSink{}
+	d := NewDispatcher(o, testLogger(), sink)
+	d.pace = 0
+	if err := d.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sink.count() != 1 {
+		t.Fatalf("delivered %d notifications, want 1", sink.count())
+	}
+	if pending, err := o.PendingCount(ctx); err != nil || pending != 0 {
+		t.Fatalf("pending = %d, err = %v", pending, err)
+	}
+}
+
 func TestDispatcher_RetryableFailureStaysPending(t *testing.T) {
 	ctx := context.Background()
 	o := NewOutbox(testDB(t), nil)

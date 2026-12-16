@@ -19,7 +19,9 @@ func ConfigureWorld(ctx context.Context, db *sql.DB, id, name string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	var legacyID string
+	now := time.Now().UnixMilli()
+	var legacyID, previousWorld string
+	var switching bool
 	err = tx.QueryRowContext(ctx,
 		`SELECT id FROM worlds WHERE legacy_seed = 1 LIMIT 1`).Scan(&legacyID)
 	switch {
@@ -34,18 +36,40 @@ func ConfigureWorld(ctx context.Context, db *sql.DB, id, name string) error {
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE worlds SET id = ?, name = ?, legacy_seed = 0, created_at = ?
-			WHERE id = ?`, id, name, time.Now().UnixMilli(), legacyID); err != nil {
+			WHERE id = ?`, id, name, now, legacyID); err != nil {
 			return fmt.Errorf("configure world: assign legacy rows: %w", err)
 		}
 	case errors.Is(err, sql.ErrNoRows):
+		if err := tx.QueryRowContext(ctx,
+			`SELECT world_id FROM active_world WHERE singleton = 1`).Scan(&previousWorld); err != nil {
+			return fmt.Errorf("configure world: read active identity: %w", err)
+		}
+		switching = previousWorld != id
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO worlds (id, name, legacy_seed, created_at) VALUES (?, ?, 0, ?)
 			ON CONFLICT(id) DO UPDATE SET name = excluded.name`,
-			id, name, time.Now().UnixMilli()); err != nil {
+			id, name, now); err != nil {
 			return fmt.Errorf("configure world: ensure identity: %w", err)
 		}
 	default:
 		return fmt.Errorf("configure world: read legacy seed: %w", err)
+	}
+	if switching {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE sessions
+			SET ended_at = ?, duration_ms = ? - started_at, end_reason = 'world-switch'
+			WHERE world_id = ? AND ended_at IS NULL`, now, now, previousWorld); err != nil {
+			return fmt.Errorf("configure world: close prior sessions: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE players SET
+				session_count = (SELECT COUNT(*) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+				total_playtime_ms = (SELECT COALESCE(SUM(s.duration_ms), 0) FROM sessions s WHERE s.world_id = players.world_id AND s.player_id = players.id),
+				death_count = (SELECT COUNT(*) FROM deaths d WHERE d.world_id = players.world_id AND d.player_id = players.id),
+				online = 0
+			WHERE world_id = ?`, previousWorld); err != nil {
+			return fmt.Errorf("configure world: settle prior players: %w", err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO active_world (singleton, world_id) VALUES (1, ?)

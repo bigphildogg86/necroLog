@@ -13,7 +13,7 @@ import (
 const claimPendingNotifications = `-- name: ClaimPendingNotifications :many
 SELECT id, kind, dedupe_key, level, payload, created_at, occurred_at, attempts
 FROM notifications
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND status = 'pending'
+WHERE status = 'pending'
 ORDER BY occurred_at ASC, id ASC
 LIMIT ?
 `
@@ -63,7 +63,7 @@ func (q *Queries) ClaimPendingNotifications(ctx context.Context, limit int64) ([
 
 const countPendingNotifications = `-- name: CountPendingNotifications :one
 SELECT COUNT(*) FROM notifications
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND status = 'pending'
+WHERE status = 'pending'
 `
 
 func (q *Queries) CountPendingNotifications(ctx context.Context) (int64, error) {
@@ -108,10 +108,41 @@ func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificati
 	return result.RowsAffected()
 }
 
+const enqueueNotificationForWorld = `-- name: EnqueueNotificationForWorld :execrows
+INSERT OR IGNORE INTO notifications (world_id, kind, dedupe_key, level, payload, created_at, occurred_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+`
+
+type EnqueueNotificationForWorldParams struct {
+	WorldID    string `db:"world_id" json:"world_id"`
+	Kind       string `db:"kind" json:"kind"`
+	DedupeKey  string `db:"dedupe_key" json:"dedupe_key"`
+	Level      string `db:"level" json:"level"`
+	Payload    string `db:"payload" json:"payload"`
+	CreatedAt  int64  `db:"created_at" json:"created_at"`
+	OccurredAt int64  `db:"occurred_at" json:"occurred_at"`
+}
+
+func (q *Queries) EnqueueNotificationForWorld(ctx context.Context, arg EnqueueNotificationForWorldParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, enqueueNotificationForWorld,
+		arg.WorldID,
+		arg.Kind,
+		arg.DedupeKey,
+		arg.Level,
+		arg.Payload,
+		arg.CreatedAt,
+		arg.OccurredAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markNotificationDelivered = `-- name: MarkNotificationDelivered :exec
 UPDATE notifications
 SET status = 'delivered', delivered_at = ?, attempts = attempts + 1, last_error = ''
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
+WHERE id = ?
 `
 
 type MarkNotificationDeliveredParams struct {
@@ -127,7 +158,7 @@ func (q *Queries) MarkNotificationDelivered(ctx context.Context, arg MarkNotific
 const markNotificationFailed = `-- name: MarkNotificationFailed :exec
 UPDATE notifications
 SET status = ?, attempts = attempts + 1, last_error = ?
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
+WHERE id = ?
 `
 
 type MarkNotificationFailedParams struct {

@@ -7,6 +7,7 @@ package sqlitedb
 
 import (
 	"context"
+	"database/sql"
 )
 
 const dashboardStats = `-- name: DashboardStats :one
@@ -42,6 +43,69 @@ func (q *Queries) DashboardStats(ctx context.Context) (DashboardStatsRow, error)
 	return i, err
 }
 
+const dashboardStatsForWorld = `-- name: DashboardStatsForWorld :one
+WITH requested AS (SELECT ?1 AS id)
+SELECT
+    (SELECT COUNT(*) FROM players WHERE world_id = requested.id) AS total_players,
+    (SELECT COUNT(*) FROM players
+     WHERE world_id = requested.id AND online = 1
+       AND requested.id = (SELECT world_id FROM active_world WHERE singleton = 1)) AS online_players,
+    (SELECT COUNT(*) FROM deaths WHERE world_id = requested.id) AS total_deaths,
+    (SELECT COUNT(*) FROM sessions WHERE world_id = requested.id) AS total_sessions,
+    CAST(COALESCE((SELECT SUM(total_playtime_ms) FROM players WHERE world_id = requested.id), 0) AS INTEGER) AS total_playtime_ms
+FROM requested
+`
+
+type DashboardStatsForWorldRow struct {
+	TotalPlayers    int64 `db:"total_players" json:"total_players"`
+	OnlinePlayers   int64 `db:"online_players" json:"online_players"`
+	TotalDeaths     int64 `db:"total_deaths" json:"total_deaths"`
+	TotalSessions   int64 `db:"total_sessions" json:"total_sessions"`
+	TotalPlaytimeMs int64 `db:"total_playtime_ms" json:"total_playtime_ms"`
+}
+
+func (q *Queries) DashboardStatsForWorld(ctx context.Context, requestedWorldID string) (DashboardStatsForWorldRow, error) {
+	row := q.db.QueryRowContext(ctx, dashboardStatsForWorld, requestedWorldID)
+	var i DashboardStatsForWorldRow
+	err := row.Scan(
+		&i.TotalPlayers,
+		&i.OnlinePlayers,
+		&i.TotalDeaths,
+		&i.TotalSessions,
+		&i.TotalPlaytimeMs,
+	)
+	return i, err
+}
+
+const latestServerPingForWorld = `-- name: LatestServerPingForWorld :one
+SELECT ts, online, player_count, latency_ms, error
+FROM server_pings p
+WHERE p.world_id = ?1
+  AND p.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+ORDER BY ts DESC LIMIT 1
+`
+
+type LatestServerPingForWorldRow struct {
+	Ts          int64         `db:"ts" json:"ts"`
+	Online      int64         `db:"online" json:"online"`
+	PlayerCount int64         `db:"player_count" json:"player_count"`
+	LatencyMs   sql.NullInt64 `db:"latency_ms" json:"latency_ms"`
+	Error       string        `db:"error" json:"error"`
+}
+
+func (q *Queries) LatestServerPingForWorld(ctx context.Context, requestedWorldID string) (LatestServerPingForWorldRow, error) {
+	row := q.db.QueryRowContext(ctx, latestServerPingForWorld, requestedWorldID)
+	var i LatestServerPingForWorldRow
+	err := row.Scan(
+		&i.Ts,
+		&i.Online,
+		&i.PlayerCount,
+		&i.LatencyMs,
+		&i.Error,
+	)
+	return i, err
+}
+
 const listOnlinePlayers = `-- name: ListOnlinePlayers :many
 SELECT id, display_name, last_seen_at, death_count, total_playtime_ms
 FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND online = 1
@@ -71,6 +135,100 @@ func (q *Queries) ListOnlinePlayers(ctx context.Context) ([]ListOnlinePlayersRow
 			&i.LastSeenAt,
 			&i.DeathCount,
 			&i.TotalPlaytimeMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOnlinePlayersForWorld = `-- name: ListOnlinePlayersForWorld :many
+SELECT id, display_name, last_seen_at, death_count, total_playtime_ms
+FROM players p
+WHERE p.world_id = ?1 AND online = 1
+  AND p.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+ORDER BY display_name
+`
+
+type ListOnlinePlayersForWorldRow struct {
+	ID              string `db:"id" json:"id"`
+	DisplayName     string `db:"display_name" json:"display_name"`
+	LastSeenAt      int64  `db:"last_seen_at" json:"last_seen_at"`
+	DeathCount      int64  `db:"death_count" json:"death_count"`
+	TotalPlaytimeMs int64  `db:"total_playtime_ms" json:"total_playtime_ms"`
+}
+
+func (q *Queries) ListOnlinePlayersForWorld(ctx context.Context, requestedWorldID string) ([]ListOnlinePlayersForWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOnlinePlayersForWorld, requestedWorldID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOnlinePlayersForWorldRow
+	for rows.Next() {
+		var i ListOnlinePlayersForWorldRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DisplayName,
+			&i.LastSeenAt,
+			&i.DeathCount,
+			&i.TotalPlaytimeMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServerPingsSinceForWorld = `-- name: ListServerPingsSinceForWorld :many
+SELECT ts, online, player_count, latency_ms, error
+FROM server_pings
+WHERE world_id = ?1 AND ts >= ?2
+ORDER BY ts ASC
+`
+
+type ListServerPingsSinceForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Since            int64  `db:"since" json:"since"`
+}
+
+type ListServerPingsSinceForWorldRow struct {
+	Ts          int64         `db:"ts" json:"ts"`
+	Online      int64         `db:"online" json:"online"`
+	PlayerCount int64         `db:"player_count" json:"player_count"`
+	LatencyMs   sql.NullInt64 `db:"latency_ms" json:"latency_ms"`
+	Error       string        `db:"error" json:"error"`
+}
+
+func (q *Queries) ListServerPingsSinceForWorld(ctx context.Context, arg ListServerPingsSinceForWorldParams) ([]ListServerPingsSinceForWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServerPingsSinceForWorld, arg.RequestedWorldID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServerPingsSinceForWorldRow
+	for rows.Next() {
+		var i ListServerPingsSinceForWorldRow
+		if err := rows.Scan(
+			&i.Ts,
+			&i.Online,
+			&i.PlayerCount,
+			&i.LatencyMs,
+			&i.Error,
 		); err != nil {
 			return nil, err
 		}

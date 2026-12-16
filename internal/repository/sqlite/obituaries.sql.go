@@ -124,6 +124,50 @@ func (q *Queries) GetObituary(ctx context.Context, deathID int64) (GetObituaryRo
 	return i, err
 }
 
+const getObituaryForWorld = `-- name: GetObituaryForWorld :one
+SELECT death_id, persona_id, status, title, body, provider, model, attempts,
+       last_error, created_at, generated_at
+FROM obituaries WHERE world_id = ?1 AND death_id = ?2
+`
+
+type GetObituaryForWorldParams struct {
+	WorldID string `db:"world_id" json:"world_id"`
+	DeathID int64  `db:"death_id" json:"death_id"`
+}
+
+type GetObituaryForWorldRow struct {
+	DeathID     int64         `db:"death_id" json:"death_id"`
+	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
+	Status      string        `db:"status" json:"status"`
+	Title       string        `db:"title" json:"title"`
+	Body        string        `db:"body" json:"body"`
+	Provider    string        `db:"provider" json:"provider"`
+	Model       string        `db:"model" json:"model"`
+	Attempts    int64         `db:"attempts" json:"attempts"`
+	LastError   string        `db:"last_error" json:"last_error"`
+	CreatedAt   int64         `db:"created_at" json:"created_at"`
+	GeneratedAt sql.NullInt64 `db:"generated_at" json:"generated_at"`
+}
+
+func (q *Queries) GetObituaryForWorld(ctx context.Context, arg GetObituaryForWorldParams) (GetObituaryForWorldRow, error) {
+	row := q.db.QueryRowContext(ctx, getObituaryForWorld, arg.WorldID, arg.DeathID)
+	var i GetObituaryForWorldRow
+	err := row.Scan(
+		&i.DeathID,
+		&i.PersonaID,
+		&i.Status,
+		&i.Title,
+		&i.Body,
+		&i.Provider,
+		&i.Model,
+		&i.Attempts,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.GeneratedAt,
+	)
+	return i, err
+}
+
 const getObituaryText = `-- name: GetObituaryText :one
 SELECT title, body FROM obituaries
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
@@ -202,13 +246,12 @@ func (q *Queries) InsertPersona(ctx context.Context, arg InsertPersonaParams) (P
 }
 
 const listDeathsAwaitingObituary = `-- name: ListDeathsAwaitingObituary :many
-SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND d.died_at <= ?1
+WHERE d.died_at <= ?1
   AND d.died_at >= ?2
   AND (
       o.death_id IS NULL
@@ -227,6 +270,7 @@ type ListDeathsAwaitingObituaryParams struct {
 
 type ListDeathsAwaitingObituaryRow struct {
 	ID          int64           `db:"id" json:"id"`
+	WorldID     string          `db:"world_id" json:"world_id"`
 	PlayerID    string          `db:"player_id" json:"player_id"`
 	DiedAt      int64           `db:"died_at" json:"died_at"`
 	Cause       string          `db:"cause" json:"cause"`
@@ -273,6 +317,7 @@ func (q *Queries) ListDeathsAwaitingObituary(ctx context.Context, arg ListDeaths
 		var i ListDeathsAwaitingObituaryRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.WorldID,
 			&i.PlayerID,
 			&i.DiedAt,
 			&i.Cause,
@@ -366,9 +411,37 @@ func (q *Queries) RecordObituaryFailure(ctx context.Context, arg RecordObituaryF
 	return err
 }
 
+const recordObituaryFailureForWorld = `-- name: RecordObituaryFailureForWorld :exec
+INSERT INTO obituaries (world_id, death_id, status, attempts, last_error, created_at)
+VALUES (?1, ?2, ?3, 1, ?4, ?5)
+ON CONFLICT (world_id, death_id) DO UPDATE SET
+    status     = excluded.status,
+    attempts   = obituaries.attempts + 1,
+    last_error = excluded.last_error
+`
+
+type RecordObituaryFailureForWorldParams struct {
+	WorldID   string `db:"world_id" json:"world_id"`
+	DeathID   int64  `db:"death_id" json:"death_id"`
+	Status    string `db:"status" json:"status"`
+	LastError string `db:"last_error" json:"last_error"`
+	Now       int64  `db:"now" json:"now"`
+}
+
+func (q *Queries) RecordObituaryFailureForWorld(ctx context.Context, arg RecordObituaryFailureForWorldParams) error {
+	_, err := q.db.ExecContext(ctx, recordObituaryFailureForWorld,
+		arg.WorldID,
+		arg.DeathID,
+		arg.Status,
+		arg.LastError,
+		arg.Now,
+	)
+	return err
+}
+
 const resetObituary = `-- name: ResetObituary :exec
 DELETE FROM obituaries
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND death_id = ?
+WHERE death_id = ?
 `
 
 // Puts a death back on the queue so the next run rewrites it. Used by the
@@ -383,8 +456,7 @@ INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
 SELECT d.world_id, d.id, 'skipped', ?1, ?2
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
-WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
-  AND d.died_at < ?3
+WHERE d.died_at < ?3
   AND (o.death_id IS NULL OR o.status = 'pending')
 ON CONFLICT (world_id, death_id) DO UPDATE SET
     status     = 'skipped',
@@ -482,6 +554,55 @@ type UpsertObituaryParams struct {
 // Written in the same transaction as the outbox row it announces.
 func (q *Queries) UpsertObituary(ctx context.Context, arg UpsertObituaryParams) error {
 	_, err := q.db.ExecContext(ctx, upsertObituary,
+		arg.DeathID,
+		arg.PersonaID,
+		arg.Status,
+		arg.Title,
+		arg.Body,
+		arg.Provider,
+		arg.Model,
+		arg.Now,
+		arg.GeneratedAt,
+	)
+	return err
+}
+
+const upsertObituaryForWorld = `-- name: UpsertObituaryForWorld :exec
+INSERT INTO obituaries
+    (world_id, death_id, persona_id, status, title, body, provider, model, attempts,
+     last_error, created_at, generated_at)
+VALUES (
+    ?1, ?2, ?3, ?4,
+    ?5, ?6, ?7, ?8, 0, '',
+    ?9, ?10
+)
+ON CONFLICT (world_id, death_id) DO UPDATE SET
+    persona_id   = excluded.persona_id,
+    status       = excluded.status,
+    title        = excluded.title,
+    body         = excluded.body,
+    provider     = excluded.provider,
+    model        = excluded.model,
+    last_error   = '',
+    generated_at = excluded.generated_at
+`
+
+type UpsertObituaryForWorldParams struct {
+	WorldID     string        `db:"world_id" json:"world_id"`
+	DeathID     int64         `db:"death_id" json:"death_id"`
+	PersonaID   sql.NullInt64 `db:"persona_id" json:"persona_id"`
+	Status      string        `db:"status" json:"status"`
+	Title       string        `db:"title" json:"title"`
+	Body        string        `db:"body" json:"body"`
+	Provider    string        `db:"provider" json:"provider"`
+	Model       string        `db:"model" json:"model"`
+	Now         int64         `db:"now" json:"now"`
+	GeneratedAt sql.NullInt64 `db:"generated_at" json:"generated_at"`
+}
+
+func (q *Queries) UpsertObituaryForWorld(ctx context.Context, arg UpsertObituaryForWorldParams) error {
+	_, err := q.db.ExecContext(ctx, upsertObituaryForWorld,
+		arg.WorldID,
 		arg.DeathID,
 		arg.PersonaID,
 		arg.Status,

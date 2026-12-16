@@ -3,9 +3,11 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func openTemp(t *testing.T) *sql.DB {
@@ -37,6 +39,147 @@ func TestMigrate_FreshDatabase(t *testing.T) {
 		if err != nil {
 			t.Errorf("table %q missing after migrate: %v", table, err)
 		}
+	}
+}
+
+func TestMigrate_WorldIdentityFromEveryPriorSchemaVersion(t *testing.T) {
+	available, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for priorVersion := 1; priorVersion < 5; priorVersion++ {
+		t.Run(fmt.Sprintf("v%d", priorVersion), func(t *testing.T) {
+			db := openTemp(t)
+			if _, err := db.Exec(`
+				CREATE TABLE schema_migrations (
+					version INTEGER PRIMARY KEY,
+					name TEXT NOT NULL,
+					checksum TEXT NOT NULL,
+					applied_at INTEGER NOT NULL
+				)`); err != nil {
+				t.Fatal(err)
+			}
+			for _, migration := range available {
+				if migration.version > priorVersion {
+					break
+				}
+				if err := applyMigration(db, migration); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.Exec(`
+				INSERT INTO players (id, display_name, first_seen_at, last_seen_at)
+				VALUES ('legacy-player', 'Legacy Player', 1, 2)`); err != nil {
+				t.Fatal(err)
+			}
+			fixtures := []string{
+				`INSERT INTO events (ts, kind, actor, payload, source, source_ref) VALUES (1, 'player.join', 'legacy-player', '{"ok":true}', 'logs', 'user.txt:1')`,
+				`INSERT INTO sessions (player_id, started_at, ended_at, duration_ms) VALUES ('legacy-player', 1, 2, 1)`,
+				`INSERT INTO deaths (id, player_id, died_at, cause) VALUES (7, 'legacy-player', 2, 'zombie')`,
+				`INSERT INTO skill_levels (player_id, perk, level, updated_at) VALUES ('legacy-player', 'Axe', 2, 2)`,
+				`INSERT INTO skill_events (player_id, perk, level, ts) VALUES ('legacy-player', 'Axe', 2, 2)`,
+				`INSERT INTO server_pings (ts, online, player_count) VALUES (2, 1, 1)`,
+				`INSERT INTO ingest_files (name, family, size, byte_offset, first_seen_at, last_read_at) VALUES ('user.txt', 'user', 20, 10, 1, 2)`,
+				`INSERT INTO ingest_runs (source, trigger_source, started_at, status) VALUES ('logs', 'test', 1, 'done')`,
+				`INSERT INTO notifications (kind, dedupe_key, payload, created_at, occurred_at, status) VALUES ('player.death', 'death:7', '{}', 2, 2, 'delivered')`,
+			}
+			for _, statement := range fixtures {
+				if _, err := db.Exec(statement); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if priorVersion >= 2 {
+				if _, err := db.Exec(`
+					INSERT INTO obituaries (death_id, status, body, created_at)
+					VALUES (7, 'generated', 'Legacy obituary', 2)`); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := Migrate(db, nil); err != nil {
+				t.Fatal(err)
+			}
+			var worldID string
+			if err := db.QueryRow(`SELECT world_id FROM players WHERE id = 'legacy-player'`).Scan(&worldID); err != nil {
+				t.Fatal(err)
+			}
+			if worldID != "default" {
+				t.Fatalf("legacy player world = %q", worldID)
+			}
+			for _, table := range []string{
+				"events", "sessions", "deaths", "skill_levels", "skill_events",
+				"server_pings", "ingest_files", "ingest_runs", "notifications", "obituaries",
+			} {
+				var count int
+				if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table + ` WHERE world_id = 'default'`).Scan(&count); err != nil {
+					t.Fatalf("count %s: %v", table, err)
+				}
+				if count != 1 {
+					t.Fatalf("%s rows in default world = %d, want 1", table, count)
+				}
+			}
+			var actor, payload, sourceRef string
+			if err := db.QueryRow(`SELECT actor, payload, source_ref FROM events`).Scan(&actor, &payload, &sourceRef); err != nil {
+				t.Fatal(err)
+			}
+			if actor != "legacy-player" || payload != `{"ok":true}` || sourceRef != "user.txt:1" {
+				t.Fatalf("event values = %q %q %q", actor, payload, sourceRef)
+			}
+			var playerID, cause string
+			var diedAt, duration, byteOffset int64
+			if err := db.QueryRow(`SELECT player_id, died_at, cause FROM deaths`).Scan(&playerID, &diedAt, &cause); err != nil {
+				t.Fatal(err)
+			}
+			if playerID != "legacy-player" || diedAt != 2 || cause != "zombie" {
+				t.Fatalf("death values = %q %d %q", playerID, diedAt, cause)
+			}
+			if err := db.QueryRow(`SELECT duration_ms FROM sessions`).Scan(&duration); err != nil || duration != 1 {
+				t.Fatalf("session duration = %d, err = %v", duration, err)
+			}
+			if err := db.QueryRow(`SELECT byte_offset FROM ingest_files`).Scan(&byteOffset); err != nil || byteOffset != 10 {
+				t.Fatalf("ingest offset = %d, err = %v", byteOffset, err)
+			}
+			var dedupeKey, notificationStatus, obituaryBody, obituaryStatus string
+			if err := db.QueryRow(`SELECT dedupe_key, status FROM notifications`).Scan(&dedupeKey, &notificationStatus); err != nil {
+				t.Fatal(err)
+			}
+			if dedupeKey != "death:7" || notificationStatus != "delivered" {
+				t.Fatalf("notification values = %q %q", dedupeKey, notificationStatus)
+			}
+			if err := db.QueryRow(`SELECT body, status FROM obituaries`).Scan(&obituaryBody, &obituaryStatus); err != nil {
+				t.Fatal(err)
+			}
+			if priorVersion >= 2 && (obituaryBody != "Legacy obituary" || obituaryStatus != "generated") {
+				t.Fatalf("obituary values = %q %q", obituaryBody, obituaryStatus)
+			}
+
+			if err := ConfigureWorld(context.Background(), db, "rosewood", "Rosewood"); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{
+				"events", "players", "sessions", "deaths", "skill_levels", "skill_events",
+				"server_pings", "ingest_files", "ingest_runs", "notifications", "obituaries",
+			} {
+				var count int
+				if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table + ` WHERE world_id = 'rosewood'`).Scan(&count); err != nil {
+					t.Fatalf("count reassigned %s: %v", table, err)
+				}
+				if count != 1 {
+					t.Fatalf("%s rows in configured world = %d, want 1", table, count)
+				}
+			}
+			rows, err := db.Query(`PRAGMA foreign_key_check`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rows.Next() {
+				rows.Close()
+				t.Fatal("foreign key violation after configured-world cascade")
+			}
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -115,6 +258,48 @@ func TestConfigureWorld_ReassignsLegacyRowsOnce(t *testing.T) {
 	}
 	if worldID != "rosewood-42" {
 		t.Fatalf("existing player moved when active world changed: %q", worldID)
+	}
+}
+
+func TestConfigureWorld_SettlesPriorWorldSessions(t *testing.T) {
+	db := openTemp(t)
+	if err := Migrate(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureWorld(context.Background(), db, "rosewood", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now().Add(-time.Hour).UnixMilli()
+	if _, err := db.Exec(`
+		INSERT INTO players (world_id, id, display_name, first_seen_at, last_seen_at, online)
+		VALUES ('rosewood', 'bob', 'Bob', ?, ?, 1)`, startedAt, startedAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO sessions (world_id, player_id, started_at)
+		VALUES ('rosewood', 'bob', ?)`, startedAt); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ConfigureWorld(context.Background(), db, "muldraugh", "Muldraugh"); err != nil {
+		t.Fatal(err)
+	}
+	var endedAt, duration int64
+	var reason string
+	if err := db.QueryRow(`
+		SELECT ended_at, duration_ms, end_reason FROM sessions
+		WHERE world_id = 'rosewood' AND player_id = 'bob'`).Scan(&endedAt, &duration, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if endedAt <= startedAt || duration <= 0 || reason != "world-switch" {
+		t.Fatalf("settled session = ended %d duration %d reason %q", endedAt, duration, reason)
+	}
+	var online, playtime int64
+	if err := db.QueryRow(`SELECT online, total_playtime_ms FROM players WHERE world_id = 'rosewood' AND id = 'bob'`).Scan(&online, &playtime); err != nil {
+		t.Fatal(err)
+	}
+	if online != 0 || playtime != duration {
+		t.Fatalf("prior player = online %d playtime %d, want 0/%d", online, playtime, duration)
 	}
 }
 

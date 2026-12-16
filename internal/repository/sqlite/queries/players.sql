@@ -33,6 +33,22 @@ LIMIT ? OFFSET ?;
 -- name: CountPlayers :one
 SELECT COUNT(*) FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
+-- name: ListPlayersForWorld :many
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
+       total_playtime_ms, session_count, death_count, online
+FROM players
+WHERE world_id = sqlc.arg(requested_world_id)
+ORDER BY online DESC, last_seen_at DESC
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
+
+-- name: CountPlayersForWorld :one
+SELECT COUNT(*) FROM players WHERE world_id = ?;
+
+-- name: GetPlayerForWorld :one
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
+       total_playtime_ms, session_count, death_count, online
+FROM players WHERE world_id = sqlc.arg(requested_world_id) AND id = sqlc.arg(id);
+
 -- name: SetPlayerOnline :exec
 UPDATE players
 SET online = sqlc.arg(online), last_seen_at = MAX(last_seen_at, sqlc.arg(seen_at))
@@ -104,6 +120,12 @@ SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
 FROM sessions WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
 ORDER BY started_at DESC LIMIT ?;
 
+-- name: ListSessionsForPlayerInWorld :many
+SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
+FROM sessions
+WHERE world_id = sqlc.arg(requested_world_id) AND player_id = sqlc.arg(player_id)
+ORDER BY started_at DESC LIMIT sqlc.arg(limit);
+
 -- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
     (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive)
@@ -167,6 +189,29 @@ ORDER BY d.died_at DESC LIMIT ?;
 -- name: CountDeaths :one
 SELECT COUNT(*) FROM deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
+-- name: ListDeathsForPlayerInWorld :many
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       o.title AS obituary_title, o.body AS obituary
+FROM deaths d
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = sqlc.arg(requested_world_id) AND d.player_id = sqlc.arg(player_id)
+ORDER BY d.died_at DESC LIMIT sqlc.arg(limit);
+
+-- name: ListDeathsForWorld :many
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
+       o.title AS obituary_title, o.body AS obituary
+FROM deaths d
+JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = sqlc.arg(requested_world_id)
+ORDER BY d.died_at DESC
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
+
+-- name: CountDeathsForWorld :one
+SELECT COUNT(*) FROM deaths WHERE world_id = ?;
+
 -- name: UpsertSkillLevel :exec
 INSERT INTO skill_levels (world_id, player_id, perk, level, updated_at)
 VALUES ((SELECT world_id FROM active_world WHERE singleton = 1), ?, ?, ?, ?)
@@ -181,6 +226,12 @@ FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE sing
 -- name: ListSkillsForPlayer :many
 SELECT player_id, perk, level, updated_at
 FROM skill_levels WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ? AND level > 0
+ORDER BY level DESC, perk ASC;
+
+-- name: ListSkillsForPlayerInWorld :many
+SELECT player_id, perk, level, updated_at
+FROM skill_levels
+WHERE world_id = sqlc.arg(requested_world_id) AND player_id = sqlc.arg(player_id) AND level > 0
 ORDER BY level DESC, perk ASC;
 
 -- name: InsertSkillEvent :execrows

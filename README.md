@@ -186,6 +186,7 @@ All under `/api`, behind `RequireAuth` (a pass-through when
 |---|---|
 | `GET /auth/me`, `POST /login`, `POST /logout` | Session handling |
 | `GET /stats` | Dashboard summary counts |
+| `GET /worlds` | Configured world identities and the active ingest world |
 | `GET /server/status` | Up / down / unknown, plus the current roster |
 | `GET /server/history?hours=24` | Uptime timeseries |
 | `GET /players?limit&offset` | Roster, paginated |
@@ -196,6 +197,11 @@ All under `/api`, behind `RequireAuth` (a pass-through when
 | `GET /ingest/runs` | Ingest history |
 | `GET /version` | Running build |
 | `GET /health` | `200 "ok"` (unauthenticated, outside `/api`) |
+
+Dashboard read endpoints accept an optional `world=<id>` query parameter. If
+it is omitted they read the active configured world. The filter is read-only:
+it never changes which world background jobs ingest into, and an unknown ID
+returns `404`.
 
 ## Deploying on Debian with Docker
 

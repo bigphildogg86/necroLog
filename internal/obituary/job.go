@@ -181,7 +181,8 @@ func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona
 	// that is never announced.
 	return j.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
 		now := time.Now().UnixMilli()
-		if err := q.UpsertObituary(ctx, sqlitedb.UpsertObituaryParams{
+		if err := q.UpsertObituaryForWorld(ctx, sqlitedb.UpsertObituaryForWorldParams{
+			WorldID:     d.WorldID,
 			DeathID:     d.ID,
 			PersonaID:   sql.NullInt64{Int64: persona.ID, Valid: persona.ID != 0},
 			Status:      statusGenerated,
@@ -194,7 +195,7 @@ func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona
 		}); err != nil {
 			return fmt.Errorf("upsert obituary: %w", err)
 		}
-		_, err := j.outbox.EnqueueTx(ctx, tx, ObituaryEvent(d, persona, result.Title, result.Body))
+		_, err := j.outbox.EnqueueTxForWorld(ctx, tx, d.WorldID, ObituaryEvent(d, persona, result.Title, result.Body))
 		return err
 	})
 }
@@ -210,7 +211,7 @@ func (j *Job) recordFailure(ctx context.Context, d Death, cause error) error {
 	// foregone conclusion.
 	permanent := refused || !retryable
 
-	attempts, err := j.currentAttempts(ctx, d.ID)
+	attempts, err := j.currentAttempts(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -218,7 +219,8 @@ func (j *Job) recordFailure(ctx context.Context, d Death, cause error) error {
 		return j.fallback(ctx, d, cause.Error())
 	}
 
-	return j.q.RecordObituaryFailure(ctx, sqlitedb.RecordObituaryFailureParams{
+	return j.q.RecordObituaryFailureForWorld(ctx, sqlitedb.RecordObituaryFailureForWorldParams{
+		WorldID:   d.WorldID,
 		DeathID:   d.ID,
 		Status:    statusPending,
 		LastError: truncate(cause.Error(), 500),
@@ -226,8 +228,10 @@ func (j *Job) recordFailure(ctx context.Context, d Death, cause error) error {
 	})
 }
 
-func (j *Job) currentAttempts(ctx context.Context, deathID int64) (int64, error) {
-	row, err := j.q.GetObituary(ctx, deathID)
+func (j *Job) currentAttempts(ctx context.Context, d Death) (int64, error) {
+	row, err := j.q.GetObituaryForWorld(ctx, sqlitedb.GetObituaryForWorldParams{
+		WorldID: d.WorldID, DeathID: d.ID,
+	})
 	switch {
 	case err == nil:
 		return row.Attempts, nil
@@ -245,7 +249,8 @@ func (j *Job) currentAttempts(ctx context.Context, deathID int64) (int64, error)
 // the notification commit together for the same reason the success path does.
 func (j *Job) fallback(ctx context.Context, d Death, cause string) error {
 	return j.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
-		if err := q.RecordObituaryFailure(ctx, sqlitedb.RecordObituaryFailureParams{
+		if err := q.RecordObituaryFailureForWorld(ctx, sqlitedb.RecordObituaryFailureForWorldParams{
+			WorldID:   d.WorldID,
 			DeathID:   d.ID,
 			Status:    statusFailed,
 			LastError: truncate(cause, 500),
@@ -253,7 +258,7 @@ func (j *Job) fallback(ctx context.Context, d Death, cause string) error {
 		}); err != nil {
 			return fmt.Errorf("record obituary failure: %w", err)
 		}
-		_, err := j.outbox.EnqueueTx(ctx, tx, PlainDeathEvent(d))
+		_, err := j.outbox.EnqueueTxForWorld(ctx, tx, d.WorldID, PlainDeathEvent(d))
 		return err
 	})
 }

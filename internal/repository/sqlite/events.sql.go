@@ -22,6 +22,17 @@ func (q *Queries) CountEvents(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countEventsForWorld = `-- name: CountEventsForWorld :one
+SELECT COUNT(*) FROM events WHERE world_id = ?
+`
+
+func (q *Queries) CountEventsForWorld(ctx context.Context, worldID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEventsForWorld, worldID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const finishIngestRun = `-- name: FinishIngestRun :exec
 UPDATE ingest_runs
 SET finished_at = ?, status = ?, error = ?, events_ingested = ?
@@ -195,6 +206,103 @@ func (q *Queries) ListEventsByKind(ctx context.Context, arg ListEventsByKindPara
 	return items, nil
 }
 
+const listEventsByKindForWorld = `-- name: ListEventsByKindForWorld :many
+SELECT id, world_id, ts, kind, actor, payload, source, source_ref
+FROM events
+WHERE world_id = ?1 AND kind = ?2
+ORDER BY ts DESC, id DESC
+LIMIT ?4 OFFSET ?3
+`
+
+type ListEventsByKindForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Kind             string `db:"kind" json:"kind"`
+	Offset           int64  `db:"offset" json:"offset"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+func (q *Queries) ListEventsByKindForWorld(ctx context.Context, arg ListEventsByKindForWorldParams) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, listEventsByKindForWorld,
+		arg.RequestedWorldID,
+		arg.Kind,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Event
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorldID,
+			&i.Ts,
+			&i.Kind,
+			&i.Actor,
+			&i.Payload,
+			&i.Source,
+			&i.SourceRef,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEventsForWorld = `-- name: ListEventsForWorld :many
+SELECT id, world_id, ts, kind, actor, payload, source, source_ref
+FROM events WHERE world_id = ?1
+ORDER BY ts DESC, id DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListEventsForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Offset           int64  `db:"offset" json:"offset"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+func (q *Queries) ListEventsForWorld(ctx context.Context, arg ListEventsForWorldParams) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, listEventsForWorld, arg.RequestedWorldID, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Event
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorldID,
+			&i.Ts,
+			&i.Kind,
+			&i.Actor,
+			&i.Payload,
+			&i.Source,
+			&i.SourceRef,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIngestFiles = `-- name: ListIngestFiles :many
 SELECT world_id, name, family, size, byte_offset, first_seen_at, last_read_at
 FROM ingest_files
@@ -294,6 +402,50 @@ type ListIngestRunsBySourceParams struct {
 // outage.
 func (q *Queries) ListIngestRunsBySource(ctx context.Context, arg ListIngestRunsBySourceParams) ([]IngestRun, error) {
 	rows, err := q.db.QueryContext(ctx, listIngestRunsBySource, arg.Source, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IngestRun
+	for rows.Next() {
+		var i IngestRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorldID,
+			&i.Source,
+			&i.TriggerSource,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Status,
+			&i.Error,
+			&i.EventsIngested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIngestRunsForWorld = `-- name: ListIngestRunsForWorld :many
+SELECT id, world_id, source, trigger_source, started_at, finished_at, status, error, events_ingested
+FROM ingest_runs WHERE world_id = ?1
+ORDER BY started_at DESC LIMIT ?2
+`
+
+type ListIngestRunsForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+func (q *Queries) ListIngestRunsForWorld(ctx context.Context, arg ListIngestRunsForWorldParams) ([]IngestRun, error) {
+	rows, err := q.db.QueryContext(ctx, listIngestRunsForWorld, arg.RequestedWorldID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

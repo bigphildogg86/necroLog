@@ -222,9 +222,10 @@ func main() {
 	sessions := api.NewSessionStore()
 	authHandler := api.NewAuthHandler(authCfg, sessions)
 	opsHandler := api.NewOpsHandler(bgCtx, jobs)
-	dashboard := api.NewDashboardHandler(db)
+	dashboard := api.NewDashboardHandler(db, cfg.World.ID)
 	personas := api.NewPersonaHandler(db)
 	ollamaSettingsHandler := api.NewOllamaSettingsHandler(ollamaSettings)
+	worldsHandler := api.NewWorldHandler(db)
 	testing := api.NewTestHandler(api.TestDeps{
 		DB:                 db,
 		Generator:          generator,
@@ -244,6 +245,7 @@ func main() {
 		Personas:       personas,
 		Testing:        testing,
 		OllamaSettings: ollamaSettingsHandler,
+		Worlds:         worldsHandler,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

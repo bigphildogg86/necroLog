@@ -14,14 +14,15 @@ import (
 
 // Deps holds everything the router serves.
 type Deps struct {
-	Auth        api.AuthConfig
-	Sessions    *api.SessionStore
-	AuthHandler *api.AuthHandler
-	OpsHandler  *api.OpsHandler
-	Dashboard   *api.DashboardHandler
-	Personas    *api.PersonaHandler
-	Testing     *api.TestHandler
+	Auth           api.AuthConfig
+	Sessions       *api.SessionStore
+	AuthHandler    *api.AuthHandler
+	OpsHandler     *api.OpsHandler
+	Dashboard      *api.DashboardHandler
+	Personas       *api.PersonaHandler
+	Testing        *api.TestHandler
 	OllamaSettings *api.OllamaSettingsHandler
+	Worlds         *api.WorldHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -99,6 +100,9 @@ func NewRouter(d Deps) http.Handler {
 					r.Put("/", d.OllamaSettings.Update)
 					r.Delete("/", d.OllamaSettings.Reset)
 				})
+			}
+			if d.Worlds != nil {
+				r.Get("/worlds", d.Worlds.List)
 			}
 		})
 	})

@@ -51,17 +51,22 @@ func (o *Outbox) KindEnabled(kind string) bool {
 // The dedupe is the entire restart-safety story: a poll loop that recomputes
 // the same outage every minute enqueues it once.
 func (o *Outbox) Enqueue(ctx context.Context, e Event) (bool, error) {
-	return o.enqueue(ctx, o.q, e)
+	return o.enqueue(ctx, o.q, "", e)
 }
 
 // EnqueueTx is Enqueue against an open transaction, so the alert and the fact
 // that caused it commit or roll back together. There is no window in which a
 // death is recorded but its announcement is lost, or vice versa.
 func (o *Outbox) EnqueueTx(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
-	return o.enqueue(ctx, o.q.WithTx(tx), e)
+	return o.enqueue(ctx, o.q.WithTx(tx), "", e)
 }
 
-func (o *Outbox) enqueue(ctx context.Context, q *sqlitedb.Queries, e Event) (bool, error) {
+// EnqueueTxForWorld records an event for an explicitly identified world.
+func (o *Outbox) EnqueueTxForWorld(ctx context.Context, tx *sql.Tx, worldID string, e Event) (bool, error) {
+	return o.enqueue(ctx, o.q.WithTx(tx), worldID, e)
+}
+
+func (o *Outbox) enqueue(ctx context.Context, q *sqlitedb.Queries, worldID string, e Event) (bool, error) {
 	if !o.KindEnabled(e.Kind) {
 		return false, nil
 	}
@@ -80,14 +85,19 @@ func (o *Outbox) enqueue(ctx context.Context, q *sqlitedb.Queries, e Event) (boo
 		return false, fmt.Errorf("notify: marshal %q: %w", e.Kind, err)
 	}
 
-	rows, err := q.EnqueueNotification(ctx, sqlitedb.EnqueueNotificationParams{
-		Kind:       e.Kind,
-		DedupeKey:  e.DedupeKey,
-		Level:      string(e.Level),
-		Payload:    string(payload),
-		CreatedAt:  time.Now().UnixMilli(),
-		OccurredAt: e.OccurredAt.UnixMilli(),
-	})
+	createdAt := time.Now().UnixMilli()
+	var rows int64
+	if worldID == "" {
+		rows, err = q.EnqueueNotification(ctx, sqlitedb.EnqueueNotificationParams{
+			Kind: e.Kind, DedupeKey: e.DedupeKey, Level: string(e.Level),
+			Payload: string(payload), CreatedAt: createdAt, OccurredAt: e.OccurredAt.UnixMilli(),
+		})
+	} else {
+		rows, err = q.EnqueueNotificationForWorld(ctx, sqlitedb.EnqueueNotificationForWorldParams{
+			WorldID: worldID, Kind: e.Kind, DedupeKey: e.DedupeKey, Level: string(e.Level),
+			Payload: string(payload), CreatedAt: createdAt, OccurredAt: e.OccurredAt.UnixMilli(),
+		})
+	}
 	if err != nil {
 		return false, fmt.Errorf("notify: enqueue %q: %w", e.Kind, err)
 	}

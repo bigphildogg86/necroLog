@@ -197,6 +197,57 @@ git pull --ff-only
 docker compose -f compose.debian.yml up -d --build
 ```
 
+### First world-aware upgrade
+
+Migration 0005 rebuilds the history tables to add world-scoped keys. Before
+the first upgrade containing that migration, set the final `PZ_WORLD_ID` and
+`PZ_WORLD_NAME`, stop necroLog, and make an offline copy of SQLite. Restoring
+that copy is the rollback path; an older image must not run against the new
+schema.
+
+```bash
+docker compose -f compose.debian.yml build necrolog
+docker compose -f compose.debian.yml stop -t 30 necrolog
+mkdir -p backups
+chmod 700 backups
+NECROLOG_VOLUME=necrolog_necrolog-data
+NECROLOG_VOLUME_PATH=$(docker volume inspect "$NECROLOG_VOLUME" --format '{{.Mountpoint}}')
+BACKUP_NAME="necrolog-pre-world-$(date -u +%Y%m%dT%H%M%SZ).db"
+sudo cp "$NECROLOG_VOLUME_PATH/necrolog.db" "backups/$BACKUP_NAME"
+sudo chown "$(id -u):$(id -g)" "backups/$BACKUP_NAME"
+chmod 600 "backups/$BACKUP_NAME"
+sqlite3 "backups/$BACKUP_NAME" 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
+docker compose -f compose.debian.yml up -d necrolog
+```
+
+After startup, verify that migration 5 is recorded, every reference resolves,
+and the active identity matches the configured world:
+
+```bash
+sudo sqlite3 "$NECROLOG_VOLUME_PATH/necrolog.db" '
+SELECT version, name FROM schema_migrations WHERE version = 5;
+SELECT id, name, legacy_seed FROM worlds ORDER BY id;
+SELECT singleton, world_id FROM active_world;
+PRAGMA foreign_key_check;
+'
+curl --fail http://127.0.0.1:8080/health
+```
+
+`PRAGMA foreign_key_check` must return no rows. Compare row counts for
+`events`, `players`, `sessions`, `deaths`, `skill_levels`, `skill_events`,
+`server_pings`, `ingest_files`, `ingest_runs`, `notifications`, and
+`obituaries` with the backup before accepting the rollout.
+
+To roll back, stop necroLog, restore the offline database copy, remove the WAL
+sidecars, and start the previously tested image:
+
+```bash
+docker compose -f compose.debian.yml stop -t 30 necrolog
+sudo cp "backups/$BACKUP_NAME" "$NECROLOG_VOLUME_PATH/necrolog.db"
+sudo rm -f "$NECROLOG_VOLUME_PATH/necrolog.db-wal" "$NECROLOG_VOLUME_PATH/necrolog.db-shm"
+sqlite3 "$NECROLOG_VOLUME_PATH/necrolog.db" 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
+```
+
 Stop without deleting SQLite data:
 
 ```bash

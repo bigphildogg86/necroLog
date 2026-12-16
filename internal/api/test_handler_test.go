@@ -8,9 +8,12 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/notify"
@@ -18,6 +21,43 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/obituary"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 )
+
+func TestRegenerateObituaryWorksForInactiveWorld(t *testing.T) {
+	db := harnessDB(t)
+	ctx := context.Background()
+	if err := repository.ConfigureWorld(ctx, db, "rosewood", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO deaths (world_id, player_id, died_at) VALUES ('rosewood', 'bob', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	var deathID int64
+	if err := db.QueryRow(`SELECT id FROM deaths WHERE world_id = 'rosewood'`).Scan(&deathID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO obituaries (world_id, death_id, status, body, created_at)
+		VALUES ('rosewood', ?, 'generated', 'Old body', 1)`, deathID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.ConfigureWorld(ctx, db, "muldraugh", "Muldraugh"); err != nil {
+		t.Fatal(err)
+	}
+
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", strconv.FormatInt(deathID, 10))
+	req := httptest.NewRequest(http.MethodPost, "/api/deaths/1/obituary/regenerate", nil)
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+	rec := httptest.NewRecorder()
+	NewTestHandler(TestDeps{DB: db}).RegenerateObituary(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := countRows(t, db, "obituaries"); got != 0 {
+		t.Fatalf("obituaries = %d, want 0", got)
+	}
+}
 
 type fakeProvider struct {
 	text  string

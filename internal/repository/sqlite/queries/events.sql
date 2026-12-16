@@ -27,6 +27,22 @@ LIMIT ? OFFSET ?;
 SELECT COUNT(*) FROM events
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
+-- name: ListEventsForWorld :many
+SELECT id, world_id, ts, kind, actor, payload, source, source_ref
+FROM events WHERE world_id = sqlc.arg(requested_world_id)
+ORDER BY ts DESC, id DESC
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
+
+-- name: ListEventsByKindForWorld :many
+SELECT id, world_id, ts, kind, actor, payload, source, source_ref
+FROM events
+WHERE world_id = sqlc.arg(requested_world_id) AND kind = sqlc.arg(kind)
+ORDER BY ts DESC, id DESC
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
+
+-- name: CountEventsForWorld :one
+SELECT COUNT(*) FROM events WHERE world_id = ?;
+
 -- name: GetIngestFile :one
 SELECT world_id, name, family, size, byte_offset, first_seen_at, last_read_at
 FROM ingest_files
@@ -62,6 +78,11 @@ FROM ingest_runs
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY started_at DESC
 LIMIT ?;
+
+-- name: ListIngestRunsForWorld :many
+SELECT id, world_id, source, trigger_source, started_at, finished_at, status, error, events_ingested
+FROM ingest_runs WHERE world_id = sqlc.arg(requested_world_id)
+ORDER BY started_at DESC LIMIT sqlc.arg(limit);
 
 -- name: ListIngestRunsBySource :many
 -- The "have the last N runs all failed" check has to be per-source. Taking the

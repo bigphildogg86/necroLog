@@ -70,6 +70,17 @@ func (q *Queries) CountDeaths(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countDeathsForWorld = `-- name: CountDeathsForWorld :one
+SELECT COUNT(*) FROM deaths WHERE world_id = ?
+`
+
+func (q *Queries) CountDeathsForWorld(ctx context.Context, worldID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDeathsForWorld, worldID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFailedPingsSince = `-- name: CountFailedPingsSince :one
 SELECT COUNT(*) FROM server_pings
 WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND online = 0 AND ts > ?
@@ -88,6 +99,17 @@ SELECT COUNT(*) FROM players WHERE world_id = (SELECT world_id FROM active_world
 
 func (q *Queries) CountPlayers(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countPlayers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPlayersForWorld = `-- name: CountPlayersForWorld :one
+SELECT COUNT(*) FROM players WHERE world_id = ?
+`
+
+func (q *Queries) CountPlayersForWorld(ctx context.Context, worldID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPlayersForWorld, worldID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -294,6 +316,35 @@ FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton
 
 func (q *Queries) GetPlayer(ctx context.Context, id string) (Player, error) {
 	row := q.db.QueryRowContext(ctx, getPlayer, id)
+	var i Player
+	err := row.Scan(
+		&i.WorldID,
+		&i.ID,
+		&i.DisplayName,
+		&i.SteamID,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.TotalPlaytimeMs,
+		&i.SessionCount,
+		&i.DeathCount,
+		&i.Online,
+	)
+	return i, err
+}
+
+const getPlayerForWorld = `-- name: GetPlayerForWorld :one
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
+       total_playtime_ms, session_count, death_count, online
+FROM players WHERE world_id = ?1 AND id = ?2
+`
+
+type GetPlayerForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	ID               string `db:"id" json:"id"`
+}
+
+func (q *Queries) GetPlayerForWorld(ctx context.Context, arg GetPlayerForWorldParams) (Player, error) {
+	row := q.db.QueryRowContext(ctx, getPlayerForWorld, arg.RequestedWorldID, arg.ID)
 	var i Player
 	err := row.Scan(
 		&i.WorldID,
@@ -612,6 +663,148 @@ func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlay
 	return items, nil
 }
 
+const listDeathsForPlayerInWorld = `-- name: ListDeathsForPlayerInWorld :many
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       o.title AS obituary_title, o.body AS obituary
+FROM deaths d
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = ?1 AND d.player_id = ?2
+ORDER BY d.died_at DESC LIMIT ?3
+`
+
+type ListDeathsForPlayerInWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	PlayerID         string `db:"player_id" json:"player_id"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+type ListDeathsForPlayerInWorldRow struct {
+	ID            int64           `db:"id" json:"id"`
+	PlayerID      string          `db:"player_id" json:"player_id"`
+	DiedAt        int64           `db:"died_at" json:"died_at"`
+	Cause         string          `db:"cause" json:"cause"`
+	Killer        string          `db:"killer" json:"killer"`
+	IsPvp         int64           `db:"is_pvp" json:"is_pvp"`
+	X             sql.NullFloat64 `db:"x" json:"x"`
+	Y             sql.NullFloat64 `db:"y" json:"y"`
+	Z             sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
+	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
+}
+
+func (q *Queries) ListDeathsForPlayerInWorld(ctx context.Context, arg ListDeathsForPlayerInWorldParams) ([]ListDeathsForPlayerInWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeathsForPlayerInWorld, arg.RequestedWorldID, arg.PlayerID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeathsForPlayerInWorldRow
+	for rows.Next() {
+		var i ListDeathsForPlayerInWorldRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlayerID,
+			&i.DiedAt,
+			&i.Cause,
+			&i.Killer,
+			&i.IsPvp,
+			&i.X,
+			&i.Y,
+			&i.Z,
+			&i.SurvivedMs,
+			&i.HoursAlive,
+			&i.ObituaryTitle,
+			&i.Obituary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeathsForWorld = `-- name: ListDeathsForWorld :many
+SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
+       o.title AS obituary_title, o.body AS obituary
+FROM deaths d
+JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
+WHERE d.world_id = ?1
+ORDER BY d.died_at DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListDeathsForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Offset           int64  `db:"offset" json:"offset"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+type ListDeathsForWorldRow struct {
+	ID            int64           `db:"id" json:"id"`
+	PlayerID      string          `db:"player_id" json:"player_id"`
+	DiedAt        int64           `db:"died_at" json:"died_at"`
+	Cause         string          `db:"cause" json:"cause"`
+	Killer        string          `db:"killer" json:"killer"`
+	IsPvp         int64           `db:"is_pvp" json:"is_pvp"`
+	X             sql.NullFloat64 `db:"x" json:"x"`
+	Y             sql.NullFloat64 `db:"y" json:"y"`
+	Z             sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	DisplayName   string          `db:"display_name" json:"display_name"`
+	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
+	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
+}
+
+func (q *Queries) ListDeathsForWorld(ctx context.Context, arg ListDeathsForWorldParams) ([]ListDeathsForWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeathsForWorld, arg.RequestedWorldID, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeathsForWorldRow
+	for rows.Next() {
+		var i ListDeathsForWorldRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlayerID,
+			&i.DiedAt,
+			&i.Cause,
+			&i.Killer,
+			&i.IsPvp,
+			&i.X,
+			&i.Y,
+			&i.Z,
+			&i.SurvivedMs,
+			&i.HoursAlive,
+			&i.DisplayName,
+			&i.ObituaryTitle,
+			&i.Obituary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlayers = `-- name: ListPlayers :many
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
@@ -628,6 +821,55 @@ type ListPlayersParams struct {
 
 func (q *Queries) ListPlayers(ctx context.Context, arg ListPlayersParams) ([]Player, error) {
 	rows, err := q.db.QueryContext(ctx, listPlayers, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Player
+	for rows.Next() {
+		var i Player
+		if err := rows.Scan(
+			&i.WorldID,
+			&i.ID,
+			&i.DisplayName,
+			&i.SteamID,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.TotalPlaytimeMs,
+			&i.SessionCount,
+			&i.DeathCount,
+			&i.Online,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlayersForWorld = `-- name: ListPlayersForWorld :many
+SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
+       total_playtime_ms, session_count, death_count, online
+FROM players
+WHERE world_id = ?1
+ORDER BY online DESC, last_seen_at DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListPlayersForWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	Offset           int64  `db:"offset" json:"offset"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+func (q *Queries) ListPlayersForWorld(ctx context.Context, arg ListPlayersForWorldParams) ([]Player, error) {
+	rows, err := q.db.QueryContext(ctx, listPlayersForWorld, arg.RequestedWorldID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -752,6 +994,58 @@ func (q *Queries) ListSessionsForPlayer(ctx context.Context, arg ListSessionsFor
 	return items, nil
 }
 
+const listSessionsForPlayerInWorld = `-- name: ListSessionsForPlayerInWorld :many
+SELECT id, player_id, started_at, ended_at, duration_ms, end_reason
+FROM sessions
+WHERE world_id = ?1 AND player_id = ?2
+ORDER BY started_at DESC LIMIT ?3
+`
+
+type ListSessionsForPlayerInWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	PlayerID         string `db:"player_id" json:"player_id"`
+	Limit            int64  `db:"limit" json:"limit"`
+}
+
+type ListSessionsForPlayerInWorldRow struct {
+	ID         int64         `db:"id" json:"id"`
+	PlayerID   string        `db:"player_id" json:"player_id"`
+	StartedAt  int64         `db:"started_at" json:"started_at"`
+	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
+	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
+	EndReason  string        `db:"end_reason" json:"end_reason"`
+}
+
+func (q *Queries) ListSessionsForPlayerInWorld(ctx context.Context, arg ListSessionsForPlayerInWorldParams) ([]ListSessionsForPlayerInWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsForPlayerInWorld, arg.RequestedWorldID, arg.PlayerID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionsForPlayerInWorldRow
+	for rows.Next() {
+		var i ListSessionsForPlayerInWorldRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlayerID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationMs,
+			&i.EndReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSkillEventsForPlayer = `-- name: ListSkillEventsForPlayer :many
 SELECT id, player_id, perk, level, ts
 FROM skill_events WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND player_id = ?
@@ -822,6 +1116,53 @@ func (q *Queries) ListSkillsForPlayer(ctx context.Context, playerID string) ([]L
 	var items []ListSkillsForPlayerRow
 	for rows.Next() {
 		var i ListSkillsForPlayerRow
+		if err := rows.Scan(
+			&i.PlayerID,
+			&i.Perk,
+			&i.Level,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillsForPlayerInWorld = `-- name: ListSkillsForPlayerInWorld :many
+SELECT player_id, perk, level, updated_at
+FROM skill_levels
+WHERE world_id = ?1 AND player_id = ?2 AND level > 0
+ORDER BY level DESC, perk ASC
+`
+
+type ListSkillsForPlayerInWorldParams struct {
+	RequestedWorldID string `db:"requested_world_id" json:"requested_world_id"`
+	PlayerID         string `db:"player_id" json:"player_id"`
+}
+
+type ListSkillsForPlayerInWorldRow struct {
+	PlayerID  string `db:"player_id" json:"player_id"`
+	Perk      string `db:"perk" json:"perk"`
+	Level     int64  `db:"level" json:"level"`
+	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ListSkillsForPlayerInWorld(ctx context.Context, arg ListSkillsForPlayerInWorldParams) ([]ListSkillsForPlayerInWorldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSkillsForPlayerInWorld, arg.RequestedWorldID, arg.PlayerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillsForPlayerInWorldRow
+	for rows.Next() {
+		var i ListSkillsForPlayerInWorldRow
 		if err := rows.Scan(
 			&i.PlayerID,
 			&i.Perk,

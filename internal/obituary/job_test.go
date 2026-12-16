@@ -149,6 +149,35 @@ func TestRunIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestRunProcessesDeathAfterWorldSwitch(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	deathID := seedDeath(t, db, "bob", "Bob", time.Hour)
+	if err := repository.ConfigureWorld(ctx, db, "rosewood", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.ConfigureWorld(ctx, db, "muldraugh", "Muldraugh"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := newJob(t, db, &fakeProvider{text: "unused"}, Options{}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status, notificationWorld string
+	if err := db.QueryRow(`SELECT status FROM obituaries WHERE world_id = 'rosewood' AND death_id = ?`, deathID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != statusGenerated {
+		t.Fatalf("obituary status = %q, want %q", status, statusGenerated)
+	}
+	if err := db.QueryRow(`SELECT world_id FROM notifications WHERE kind = ?`, notify.KindPlayerObituary).Scan(&notificationWorld); err != nil {
+		t.Fatal(err)
+	}
+	if notificationWorld != "rosewood" {
+		t.Fatalf("notification world = %q, want rosewood", notificationWorld)
+	}
+}
+
 func TestRunSkipsDeathsInsideTheMergeWindow(t *testing.T) {
 	ctx := context.Background()
 	db := testDB(t)

@@ -41,6 +41,7 @@ const maxSkills = 6
 // someone to actually die.
 type Death struct {
 	ID          int64
+	WorldID     string
 	PlayerID    string
 	DisplayName string
 	SteamID     string
@@ -98,7 +99,15 @@ type Profile struct {
 func LoadProfile(ctx context.Context, q *sqlitedb.Queries, d Death) (Profile, error) {
 	p := Profile{Death: d}
 
-	player, err := q.GetPlayer(ctx, d.PlayerID)
+	var player sqlitedb.Player
+	var err error
+	if d.WorldID == "" {
+		player, err = q.GetPlayer(ctx, d.PlayerID)
+	} else {
+		player, err = q.GetPlayerForWorld(ctx, sqlitedb.GetPlayerForWorldParams{
+			RequestedWorldID: d.WorldID, ID: d.PlayerID,
+		})
+	}
 	switch {
 	case err == nil:
 		p.TotalPlaytime = time.Duration(player.TotalPlaytimeMs) * time.Millisecond
@@ -116,7 +125,18 @@ func LoadProfile(ctx context.Context, q *sqlitedb.Queries, d Death) (Profile, er
 		return Profile{}, fmt.Errorf("get player %s: %w", d.PlayerID, err)
 	}
 
-	skills, err := q.ListSkillsForPlayer(ctx, d.PlayerID)
+	var skills []sqlitedb.ListSkillsForPlayerInWorldRow
+	if d.WorldID == "" {
+		activeSkills, activeErr := q.ListSkillsForPlayer(ctx, d.PlayerID)
+		err = activeErr
+		for _, skill := range activeSkills {
+			skills = append(skills, sqlitedb.ListSkillsForPlayerInWorldRow(skill))
+		}
+	} else {
+		skills, err = q.ListSkillsForPlayerInWorld(ctx, sqlitedb.ListSkillsForPlayerInWorldParams{
+			RequestedWorldID: d.WorldID, PlayerID: d.PlayerID,
+		})
+	}
 	if err != nil {
 		return Profile{}, fmt.Errorf("list skills for %s: %w", d.PlayerID, err)
 	}
@@ -129,10 +149,20 @@ func LoadProfile(ctx context.Context, q *sqlitedb.Queries, d Death) (Profile, er
 
 	// One extra, because this death is itself in the list and gets filtered
 	// out below.
-	prior, err := q.ListDeathsForPlayer(ctx, sqlitedb.ListDeathsForPlayerParams{
-		PlayerID: d.PlayerID,
-		Limit:    maxPriorDeaths + 1,
-	})
+	var prior []sqlitedb.ListDeathsForPlayerInWorldRow
+	if d.WorldID == "" {
+		activePrior, activeErr := q.ListDeathsForPlayer(ctx, sqlitedb.ListDeathsForPlayerParams{
+			PlayerID: d.PlayerID, Limit: maxPriorDeaths + 1,
+		})
+		err = activeErr
+		for _, death := range activePrior {
+			prior = append(prior, sqlitedb.ListDeathsForPlayerInWorldRow(death))
+		}
+	} else {
+		prior, err = q.ListDeathsForPlayerInWorld(ctx, sqlitedb.ListDeathsForPlayerInWorldParams{
+			RequestedWorldID: d.WorldID, PlayerID: d.PlayerID, Limit: maxPriorDeaths + 1,
+		})
+	}
 	if err != nil {
 		return Profile{}, fmt.Errorf("list deaths for %s: %w", d.PlayerID, err)
 	}
@@ -158,6 +188,7 @@ func LoadProfile(ctx context.Context, q *sqlitedb.Queries, d Death) (Profile, er
 func DeathFromRow(r sqlitedb.ListDeathsAwaitingObituaryRow) Death {
 	d := Death{
 		ID:          r.ID,
+		WorldID:     r.WorldID,
 		PlayerID:    r.PlayerID,
 		DisplayName: r.DisplayName,
 		SteamID:     r.SteamID,

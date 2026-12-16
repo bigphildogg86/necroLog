@@ -23,11 +23,30 @@ const (
 
 // DashboardHandler serves the read side of the dashboard.
 type DashboardHandler struct {
-	q *sqlitedb.Queries
+	q             *sqlitedb.Queries
+	activeWorldID string
 }
 
-func NewDashboardHandler(db *sql.DB) *DashboardHandler {
-	return &DashboardHandler{q: sqlitedb.New(db)}
+func NewDashboardHandler(db *sql.DB, activeWorldID string) *DashboardHandler {
+	return &DashboardHandler{q: sqlitedb.New(db), activeWorldID: activeWorldID}
+}
+
+func (h *DashboardHandler) requestedWorld(w http.ResponseWriter, r *http.Request) (string, bool) {
+	ctx := r.Context()
+	id := r.URL.Query().Get("world")
+	if id == "" {
+		return h.activeWorldID, true
+	}
+	world, err := h.q.GetWorld(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no such world")
+		return "", false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return "", false
+	}
+	return world.ID, true
 }
 
 // page reads limit/offset query params, clamped to sane bounds.
@@ -48,7 +67,11 @@ func page(r *http.Request) (limit, offset int64) {
 
 // Stats returns the dashboard summary tiles.
 func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
-	stats, err := h.q.DashboardStats(r.Context())
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	stats, err := h.q.DashboardStatsForWorld(r.Context(), worldID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -65,10 +88,14 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 // ServerStatus reports whether the server is up and who is on it.
 func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 
 	resp := map[string]any{"online": false, "known": false}
 
-	ping, err := h.q.LatestServerPing(ctx)
+	ping, err := h.q.LatestServerPingForWorld(ctx, worldID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		// No poll has run yet. Reporting "offline" would be a lie — we simply
@@ -91,7 +118,7 @@ func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) 
 		resp["error"] = ping.Error
 	}
 
-	players, err := h.q.ListOnlinePlayers(ctx)
+	players, err := h.q.ListOnlinePlayersForWorld(ctx, worldID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -112,6 +139,10 @@ func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) 
 
 // ServerHistory returns the uptime timeseries behind the dashboard strip.
 func (h *DashboardHandler) ServerHistory(w http.ResponseWriter, r *http.Request) {
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	hours := int64(24)
 	if v := r.URL.Query().Get("hours"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 && n <= 24*30 {
@@ -120,7 +151,9 @@ func (h *DashboardHandler) ServerHistory(w http.ResponseWriter, r *http.Request)
 	}
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
 
-	pings, err := h.q.ListServerPingsSince(r.Context(), since)
+	pings, err := h.q.ListServerPingsSinceForWorld(r.Context(), sqlitedb.ListServerPingsSinceForWorldParams{
+		RequestedWorldID: worldID, Since: since,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -139,14 +172,20 @@ func (h *DashboardHandler) ServerHistory(w http.ResponseWriter, r *http.Request)
 
 // Players lists the roster.
 func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	limit, offset := page(r)
 
-	rows, err := h.q.ListPlayers(r.Context(), sqlitedb.ListPlayersParams{Limit: limit, Offset: offset})
+	rows, err := h.q.ListPlayersForWorld(r.Context(), sqlitedb.ListPlayersForWorldParams{
+		RequestedWorldID: worldID, Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	total, err := h.q.CountPlayers(r.Context())
+	total, err := h.q.CountPlayersForWorld(r.Context(), worldID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -162,9 +201,15 @@ func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
 // Player returns one player with their sessions, skills, and deaths.
 func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	id := chi.URLParam(r, "id")
 
-	p, err := h.q.GetPlayer(ctx, id)
+	p, err := h.q.GetPlayerForWorld(ctx, sqlitedb.GetPlayerForWorldParams{
+		RequestedWorldID: worldID, ID: id,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "no such player")
 		return
@@ -174,20 +219,22 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessions, err := h.q.ListSessionsForPlayer(ctx, sqlitedb.ListSessionsForPlayerParams{
-		PlayerID: id, Limit: 50,
+	sessions, err := h.q.ListSessionsForPlayerInWorld(ctx, sqlitedb.ListSessionsForPlayerInWorldParams{
+		RequestedWorldID: worldID, PlayerID: id, Limit: 50,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	skills, err := h.q.ListSkillsForPlayer(ctx, id)
+	skills, err := h.q.ListSkillsForPlayerInWorld(ctx, sqlitedb.ListSkillsForPlayerInWorldParams{
+		RequestedWorldID: worldID, PlayerID: id,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	deaths, err := h.q.ListDeathsForPlayer(ctx, sqlitedb.ListDeathsForPlayerParams{
-		PlayerID: id, Limit: 50,
+	deaths, err := h.q.ListDeathsForPlayerInWorld(ctx, sqlitedb.ListDeathsForPlayerInWorldParams{
+		RequestedWorldID: worldID, PlayerID: id, Limit: 50,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -228,14 +275,20 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 
 // Deaths is the obituary list.
 func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	limit, offset := page(r)
 
-	rows, err := h.q.ListDeaths(r.Context(), sqlitedb.ListDeathsParams{Limit: limit, Offset: offset})
+	rows, err := h.q.ListDeathsForWorld(r.Context(), sqlitedb.ListDeathsForWorldParams{
+		RequestedWorldID: worldID, Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	total, err := h.q.CountDeaths(r.Context())
+	total, err := h.q.CountDeathsForWorld(r.Context(), worldID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -256,23 +309,29 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 // Events is the raw activity feed.
 func (h *DashboardHandler) Events(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	limit, offset := page(r)
 
 	var rows []sqlitedb.Event
 	var err error
 	if kind := r.URL.Query().Get("kind"); kind != "" {
-		rows, err = h.q.ListEventsByKind(ctx, sqlitedb.ListEventsByKindParams{
-			Kind: kind, Limit: limit, Offset: offset,
+		rows, err = h.q.ListEventsByKindForWorld(ctx, sqlitedb.ListEventsByKindForWorldParams{
+			RequestedWorldID: worldID, Kind: kind, Limit: limit, Offset: offset,
 		})
 	} else {
-		rows, err = h.q.ListEvents(ctx, sqlitedb.ListEventsParams{Limit: limit, Offset: offset})
+		rows, err = h.q.ListEventsForWorld(ctx, sqlitedb.ListEventsForWorldParams{
+			RequestedWorldID: worldID, Limit: limit, Offset: offset,
+		})
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	total, err := h.q.CountEvents(ctx)
+	total, err := h.q.CountEventsForWorld(ctx, worldID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -281,12 +340,13 @@ func (h *DashboardHandler) Events(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0, len(rows))
 	for _, e := range rows {
 		items = append(items, map[string]any{
-			"id":      e.ID,
-			"ts":      e.Ts,
-			"kind":    e.Kind,
-			"actor":   e.Actor,
-			"payload": e.Payload,
-			"source":  e.Source,
+			"id":       e.ID,
+			"world_id": e.WorldID,
+			"ts":       e.Ts,
+			"kind":     e.Kind,
+			"actor":    e.Actor,
+			"payload":  e.Payload,
+			"source":   e.Source,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
@@ -294,9 +354,15 @@ func (h *DashboardHandler) Events(w http.ResponseWriter, r *http.Request) {
 
 // IngestRuns is the operational history on the admin page.
 func (h *DashboardHandler) IngestRuns(w http.ResponseWriter, r *http.Request) {
+	worldID, ok := h.requestedWorld(w, r)
+	if !ok {
+		return
+	}
 	limit, _ := page(r)
 
-	rows, err := h.q.ListIngestRuns(r.Context(), limit)
+	rows, err := h.q.ListIngestRunsForWorld(r.Context(), sqlitedb.ListIngestRunsForWorldParams{
+		RequestedWorldID: worldID, Limit: limit,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
