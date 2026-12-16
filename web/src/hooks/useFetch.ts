@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/api/client'
 
 /**
- * Shared loader: fetch once on mount (and when deps change), expose
- * loading/error/reload. A 401 is surfaced as `unauthorized` so pages can
+ * Shared loader: fetch on mount and dependency changes, optionally on an
+ * interval. A 401 is surfaced as `unauthorized` so pages can
  * bounce to the login screen.
  */
-export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = []) {
+export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = [], refreshMs?: number) {
   const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +37,12 @@ export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = []) {
     load()
     return () => { request.current++ }
   }, [load])
+
+  useEffect(() => {
+    if (!refreshMs) return
+    const interval = window.setInterval(load, refreshMs)
+    return () => window.clearInterval(interval)
+  }, [load, refreshMs])
 
   return { data, loading, error, unauthorized, reload: load }
 }

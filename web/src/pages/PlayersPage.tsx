@@ -12,7 +12,9 @@ const PAGE_SIZE = 50
 export default function PlayersPage() {
   const { worldId, historical } = useWorldView()
   const [offset, setOffset] = useState(0)
-  const { data, loading, error } = useFetch(() => necrologApi.players(PAGE_SIZE, offset, worldId), [offset, worldId])
+  const { data, loading, error } = useFetch(
+    () => necrologApi.players(PAGE_SIZE, offset, worldId), [offset, worldId], historical ? undefined : 15_000,
+  )
 
   const total = data?.total ?? 0
   const shown = offset + (data?.items.length ?? 0)

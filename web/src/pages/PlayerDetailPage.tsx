@@ -34,10 +34,12 @@ function SkillBar({ skill }: { skill: Skill }) {
 export default function PlayerDetailPage() {
   const { worldId, historical } = useWorldView()
   const { id = '' } = useParams()
-  const { data, loading, error } = useFetch(() => necrologApi.player(id, worldId), [id, worldId])
+  const { data, loading, error } = useFetch(
+    () => necrologApi.player(id, worldId), [id, worldId], historical ? undefined : 15_000,
+  )
   const back = <Link to={worldLink('/players', worldId)} className={styles.subtitle}>← All survivors</Link>
 
-  if (loading) return null
+  if (loading && !data) return null
   if (error) return <div className={styles.page}>{back}<div className={styles.error}>{error}</div></div>
   if (!data) return null
 

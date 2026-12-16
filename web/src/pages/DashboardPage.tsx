@@ -61,6 +61,7 @@ export default function DashboardPage() {
   const { data: status, error: statusError } = useFetch(
     () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
     [historical, worldId],
+    historical ? undefined : 15_000,
   )
   const { data: history, error: historyError } = useFetch(() => necrologApi.serverHistory(24, worldId), [worldId])
   const { data: deaths, error: deathsError } = useFetch(() => necrologApi.deaths(8, 0, worldId), [worldId])

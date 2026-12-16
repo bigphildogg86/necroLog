@@ -244,6 +244,17 @@ are unnecessary for the map.
 Keep the test dashboard loopback-bound or authenticated. Player coordinates
 are visible to anyone who can open the dashboard.
 
+### Check player presence with RCON
+
+On the test instance, join the game server's private Docker network and set
+`RCON_HOST=pz-server`, `RCON_PORT=27015`, and the existing server password
+through your local secret configuration. Set `RCON_POLL_INTERVAL=30s` for
+testing. Keep the RCON port on the private network.
+
+Run **rcon-poll** from **System** for an immediate check. The Dashboard roster
+and the active world's Survivors and survivor detail pages refresh their
+presence data every 15 seconds. Historical worlds keep their historical view.
+
 ## 3. Validate and start
 
 Ask Compose to render and validate the complete configuration before creating
