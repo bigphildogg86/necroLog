@@ -65,7 +65,7 @@ export default function DashboardPage() {
   const { data: history, error: historyError } = useFetch(() => necrologApi.serverHistory(24, worldId), [worldId])
   const { data: deaths, error: deathsError } = useFetch(() => necrologApi.deaths(8, 0, worldId), [worldId])
 
-  const online = status?.players ?? []
+  const online = status?.online ? status.players ?? [] : []
   const error = statsError || (!historical && statusError) || historyError || deathsError
 
   return (
@@ -84,7 +84,9 @@ export default function DashboardPage() {
           <>
             <StatusTile status={status} />
             <div className={styles.statTile}>
-              <span className={styles.statValue}>{formatNumber(stats?.online_players)}</span>
+              <span className={styles.statValue}>
+                {status?.online ? formatNumber(online.length) : <span aria-label="Online count unavailable">—</span>}
+              </span>
               <span className={styles.statLabel}>Online now</span>
             </div>
           </>
