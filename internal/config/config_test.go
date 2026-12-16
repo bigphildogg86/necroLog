@@ -19,6 +19,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
 		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR", "DISCORD_TEST_WEBHOOK_URL",
 		"OBITUARY_PROVIDER", "ANTHROPIC_API_KEY", "XAI_API_KEY", "OLLAMA_BASE_URL",
+		"OLLAMA_THINK", "OLLAMA_KEEP_ALIVE",
 		"OBITUARY_MODEL", "OBITUARY_MAX_TOKENS", "OBITUARY_INTERVAL",
 		"OBITUARY_MAX_PER_RUN", "OBITUARY_MAX_ATTEMPTS", "OBITUARY_MAX_DEATH_AGE",
 	} {
@@ -44,6 +45,12 @@ func TestLoad_OllamaIsEnabledWithoutAPIKey(t *testing.T) {
 	if cfg.Obituary.BaseURL != "http://localhost:11434" {
 		t.Errorf("BaseURL = %q, want http://localhost:11434", cfg.Obituary.BaseURL)
 	}
+	if cfg.Obituary.OllamaThink {
+		t.Error("OllamaThink = true, want false by default")
+	}
+	if cfg.Obituary.OllamaKeepAlive != "10m" {
+		t.Errorf("OllamaKeepAlive = %q, want 10m", cfg.Obituary.OllamaKeepAlive)
+	}
 }
 
 func TestLoad_CloudProviderStillRequiresAPIKey(t *testing.T) {
@@ -59,12 +66,19 @@ func TestLoad_CloudProviderStillRequiresAPIKey(t *testing.T) {
 func TestLoad_OllamaCustomBaseURL(t *testing.T) {
 	cfg, err := loadWith(t, map[string]string{
 		"OBITUARY_PROVIDER": "ollama", "OLLAMA_BASE_URL": "http://ollama:11434/",
+		"OLLAMA_THINK": "true", "OLLAMA_KEEP_ALIVE": "24h",
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.Obituary.BaseURL != "http://ollama:11434" {
 		t.Errorf("BaseURL = %q, want trailing slash removed", cfg.Obituary.BaseURL)
+	}
+	if !cfg.Obituary.OllamaThink {
+		t.Error("OllamaThink = false, want true")
+	}
+	if cfg.Obituary.OllamaKeepAlive != "24h" {
+		t.Errorf("OllamaKeepAlive = %q, want 24h", cfg.Obituary.OllamaKeepAlive)
 	}
 }
 

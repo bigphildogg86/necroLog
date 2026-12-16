@@ -68,11 +68,13 @@ var ErrRefused = errors.New("llm: model refused the request")
 
 // Config selects and configures a provider.
 type Config struct {
-	Provider  string
-	APIKey    string
-	BaseURL   string
-	Model     string
-	MaxTokens int
+	Provider        string
+	APIKey          string
+	BaseURL         string
+	Model           string
+	MaxTokens       int
+	OllamaThink     bool
+	OllamaKeepAlive string
 }
 
 // RequiresAPIKey reports whether a provider needs a cloud credential before it

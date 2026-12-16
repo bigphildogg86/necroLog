@@ -105,6 +105,9 @@ The Ollama settings are already arranged for the host service:
 OBITUARY_PROVIDER=ollama
 OBITUARY_MODEL=qwen3.5:9b
 OLLAMA_BASE_URL=http://host.docker.internal:11434
+OLLAMA_THINK=false
+OLLAMA_KEEP_ALIVE=10m
+OBITUARY_MAX_TOKENS=512
 ```
 
 If you already have an SFTP or FTP endpoint for the Zomboid logs, configure

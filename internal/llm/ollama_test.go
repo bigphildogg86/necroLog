@@ -13,7 +13,10 @@ import (
 )
 
 func newTestOllama(baseURL string) *ollamaProvider {
-	p := newOllama(Config{Provider: ProviderOllama, BaseURL: baseURL, Model: "qwen-test"})
+	p := newOllama(Config{
+		Provider: ProviderOllama, BaseURL: baseURL, Model: "qwen-test",
+		OllamaKeepAlive: "10m",
+	})
 	return p
 }
 
@@ -56,6 +59,12 @@ func TestOllamaCompleteSendsExpectedRequest(t *testing.T) {
 	}
 	if gotBody.Model != "qwen-test" || gotBody.Stream {
 		t.Errorf("request model/stream = %q/%v", gotBody.Model, gotBody.Stream)
+	}
+	if gotBody.Think {
+		t.Error("request think = true, want false")
+	}
+	if gotBody.KeepAlive != "10m" {
+		t.Errorf("request keep_alive = %q, want 10m", gotBody.KeepAlive)
 	}
 	if gotBody.Options.NumPredict != 512 {
 		t.Errorf("num_predict = %d, want 512", gotBody.Options.NumPredict)

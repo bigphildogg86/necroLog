@@ -146,11 +146,13 @@ func main() {
 	// existed. Registering it only when enabled would mean an unset key
 	// silently stops deaths being announced at all.
 	provider, err := llm.New(llm.Config{
-		Provider:  cfg.Obituary.Provider,
-		APIKey:    cfg.Obituary.APIKey,
-		BaseURL:   cfg.Obituary.BaseURL,
-		Model:     cfg.Obituary.Model,
-		MaxTokens: cfg.Obituary.MaxTokens,
+		Provider:        cfg.Obituary.Provider,
+		APIKey:          cfg.Obituary.APIKey,
+		BaseURL:         cfg.Obituary.BaseURL,
+		Model:           cfg.Obituary.Model,
+		MaxTokens:       cfg.Obituary.MaxTokens,
+		OllamaThink:     cfg.Obituary.OllamaThink,
+		OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
 	})
 	if err != nil {
 		slog.Error("invalid obituary provider", "err", err)
@@ -195,10 +197,12 @@ func main() {
 		ConfiguredProvider: cfg.Obituary.Provider,
 		ProviderFor: func(name string) (llm.Provider, error) {
 			return llm.New(llm.Config{
-				Provider:  name,
-				APIKey:    cfg.Obituary.KeyFor(name),
-				BaseURL:   cfg.Obituary.BaseURL,
-				MaxTokens: cfg.Obituary.MaxTokens,
+				Provider:        name,
+				APIKey:          cfg.Obituary.KeyFor(name),
+				BaseURL:         cfg.Obituary.BaseURL,
+				MaxTokens:       cfg.Obituary.MaxTokens,
+				OllamaThink:     cfg.Obituary.OllamaThink,
+				OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
 			})
 		},
 	})

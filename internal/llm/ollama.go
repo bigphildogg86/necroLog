@@ -17,6 +17,8 @@ type ollamaProvider struct {
 	baseURL   string
 	model     string
 	maxTokens int
+	think     bool
+	keepAlive string
 }
 
 func newOllama(cfg Config) *ollamaProvider {
@@ -37,6 +39,8 @@ func newOllama(cfg Config) *ollamaProvider {
 		baseURL:   baseURL,
 		model:     model,
 		maxTokens: maxTokens,
+		think:     cfg.OllamaThink,
+		keepAlive: cfg.OllamaKeepAlive,
 	}
 }
 
@@ -49,10 +53,12 @@ type ollamaOptions struct {
 }
 
 type ollamaRequest struct {
-	Model    string          `json:"model"`
-	Messages []ollamaMessage `json:"messages"`
-	Stream   bool            `json:"stream"`
-	Options  ollamaOptions   `json:"options"`
+	Model     string          `json:"model"`
+	Messages  []ollamaMessage `json:"messages"`
+	Stream    bool            `json:"stream"`
+	Think     bool            `json:"think"`
+	KeepAlive string          `json:"keep_alive,omitempty"`
+	Options   ollamaOptions   `json:"options"`
 }
 
 type ollamaResponse struct {
@@ -77,8 +83,10 @@ func (p *ollamaProvider) Complete(ctx context.Context, r Request) (Response, err
 			{Role: "system", Content: r.System},
 			{Role: "user", Content: r.User},
 		},
-		Stream:  false,
-		Options: ollamaOptions{NumPredict: maxTokens},
+		Stream:    false,
+		Think:     p.think,
+		KeepAlive: p.keepAlive,
+		Options:   ollamaOptions{NumPredict: maxTokens},
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("ollama: marshal request: %w", err)

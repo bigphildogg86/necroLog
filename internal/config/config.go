@@ -175,6 +175,15 @@ type Obituary struct {
 	Model     string
 	MaxTokens int
 
+	// OllamaThink controls reasoning output for local models. Obituaries are a
+	// short grounded-writing task, so the default avoids spending the response
+	// budget and latency on a hidden reasoning trace.
+	OllamaThink bool
+
+	// OllamaKeepAlive asks Ollama to retain the model after a request so the
+	// next preview or scheduled obituary does not pay the load cost again.
+	OllamaKeepAlive string
+
 	// Interval is how often the obituary-generate job runs. <= 0 disables the
 	// schedule (manual only), consistent with the other jobs.
 	Interval time.Duration
@@ -336,15 +345,17 @@ func Load() (*Config, error) {
 			Provider: obituaryProvider,
 			// Both keys can be set at once so switching providers is a
 			// one-variable change rather than a secrets rotation.
-			APIKey:      obituaryKeys[obituaryProvider],
-			Keys:        obituaryKeys,
-			BaseURL:     strings.TrimRight(str("OLLAMA_BASE_URL", llm.DefaultBaseURL(llm.ProviderOllama)), "/"),
-			Model:       str("OBITUARY_MODEL", llm.DefaultModel(obituaryProvider)),
-			MaxTokens:   num("OBITUARY_MAX_TOKENS", 2048),
-			Interval:    dur("OBITUARY_INTERVAL", 30*time.Second),
-			MaxPerRun:   num("OBITUARY_MAX_PER_RUN", 5),
-			MaxAttempts: num("OBITUARY_MAX_ATTEMPTS", 3),
-			MaxDeathAge: dur("OBITUARY_MAX_DEATH_AGE", 24*time.Hour),
+			APIKey:          obituaryKeys[obituaryProvider],
+			Keys:            obituaryKeys,
+			BaseURL:         strings.TrimRight(str("OLLAMA_BASE_URL", llm.DefaultBaseURL(llm.ProviderOllama)), "/"),
+			Model:           str("OBITUARY_MODEL", llm.DefaultModel(obituaryProvider)),
+			MaxTokens:       num("OBITUARY_MAX_TOKENS", 2048),
+			OllamaThink:     boolean("OLLAMA_THINK", false),
+			OllamaKeepAlive: str("OLLAMA_KEEP_ALIVE", "10m"),
+			Interval:        dur("OBITUARY_INTERVAL", 30*time.Second),
+			MaxPerRun:       num("OBITUARY_MAX_PER_RUN", 5),
+			MaxAttempts:     num("OBITUARY_MAX_ATTEMPTS", 3),
+			MaxDeathAge:     dur("OBITUARY_MAX_DEATH_AGE", 24*time.Hour),
 		},
 	}
 
