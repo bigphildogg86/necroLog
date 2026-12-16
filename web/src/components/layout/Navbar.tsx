@@ -13,11 +13,12 @@ const LINKS = [
   { to: '/obituaries', label: 'Obituaries', end: false },
   { to: '/activity', label: 'Activity', end: false },
   { to: '/movement', label: 'Movement', end: false },
+  { to: '/reports/session-recap', label: 'Session recap', end: false },
   { to: '/system', label: 'System', end: false },
 ]
 
 export default function Navbar({ onLogout }: Props) {
-  const { worldId, active, worlds, loading, error, selectWorld, movementMap } = useWorldView()
+  const { worldId, active, worlds, loading, error, selectWorld, movementMap, recapPreview } = useWorldView()
   const selected = worldId ?? active?.id ?? ''
   const showPlaceholder = !worlds.some((world) => world.id === selected)
 
@@ -28,7 +29,8 @@ export default function Navbar({ onLogout }: Props) {
           necroLog
         </Link>
         <div className={styles.links}>
-          {LINKS.filter((link) => link.to !== '/movement' || movementMap).map((link) => (
+          {LINKS.filter((link) => (link.to !== '/movement' || movementMap) &&
+            (link.to !== '/reports/session-recap' || recapPreview)).map((link) => (
             <NavLink
               key={link.to}
               to={worldLink(link.to, worldId)}

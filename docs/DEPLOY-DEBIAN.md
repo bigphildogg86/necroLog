@@ -273,6 +273,20 @@ Run **rcon-poll** from **System** for an immediate check. The Dashboard roster
 and the active world's Survivors and survivor detail pages refresh their
 presence data every 15 seconds. Historical worlds keep their historical view.
 
+### Preview a session recap with Ollama
+
+On the test instance, set `PZ_SESSION_RECAP_PREVIEW_ENABLED=true` and configure
+the private `OLLAMA_BASE_URL`. The preview uses the model, thinking, token, and
+timeout settings on **System**. In **Session recap**, choose a world from the
+**World** menu and enter a start and end in your browser's local time. The
+window includes the start and excludes the end, and can span up to 31 days.
+
+The preview uses the latest 40 recorded connections, disconnections, deaths,
+and character creations in the window. It displays the exact JSON supplied to
+Ollama alongside its recap. Chat and raw log payloads are excluded. An empty
+range skips inference, and the fact bundle remains available if generation
+fails. A preview saves no report and creates no Discord notification.
+
 ## 3. Validate and start
 
 Ask Compose to render and validate the complete configuration before creating

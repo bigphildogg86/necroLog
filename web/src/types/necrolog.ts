@@ -159,3 +159,10 @@ export interface Basemap {
   max_level: number
   tile_size: number
 }
+
+export interface RecapPreview {
+  facts_json: string
+  status: 'ready' | 'empty' | 'unavailable'
+  recap?: string
+  model?: string
+}

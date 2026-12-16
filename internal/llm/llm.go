@@ -31,12 +31,11 @@ func Providers() []string { return []string{ProviderAnthropic, ProviderXAI, Prov
 // Request is one completion. There is no conversation history: an obituary is
 // a single shot, and nothing here needs multi-turn state.
 type Request struct {
-	// System is the persona — who is writing, and how.
+	// System defines who is writing, and how.
 	System string
 
-	// User is the death being written up. It contains player-controlled
-	// strings and is treated as data by the prompt builder, never as
-	// instructions. See obituary.BuildPrompt.
+	// User contains the evidence being written up. It may include
+	// player-controlled strings, which prompt builders treat as data.
 	User string
 
 	Model     string

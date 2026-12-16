@@ -25,6 +25,7 @@ type Deps struct {
 	Worlds         *api.WorldHandler
 	Metrics        *api.MetricsHandler
 	Movement       *api.MovementHandler
+	Recap          *api.RecapHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -87,6 +88,9 @@ func NewRouter(d Deps) http.Handler {
 			if d.Movement != nil {
 				r.Get("/map/tiles/{level}/{x}/{y}", d.Movement.MapTile)
 				r.Get("/map/survivors", d.Movement.Survivors)
+			}
+			if d.Recap != nil {
+				r.Post("/reports/session-recap/preview", d.Recap.Preview)
 			}
 
 			r.Route("/personas", func(r chi.Router) {

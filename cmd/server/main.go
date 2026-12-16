@@ -242,7 +242,16 @@ func main() {
 	dashboard := api.NewDashboardHandler(db, cfg.World.ID)
 	personas := api.NewPersonaHandler(db)
 	ollamaSettingsHandler := api.NewOllamaSettingsHandler(ollamaSettings)
-	worldsHandler := api.NewWorldHandler(db, cfg.MovementMap)
+	worldsHandler := api.NewWorldHandler(db, cfg.MovementMap, cfg.RecapPreview)
+	var recap *api.RecapHandler
+	if cfg.RecapPreview {
+		ollama, err := providerFor(llm.ProviderOllama)
+		if err != nil {
+			slog.Error("invalid recap provider", "err", err)
+			os.Exit(1)
+		}
+		recap = api.NewRecapHandler(db, dashboard, ollama, logger)
+	}
 	var movement *api.MovementHandler
 	if cfg.MovementMap {
 		pyramid, err := basemap.Open(cfg.Basemap.Pyramid, cfg.Basemap.Worlds)
@@ -277,6 +286,7 @@ func main() {
 		Worlds:         worldsHandler,
 		Metrics:        api.NewMetricsHandler(dashboard, metrics, logger),
 		Movement:       movement,
+		Recap:          recap,
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

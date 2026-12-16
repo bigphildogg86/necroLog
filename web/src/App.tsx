@@ -6,6 +6,7 @@ import PlayerDetailPage from '@/pages/PlayerDetailPage'
 import ObituariesPage from '@/pages/ObituariesPage'
 import ActivityPage from '@/pages/ActivityPage'
 import MovementPage from '@/pages/MovementPage'
+import SessionRecapPage from '@/pages/SessionRecapPage'
 import AdminPage from '@/pages/AdminPage'
 import LoginPage from '@/pages/LoginPage'
 import { useAuth } from '@/hooks/useAuth'
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="/obituaries" element={<ObituariesPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/movement" element={<MovementPage />} />
+          <Route path="/reports/session-recap" element={<SessionRecapPage />} />
           <Route path="/system" element={<AdminPage />} />
         </Routes>
       </AppShell>
