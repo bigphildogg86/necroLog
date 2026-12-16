@@ -32,7 +32,7 @@ func newAnthropic(cfg Config) *anthropicProvider {
 	return &anthropicProvider{
 		client: anthropic.NewClient(
 			option.WithAPIKey(cfg.APIKey),
-			option.WithRequestTimeout(requestTimeout),
+			option.WithRequestTimeout(cloudRequestTimeout),
 		),
 		model:     model,
 		maxTokens: maxTokens,

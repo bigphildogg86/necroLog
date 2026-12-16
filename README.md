@@ -100,6 +100,7 @@ The ones most likely to bite:
 | `OBITUARY_PROVIDER` | `anthropic`, `xai`, or keyless local `ollama`. Cloud providers read their own key. |
 | `OLLAMA_BASE_URL` | Ollama's private native API URL. Defaults to `http://localhost:11434`; containers normally need an internal service or host-gateway address. |
 | `OLLAMA_THINK` / `OLLAMA_KEEP_ALIVE` | Local generation defaults to no reasoning trace and keeps the model resident for 10 minutes to reduce obituary latency. |
+| `OLLAMA_REQUEST_TIMEOUT` | Maximum wait for a local generation; defaults to 3 minutes for consumer GPUs. |
 | `DISCORD_TEST_WEBHOOK_URL` | A dev channel for the test harness. Not a second sink — live traffic is never mirrored to it. |
 
 ## Notifications

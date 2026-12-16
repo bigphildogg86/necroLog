@@ -153,6 +153,7 @@ func main() {
 		MaxTokens:       cfg.Obituary.MaxTokens,
 		OllamaThink:     cfg.Obituary.OllamaThink,
 		OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
+		OllamaTimeout:   cfg.Obituary.OllamaTimeout,
 	})
 	if err != nil {
 		slog.Error("invalid obituary provider", "err", err)
@@ -203,6 +204,7 @@ func main() {
 				MaxTokens:       cfg.Obituary.MaxTokens,
 				OllamaThink:     cfg.Obituary.OllamaThink,
 				OllamaKeepAlive: cfg.Obituary.OllamaKeepAlive,
+				OllamaTimeout:   cfg.Obituary.OllamaTimeout,
 			})
 		},
 	})

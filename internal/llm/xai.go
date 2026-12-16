@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	requestTimeout   = 60 * time.Second
-	maxRetryAfter    = 60 * time.Second
-	defaultMaxTokens = 2048
+	cloudRequestTimeout = 60 * time.Second
+	maxRetryAfter       = 60 * time.Second
+	defaultMaxTokens    = 2048
 
 	xaiDefaultBaseURL = "https://api.x.ai/v1"
 )
@@ -47,7 +47,7 @@ func newXAI(cfg Config) *xaiProvider {
 		maxTokens = defaultMaxTokens
 	}
 	return &xaiProvider{
-		client:    &http.Client{Timeout: requestTimeout},
+		client:    &http.Client{Timeout: cloudRequestTimeout},
 		apiKey:    cfg.APIKey,
 		baseURL:   xaiDefaultBaseURL,
 		model:     model,

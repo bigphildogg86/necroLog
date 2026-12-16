@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const responseWriteTimeout = 2 * time.Minute
+const responseWriteTimeout = 4 * time.Minute
 
 // Server wraps http.Server with graceful shutdown support.
 type Server struct {
@@ -21,7 +21,7 @@ func New(addr string, handler http.Handler) *Server {
 			Addr:        addr,
 			Handler:     handler,
 			ReadTimeout: 15 * time.Second,
-			// Obituary previews intentionally allow up to 90 seconds for local
+			// Obituary previews intentionally allow several minutes for local
 			// inference. Keep the transport deadline beyond that handler budget so
 			// a slow or cold Ollama model can return the application's error or
 			// result instead of leaving the browser with "Failed to fetch".

@@ -34,8 +34,12 @@ func newOllama(cfg Config) *ollamaProvider {
 	if maxTokens <= 0 {
 		maxTokens = defaultMaxTokens
 	}
+	timeout := cfg.OllamaTimeout
+	if timeout <= 0 {
+		timeout = DefaultOllamaRequestTimeout
+	}
 	return &ollamaProvider{
-		client:    &http.Client{Timeout: requestTimeout},
+		client:    &http.Client{Timeout: timeout},
 		baseURL:   baseURL,
 		model:     model,
 		maxTokens: maxTokens,

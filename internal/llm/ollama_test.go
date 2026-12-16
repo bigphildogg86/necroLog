@@ -158,4 +158,7 @@ func TestNewOllamaDoesNotRequireAPIKey(t *testing.T) {
 	if p == nil || p.Name() != ProviderOllama {
 		t.Fatalf("provider = %v, want ollama", p)
 	}
+	if got := p.(*ollamaProvider).client.Timeout; got != DefaultOllamaRequestTimeout {
+		t.Fatalf("timeout = %v, want %v", got, DefaultOllamaRequestTimeout)
+	}
 }

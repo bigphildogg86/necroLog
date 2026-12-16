@@ -25,10 +25,9 @@ const (
 	targetProd = "prod"
 )
 
-// testTimeout bounds a harness request. Generation plus a webhook post should
-// be seconds; a minute means something is wrong and the operator should get an
-// answer rather than a spinner.
-const testTimeout = 90 * time.Second
+// testTimeout leaves room for the configured default local inference timeout
+// plus response rendering. Provider timeouts still return a bounded error.
+const testTimeout = llm.DefaultOllamaRequestTimeout + 15*time.Second
 
 // TestHandler is the admin page's notification harness: pick a player, pretend
 // they just died, and see exactly what would be posted.

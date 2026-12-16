@@ -9,7 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
+
+// DefaultOllamaRequestTimeout allows slower local GPUs to finish a bounded
+// generation. Cloud providers retain their shorter provider-specific timeout.
+const DefaultOllamaRequestTimeout = 3 * time.Minute
 
 // Provider names. These are the accepted values of OBITUARY_PROVIDER, so they
 // are part of the operator-facing contract.
@@ -75,6 +80,7 @@ type Config struct {
 	MaxTokens       int
 	OllamaThink     bool
 	OllamaKeepAlive string
+	OllamaTimeout   time.Duration
 }
 
 // RequiresAPIKey reports whether a provider needs a cloud credential before it

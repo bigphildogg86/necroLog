@@ -184,6 +184,11 @@ type Obituary struct {
 	// next preview or scheduled obituary does not pay the load cost again.
 	OllamaKeepAlive string
 
+	// OllamaTimeout bounds one local inference request. It is longer than the
+	// cloud-provider timeout because consumer GPUs can need minutes for a cold
+	// prompt while still making healthy progress.
+	OllamaTimeout time.Duration
+
 	// Interval is how often the obituary-generate job runs. <= 0 disables the
 	// schedule (manual only), consistent with the other jobs.
 	Interval time.Duration
@@ -352,6 +357,7 @@ func Load() (*Config, error) {
 			MaxTokens:       num("OBITUARY_MAX_TOKENS", 2048),
 			OllamaThink:     boolean("OLLAMA_THINK", false),
 			OllamaKeepAlive: str("OLLAMA_KEEP_ALIVE", "10m"),
+			OllamaTimeout:   dur("OLLAMA_REQUEST_TIMEOUT", llm.DefaultOllamaRequestTimeout),
 			Interval:        dur("OBITUARY_INTERVAL", 30*time.Second),
 			MaxPerRun:       num("OBITUARY_MAX_PER_RUN", 5),
 			MaxAttempts:     num("OBITUARY_MAX_ATTEMPTS", 3),
