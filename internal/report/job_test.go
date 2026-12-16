@@ -42,7 +42,7 @@ func (p *reportModel) Complete(_ context.Context, req llm.Request) (llm.Response
 
 func TestAcceptsReadableRecapAcrossLines(t *testing.T) {
 	model := &reportModel{text: "\nAlice died after 18 hours.\r\n\r\nBob took three hits.\n"}
-	result, err := New(nil, model, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
+	result, err := New(nil, model, nil, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
 	if err != nil || result.Text != "Alice died after 18 hours. Bob took three hits." {
 		t.Fatalf("multiline prose = %#v, %v", result, err)
 	}
@@ -71,7 +71,7 @@ func TestReportRetriesSnapshotAndDeliversToOneRoute(t *testing.T) {
 		('default',?,'player.zombie_attack','Alice','{}','logs','a'),
 		('past',?,'player.died','Past only','{}','logs','b')`, at, at)
 	model := &reportModel{fail: true}
-	service := New(db, model, nil)
+	service := New(db, model, nil, nil)
 	options := Options{Kind: SessionRecap, Interval: time.Hour, Lookback: 24 * time.Hour, Persona: "First voice"}
 	outbox := notify.NewOutbox(db, nil)
 	publish := Delivery(outbox)
@@ -166,7 +166,7 @@ func TestReportIncludesOnlyFreshTelemetryInsideItsWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	service := New(db, &reportModel{}, source)
+	service := New(db, &reportModel{}, source, nil)
 	at := time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		start, end time.Time
@@ -177,7 +177,7 @@ func TestReportIncludesOnlyFreshTelemetryInsideItsWindow(t *testing.T) {
 		{at.Add(-time.Minute), at, false},
 		{at, at.Add(6 * time.Minute), false},
 	} {
-		facts, err := service.Collect(context.Background(), "default", tc.start, tc.end)
+		facts, err := service.Collect(context.Background(), SessionRecap, "default", tc.start, tc.end)
 		if err != nil || (facts.Telemetry != nil) != tc.included {
 			t.Errorf("%s to %s: unexpected telemetry %#v (%v)", tc.start, tc.end, facts.Telemetry, err)
 		}

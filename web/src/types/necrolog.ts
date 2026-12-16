@@ -165,6 +165,15 @@ export interface RecapPreview {
   status: 'ready' | 'empty' | 'unavailable'
   recap?: string
   model?: string
+  movement?: {
+    partial_coverage?: boolean
+    longest_observed_routes?: {
+      survivor: string
+      estimated_observed_distance_tiles: number
+      first_travel_observation: { x: number; y: number }
+      last_travel_observation: { x: number; y: number }
+    }[]
+  }
 }
 
 export type ReportKind = 'session-recap' | 'survivor-journal' | 'newspaper' | 'weekly-report'

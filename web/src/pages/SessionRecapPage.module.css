@@ -11,6 +11,15 @@
   overflow-wrap: anywhere;
 }
 
+.routes {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.routes span { display: block; }
+
 @media (max-width: 740px) {
   .preview { grid-template-columns: minmax(0, 1fr); }
 }

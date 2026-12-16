@@ -246,7 +246,11 @@ func main() {
 		}
 		defer worldTelemetry.Close()
 	}
-	reportService := report.New(db, reportProvider, worldTelemetry)
+	var reportMovement report.MovementSource
+	if cfg.ReportMovement && metrics != nil {
+		reportMovement = metrics
+	}
+	reportService := report.New(db, reportProvider, worldTelemetry, reportMovement)
 	for _, opts := range cfg.Reports {
 		if opts.Interval > 0 {
 			var published report.Published

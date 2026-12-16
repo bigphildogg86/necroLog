@@ -37,7 +37,7 @@ func TestFullDayKeepsEarlyGameplayHighlightsAndWindowTotals(t *testing.T) {
 		}
 	}
 	start := time.Unix(0, 0)
-	facts, err := New(db, nil, nil).Collect(context.Background(), "default", start, start.Add(24*time.Hour))
+	facts, err := New(db, nil, nil, nil).Collect(context.Background(), SessionRecap, "default", start, start.Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

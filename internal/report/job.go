@@ -57,7 +57,7 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 				&attempts, &prompt, &maxTokens)
 	}
 	if err := read(); err == sql.ErrNoRows {
-		facts, err := s.Collect(ctx, world, start, end)
+		facts, err := s.Collect(ctx, opts.Kind, world, start, end)
 		if err != nil {
 			return err
 		}

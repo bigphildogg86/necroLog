@@ -295,6 +295,15 @@ range skips inference. If generation fails, the preview still shows a recap
 of recorded gameplay highlights and the fact bundle. A preview saves no report
 and creates no Discord notification.
 
+Set `PZ_REPORT_MOVEMENT_ENABLED=true` to add movement highlights to session
+recaps using the configured Prometheus player positions. NecroLog ranks up
+to three routes from at most 12 candidates in the selected world. Distances
+are estimates in game tiles along paired scrapes. They exclude gaps longer
+than 60 seconds, overlapping segments, and jumps faster than 45 tiles per
+second. A route includes its first and last counted tiles. If some queries
+fail or the candidate list is capped, the bundle marks the coverage partial.
+Sparse log markers do not contribute to travel distances.
+
 ### Schedule reports and route delivery
 
 The preview supports session recaps, survivor journals, newspapers, and weekly

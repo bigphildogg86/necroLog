@@ -93,7 +93,7 @@ func TestRecapPreviewUsesOnlySelectedWorldAndWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewRecapHandler(NewDashboardHandler(db, "default"), report.New(db, p, nil), nil, slog.Default())
+	h := NewRecapHandler(NewDashboardHandler(db, "default"), report.New(db, p, nil, nil), nil, slog.Default())
 	preview := func(world, start, end string) (*httptest.ResponseRecorder, recapPreview) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"start": start, "end": end})

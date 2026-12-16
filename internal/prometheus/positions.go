@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxPositionRange  = 7 * 24 * time.Hour
+	MaxPositionRange  = 7 * 24 * time.Hour
 	maxPositionTracks = 256
 	maxPositionPoints = 1200
 	positionGapMillis = 60_000
@@ -33,12 +33,19 @@ type PositionHistory struct {
 type axisSeries map[string]map[int64]float64
 
 func (c *Client) Positions(ctx context.Context, world, player string, start, end time.Time) (PositionHistory, error) {
+	history, err := c.RecordedPositions(ctx, world, player, start, end)
+	return samplePositionHistory(history), err
+}
+
+// RecordedPositions uses the same scrape pairs and gap boundaries as the map
+// before reducing the number of points for display.
+func (c *Client) RecordedPositions(ctx context.Context, world, player string, start, end time.Time) (PositionHistory, error) {
 	history := PositionHistory{Tracks: [][]Position{}}
 	if c == nil {
 		return history, nil
 	}
 	duration := end.Sub(start)
-	if duration <= 0 || duration > maxPositionRange || world == "" || player == "" {
+	if duration <= 0 || duration > MaxPositionRange || world == "" || player == "" {
 		return history, errors.New("invalid player position window")
 	}
 	type result struct {
@@ -120,6 +127,10 @@ func positionTracks(x, y axisSeries) PositionHistory {
 		}
 	}
 	slices.SortFunc(history.Tracks, func(a, b []Position) int { return byPositionTime(a[0], b[0]) })
+	return history
+}
+
+func samplePositionHistory(history PositionHistory) PositionHistory {
 	if n := len(history.Tracks); n > maxPositionTracks {
 		history.Tracks = history.Tracks[n-maxPositionTracks:]
 	}

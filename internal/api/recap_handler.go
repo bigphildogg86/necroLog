@@ -11,10 +11,11 @@ import (
 )
 
 type recapPreview struct {
-	Facts  string `json:"facts_json"`
-	Status string `json:"status"`
-	Text   string `json:"recap,omitempty"`
-	Model  string `json:"model,omitempty"`
+	Facts    string                   `json:"facts_json"`
+	Status   string                   `json:"status"`
+	Text     string                   `json:"recap,omitempty"`
+	Model    string                   `json:"model,omitempty"`
+	Movement *report.MovementEvidence `json:"movement,omitempty"`
 }
 
 type recapWindow struct {
@@ -111,7 +112,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	evidence, err := h.reports.Collect(r.Context(), world, start, end)
+	evidence, err := h.reports.Collect(r.Context(), kind, world, start, end)
 	if err != nil {
 		h.logger.Error("load recap facts", "err", err)
 		writeError(w, http.StatusInternalServerError, "could not load recap facts")
@@ -123,7 +124,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	preview := recapPreview{Facts: facts, Status: "empty"}
+	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement}
 	if !evidence.HasActivity() {
 		writeJSON(w, http.StatusOK, preview)
 		return

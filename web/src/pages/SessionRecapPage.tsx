@@ -122,6 +122,18 @@ export default function SessionRecapPage() {
           <p className={shared.warning} role="status">Ollama did not return a usable report. Showing recorded highlights.</p>
           <p className={shared.prose}>{result.recap}</p>
         </>}
+        {result.movement && <div className={shared.stack}>
+          <h3>Observed routes</h3>
+          {result.movement.longest_observed_routes && <ul className={styles.routes}>
+            {result.movement.longest_observed_routes.map((route) => <li key={route.survivor}>
+              <strong>{route.survivor}</strong> · About {route.estimated_observed_distance_tiles.toLocaleString()} tiles
+              <span className={shared.hint}>
+                ({route.first_travel_observation.x}, {route.first_travel_observation.y}) to ({route.last_travel_observation.x}, {route.last_travel_observation.y})
+              </span>
+            </li>)}
+          </ul>}
+          {result.movement.partial_coverage && <p className={shared.hint}>Movement coverage is partial for this window.</p>}
+        </div>}
       </section>
       <section className={`${shared.card} ${shared.stack}`} aria-label="Recap facts">
         <h2 className={shared.sectionTitle}>{result.status === 'ready' ? 'Exact facts sent to Ollama' : 'Exact fact bundle'}</h2>

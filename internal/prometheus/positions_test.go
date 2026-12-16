@@ -54,7 +54,13 @@ func TestPositionSamplingRetainsEndpoints(t *testing.T) {
 			y[id][i] = float64(i)
 		}
 	}
-	history := positionTracks(x, y)
+	raw := positionTracks(x, y)
+	for _, track := range raw.Tracks {
+		if len(track) != 2000 {
+			t.Fatalf("recorded path retained only %d points", len(track))
+		}
+	}
+	history := samplePositionHistory(raw)
 	count := 0
 	for _, track := range history.Tracks {
 		count += len(track)

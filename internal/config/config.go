@@ -29,6 +29,7 @@ type Config struct {
 	World           World
 	Prometheus      Prometheus
 	MovementMap     bool
+	ReportMovement  bool
 	RecapPreview    bool
 	Reports         []report.Options
 	ReportWebhooks  map[string]string
@@ -349,6 +350,7 @@ func Load() (*Config, error) {
 			Name: str("PZ_WORLD_NAME", "Default World"),
 		},
 		MovementMap:     boolean("PZ_MOVEMENT_MAP_ENABLED", false),
+		ReportMovement:  boolean("PZ_REPORT_MOVEMENT_ENABLED", false),
 		RecapPreview:    boolean("PZ_SESSION_RECAP_PREVIEW_ENABLED", false),
 		TelemetryRoot:   str("PZ_WORLD_TELEMETRY_ROOT", ""),
 		TelemetryMaxAge: dur("PZ_WORLD_TELEMETRY_MAX_AGE", 5*time.Minute),
