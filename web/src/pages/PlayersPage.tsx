@@ -2,14 +2,17 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
+import { useWorldView } from '@/hooks/useWorldView'
+import { worldLink } from '@/lib/worlds'
 import { formatDuration, formatRelative } from '@/lib/format'
 import styles from '@/styles/shared.module.css'
 
 const PAGE_SIZE = 50
 
 export default function PlayersPage() {
+  const { worldId, historical } = useWorldView()
   const [offset, setOffset] = useState(0)
-  const { data, loading, error } = useFetch(() => necrologApi.players(PAGE_SIZE, offset), [offset])
+  const { data, loading, error } = useFetch(() => necrologApi.players(PAGE_SIZE, offset, worldId), [offset, worldId])
 
   const total = data?.total ?? 0
   const shown = offset + (data?.items.length ?? 0)
@@ -42,9 +45,11 @@ export default function PlayersPage() {
           <tbody>
             {data?.items.map((p) => (
               <tr key={p.id}>
-                <td><Link to={`/players/${p.id}`}>{p.display_name}</Link></td>
+                <td><Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{p.display_name}</Link></td>
                 <td>
-                  {p.online ? (
+                  {historical ? (
+                    <span className={styles.badge}>Historical</span>
+                  ) : p.online ? (
                     <span className={`${styles.badge} ${styles.badgeSuccess}`}>online</span>
                   ) : (
                     <span className={styles.badge}>offline</span>
@@ -60,7 +65,7 @@ export default function PlayersPage() {
         </table>
         {!loading && total === 0 && (
           <div className={styles.empty}>
-            No survivors yet. Run the log-sync job from the System page.
+            {historical ? 'No survivors recorded for this world.' : 'No survivors yet. Run the log-sync job from the System page.'}
           </div>
         )}
       </div>

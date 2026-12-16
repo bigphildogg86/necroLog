@@ -1,24 +1,35 @@
 import { api } from './client'
+import { worldSearch } from '@/lib/worlds'
 import type {
   Death, EventRow, IngestRun, Page, Player, PlayerDetail,
-  ServerPing, ServerStatus, Stats,
+  ServerPing, ServerStatus, Stats, World,
 } from '@/types/necrolog'
 
-function pageQuery(limit: number, offset: number): string {
-  return `?limit=${limit}&offset=${offset}`
+function query(world?: string, params: Record<string, string> = {}): string {
+  const search = worldSearch(world, params)
+  return search ? `?${search}` : ''
+}
+
+function pageParams(limit: number, offset: number) {
+  return { limit: String(limit), offset: String(offset) }
 }
 
 export const necrologApi = {
-  stats: () => api.get<Stats>('/stats'),
-  serverStatus: () => api.get<ServerStatus>('/server/status'),
-  serverHistory: (hours = 24) => api.get<ServerPing[]>(`/server/history?hours=${hours}`),
+  worlds: () => api.get<{ items: World[] }>('/worlds'),
+  stats: (world?: string) => api.get<Stats>(`/stats${query(world)}`),
+  serverStatus: (world?: string) => api.get<ServerStatus>(`/server/status${query(world)}`),
+  serverHistory: (hours = 24, world?: string) =>
+    api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`),
 
-  players: (limit = 50, offset = 0) => api.get<Page<Player>>(`/players${pageQuery(limit, offset)}`),
-  player: (id: string) => api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}`),
+  players: (limit = 50, offset = 0, world?: string) =>
+    api.get<Page<Player>>(`/players${query(world, pageParams(limit, offset))}`),
+  player: (id: string, world?: string) =>
+    api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world)}`),
 
-  deaths: (limit = 50, offset = 0) => api.get<Page<Death>>(`/deaths${pageQuery(limit, offset)}`),
-  events: (limit = 50, offset = 0, kind?: string) =>
-    api.get<Page<EventRow>>(`/events${pageQuery(limit, offset)}${kind ? `&kind=${kind}` : ''}`),
+  deaths: (limit = 50, offset = 0, world?: string) =>
+    api.get<Page<Death>>(`/deaths${query(world, pageParams(limit, offset))}`),
+  events: (limit = 50, offset = 0, kind?: string, world?: string) =>
+    api.get<Page<EventRow>>(`/events${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
 
   ingestRuns: () => api.get<IngestRun[]>('/ingest/runs'),
 }

@@ -10,10 +10,10 @@
   max-width: 1280px;
   margin: 0 auto;
   padding: 0 16px;
-  height: 56px;
+  min-height: 56px;
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 20px;
 }
 
 .brand {
@@ -29,12 +29,63 @@
   flex: 1;
 }
 
+.controls,
+.worldPicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.worldPicker,
+.worldError {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.worldPicker select {
+  min-width: 0;
+  max-width: 15rem;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  color-scheme: dark;
+  font: inherit;
+}
+
+.worldPicker select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1020px) {
+  .nav {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 4px;
+    padding-block: 8px;
+  }
+
+  .links {
+    order: 1;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+  }
+
+  .worldPicker select {
+    max-width: min(15rem, 45vw);
+  }
+}
+
 .logout {
   background: none;
   border: none;
   color: var(--color-text-muted);
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   padding: 6px 12px;
   border-radius: var(--radius);
 }

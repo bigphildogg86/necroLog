@@ -143,6 +143,20 @@ provides replay dedupe. Test repeated and interrupted imports, overlapping live
 and archive data, changed files, two worlds with identical filenames, and zero
 notification side effects.
 
+### Dashboard world picker
+
+Ship a small dashboard follow-up before Prometheus integration. Default to the
+active ingest world and show its name. Let users select an imported world from
+`/api/worlds` and carry that selection through dashboard summaries, Players,
+player details, Activity, and Obituaries using the existing `world` filters.
+Keep the selected world in the URL so links, reloads, and browser navigation
+preserve the view. Label historical views and keep live server status tied to
+the active world.
+
+Selecting a world changes the displayed records only. Verify that two worlds
+with the same player ID stay separate and that browsing an imported world
+leaves the configured ingest target in place.
+
 ### PR 5 — Prometheus integration
 
 Add a read-only Prometheus HTTP client and a separately scheduled cache job.

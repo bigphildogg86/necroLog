@@ -8,6 +8,7 @@ import ActivityPage from '@/pages/ActivityPage'
 import AdminPage from '@/pages/AdminPage'
 import LoginPage from '@/pages/LoginPage'
 import { useAuth } from '@/hooks/useAuth'
+import { WorldViewProvider } from '@/hooks/useWorldView'
 
 export default function App() {
   const { state, checking, login, logout } = useAuth()
@@ -18,15 +19,17 @@ export default function App() {
   }
 
   return (
-    <AppShell onLogout={state?.auth_required ? logout : undefined}>
-      <Routes>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/players" element={<PlayersPage />} />
-        <Route path="/players/:id" element={<PlayerDetailPage />} />
-        <Route path="/obituaries" element={<ObituariesPage />} />
-        <Route path="/activity" element={<ActivityPage />} />
-        <Route path="/system" element={<AdminPage />} />
-      </Routes>
-    </AppShell>
+    <WorldViewProvider>
+      <AppShell onLogout={state?.auth_required ? logout : undefined}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/players/:id" element={<PlayerDetailPage />} />
+          <Route path="/obituaries" element={<ObituariesPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/system" element={<AdminPage />} />
+        </Routes>
+      </AppShell>
+    </WorldViewProvider>
   )
 }

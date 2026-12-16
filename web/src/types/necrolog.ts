@@ -1,6 +1,12 @@
 /** All timestamps from the API are epoch milliseconds. */
 export type Millis = number
 
+export interface World {
+  id: string
+  name: string
+  active: boolean
+}
+
 export interface Stats {
   total_players: number
   online_players: number

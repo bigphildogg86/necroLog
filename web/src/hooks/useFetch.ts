@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/api/client'
 
 /**
@@ -11,21 +11,32 @@ export function useFetch<T>(fetcher: () => Promise<T>, deps: unknown[] = []) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [unauthorized, setUnauthorized] = useState(false)
+  const request = useRef(0)
 
   const load = useCallback(() => {
+    const current = ++request.current
     setLoading(true)
     setError(null)
+    setUnauthorized(false)
     fetcher()
-      .then((d) => setData(d))
+      .then((d) => {
+        if (request.current === current) setData(d)
+      })
       .catch((e) => {
+        if (request.current !== current) return
         if (e instanceof ApiError && e.status === 401) setUnauthorized(true)
         setError(e instanceof Error ? e.message : 'request failed')
       })
-      .finally(() => setLoading(false))
+      .finally(() => {
+        if (request.current === current) setLoading(false)
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
-  useEffect(load, [load])
+  useEffect(() => {
+    load()
+    return () => { request.current++ }
+  }, [load])
 
   return { data, loading, error, unauthorized, reload: load }
 }

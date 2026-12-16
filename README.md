@@ -208,6 +208,11 @@ it is omitted they read the active configured world. The filter is read-only:
 it never changes which world background jobs ingest into, and an unknown ID
 returns `404`.
 
+Use the dashboard’s **World** picker to browse imported worlds. The selected
+world stays in links and across reloads. The picker defaults to the active
+ingest world and labels historical views. System jobs and live server status
+still use the configured active world.
+
 ## Deploying on Debian with Docker
 
 The self-hosted deployment keeps SQLite on a persistent volume, connects to a

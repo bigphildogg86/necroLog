@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
+import { useWorldView } from '@/hooks/useWorldView'
 import { formatTime } from '@/lib/format'
 import styles from '@/styles/shared.module.css'
 
@@ -16,11 +17,12 @@ const KINDS = [
 ]
 
 export default function ActivityPage() {
+  const { worldId } = useWorldView()
   const [offset, setOffset] = useState(0)
   const [kind, setKind] = useState('')
   const { data, loading, error } = useFetch(
-    () => necrologApi.events(PAGE_SIZE, offset, kind || undefined),
-    [offset, kind],
+    () => necrologApi.events(PAGE_SIZE, offset, kind || undefined, worldId),
+    [offset, kind, worldId],
   )
 
   const total = data?.total ?? 0

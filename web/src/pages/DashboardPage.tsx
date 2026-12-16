@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
+import { useWorldView } from '@/hooks/useWorldView'
+import { worldLink } from '@/lib/worlds'
 import UptimeStrip from '@/components/UptimeStrip'
 import { formatDuration, formatNumber, formatRelative, formatSurvival } from '@/lib/format'
-import type { Death, ServerPing, ServerStatus, Stats } from '@/types/necrolog'
+import type { Death, ServerStatus } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
 
 function StatusTile({ status }: { status: ServerStatus | null }) {
@@ -27,12 +29,12 @@ function StatusTile({ status }: { status: ServerStatus | null }) {
   )
 }
 
-function DeathRow({ death }: { death: Death }) {
+function DeathRow({ death, worldId }: { death: Death; worldId?: string }) {
   return (
     <tr>
       <td>
         {death.player_id ? (
-          <Link to={`/players/${death.player_id}`}>{death.display_name}</Link>
+          <Link to={worldLink(`/players/${encodeURIComponent(death.player_id)}`, worldId)}>{death.display_name}</Link>
         ) : (
           death.display_name
         )}
@@ -51,12 +53,17 @@ function DeathRow({ death }: { death: Death }) {
 }
 
 export default function DashboardPage() {
-  const { data: stats } = useFetch<Stats>(() => necrologApi.stats(), [])
-  const { data: status, error } = useFetch<ServerStatus>(() => necrologApi.serverStatus(), [])
-  const { data: history } = useFetch<ServerPing[]>(() => necrologApi.serverHistory(24), [])
-  const { data: deaths } = useFetch(() => necrologApi.deaths(8, 0), [])
+  const { worldId, historical } = useWorldView()
+  const { data: stats, error: statsError } = useFetch(() => necrologApi.stats(worldId), [worldId])
+  const { data: status, error: statusError } = useFetch(
+    () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
+    [historical, worldId],
+  )
+  const { data: history, error: historyError } = useFetch(() => necrologApi.serverHistory(24, worldId), [worldId])
+  const { data: deaths, error: deathsError } = useFetch(() => necrologApi.deaths(8, 0, worldId), [worldId])
 
   const online = status?.players ?? []
+  const error = statsError || (!historical && statusError) || historyError || deathsError
 
   return (
     <div className={styles.page}>
@@ -70,11 +77,15 @@ export default function DashboardPage() {
       {error && <div className={styles.error}>{error}</div>}
 
       <div className={styles.statGrid}>
-        <StatusTile status={status} />
-        <div className={styles.statTile}>
-          <span className={styles.statValue}>{formatNumber(stats?.online_players)}</span>
-          <span className={styles.statLabel}>Online now</span>
-        </div>
+        {!historical && (
+          <>
+            <StatusTile status={status} />
+            <div className={styles.statTile}>
+              <span className={styles.statValue}>{formatNumber(stats?.online_players)}</span>
+              <span className={styles.statLabel}>Online now</span>
+            </div>
+          </>
+        )}
         <div className={styles.statTile}>
           <span className={styles.statValue}>{formatNumber(stats?.total_players)}</span>
           <span className={styles.statLabel}>Survivors known</span>
@@ -93,14 +104,14 @@ export default function DashboardPage() {
         <UptimeStrip pings={history ?? []} hours={24} />
       </div>
 
-      <div>
+      {!historical && <div>
         <h2 className={styles.pageTitle}>Online now</h2>
         <div className={styles.tableWrap}>
           {online.length === 0 ? (
             <div className={styles.empty}>
-              {status?.known && !status.online
-                ? 'Server is unreachable.'
-                : 'Nobody is connected.'}
+              {!status?.known
+                ? 'Live player status is unavailable.'
+                : status.online ? 'Nobody is connected.' : 'Server is unreachable.'}
             </div>
           ) : (
             <table className={styles.table}>
@@ -114,7 +125,7 @@ export default function DashboardPage() {
               <tbody>
                 {online.map((p) => (
                   <tr key={p.id}>
-                    <td><Link to={`/players/${p.id}`}>{p.display_name}</Link></td>
+                    <td><Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{p.display_name}</Link></td>
                     <td className={styles.num}>{p.death_count}</td>
                     <td className={styles.num}>{formatDuration(p.total_playtime_ms)}</td>
                   </tr>
@@ -123,12 +134,12 @@ export default function DashboardPage() {
             </table>
           )}
         </div>
-      </div>
+      </div>}
 
       <div>
         <div className={styles.pageHeader}>
           <h2 className={styles.pageTitle}>Recent deaths</h2>
-          <Link to="/obituaries" className={styles.subtitle}>View all →</Link>
+          <Link to={worldLink('/obituaries', worldId)} className={styles.subtitle}>View all →</Link>
         </div>
         <div className={styles.tableWrap}>
           {deaths?.items.length === 0 ? (
@@ -144,7 +155,7 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {deaths?.items.map((d, i) => <DeathRow key={i} death={d} />)}
+                {deaths?.items.map((d) => <DeathRow key={d.id} death={d} worldId={worldId} />)}
               </tbody>
             </table>
           )}

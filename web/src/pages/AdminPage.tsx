@@ -5,6 +5,7 @@ import NotificationTester from '@/components/NotificationTester'
 import OllamaSettings from '@/components/OllamaSettings'
 import PersonaEditor from '@/components/PersonaEditor'
 import { useFetch } from '@/hooks/useFetch'
+import { useWorldView } from '@/hooks/useWorldView'
 import { formatTime } from '@/lib/format'
 import type { JobStatus } from '@/types/ops'
 import styles from '@/styles/shared.module.css'
@@ -59,6 +60,7 @@ function JobRow({ job, onRun }: { job: JobStatus; onRun: (name: string) => void 
 }
 
 export default function AdminPage() {
+  const { reloadWorlds } = useWorldView()
   const { data: jobs, loading, error, reload } = useFetch<JobStatus[]>(() => opsApi.jobs(), [])
   const { data: version } = useFetch(() => opsApi.version(), [])
   const { data: runs, reload: reloadRuns } = useFetch(() => necrologApi.ingestRuns(), [])
@@ -77,6 +79,7 @@ export default function AdminPage() {
     } finally {
       reload()
       reloadRuns()
+      if (name === 'archive-import') reloadWorlds()
     }
   }
 

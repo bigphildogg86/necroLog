@@ -1,6 +1,8 @@
 import { Link, useParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
+import { useWorldView } from '@/hooks/useWorldView'
+import { worldLink } from '@/lib/worlds'
 import { formatDate, formatDuration, formatSurvival, formatTime } from '@/lib/format'
 import type { Skill } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
@@ -30,11 +32,13 @@ function SkillBar({ skill }: { skill: Skill }) {
 }
 
 export default function PlayerDetailPage() {
+  const { worldId, historical } = useWorldView()
   const { id = '' } = useParams()
-  const { data, loading, error } = useFetch(() => necrologApi.player(id), [id])
+  const { data, loading, error } = useFetch(() => necrologApi.player(id, worldId), [id, worldId])
+  const back = <Link to={worldLink('/players', worldId)} className={styles.subtitle}>← All survivors</Link>
 
   if (loading) return null
-  if (error) return <div className={styles.error}>{error}</div>
+  if (error) return <div className={styles.page}>{back}<div className={styles.error}>{error}</div></div>
   if (!data) return null
 
   const { player, sessions, skills, deaths } = data
@@ -45,7 +49,7 @@ export default function PlayerDetailPage() {
         <div>
           <h1 className={styles.pageTitle}>
             {player.display_name}{' '}
-            {player.online && (
+            {!historical && player.online && (
               <span className={`${styles.badge} ${styles.badgeSuccess}`}>online</span>
             )}
           </h1>
@@ -54,7 +58,7 @@ export default function PlayerDetailPage() {
             {player.steam_id && ` · ${player.steam_id}`}
           </p>
         </div>
-        <Link to="/players" className={styles.subtitle}>← All survivors</Link>
+        {back}
       </div>
 
       <div className={styles.statGrid}>
