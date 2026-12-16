@@ -2,7 +2,7 @@ import { api } from './client'
 import { worldSearch } from '@/lib/worlds'
 import type {
   Death, EventRow, IngestRun, Page, Player, PlayerDetail,
-  ServerPing, ServerStatus, Stats, World,
+  MetricsRange, MetricsSnapshot, ServerPing, ServerStatus, Stats, World,
 } from '@/types/necrolog'
 
 function query(world?: string, params: Record<string, string> = {}): string {
@@ -20,6 +20,9 @@ export const necrologApi = {
   serverStatus: (world?: string) => api.get<ServerStatus>(`/server/status${query(world)}`),
   serverHistory: (hours = 24, world?: string) =>
     api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`),
+  liveMetrics: (world?: string) => api.get<MetricsSnapshot>(`/server/metrics/live${query(world)}`),
+  metricsHistory: (period: MetricsRange, world?: string) =>
+    api.get<MetricsSnapshot>(`/server/metrics/history${query(world, { range: period })}`),
 
   players: (limit = 50, offset = 0, world?: string) =>
     api.get<Page<Player>>(`/players${query(world, pageParams(limit, offset))}`),

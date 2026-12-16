@@ -117,3 +117,19 @@ export interface Page<T> {
   items: T[]
   total: number
 }
+export type MetricID = 'scrape_up' | 'players' | 'zombies' | 'memory_bytes' | 'cpu_cores'
+export type MetricsRange = '1h' | '24h' | '7d'
+
+export interface MetricSample {
+  at: number
+  value: number
+}
+
+export interface MetricsSnapshot {
+  enabled: boolean
+  world_id: string
+  start?: number
+  end?: number
+  step?: number
+  series: Partial<Record<MetricID, MetricSample[]>>
+}

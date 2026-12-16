@@ -188,6 +188,42 @@ original archived copy before rerunning. If a file conflicts with the live
 event at the same filename and byte offset, first check that the log belongs
 to the correct world and that both sources use the same `PZ_LOG_TZ`.
 
+### Enable world metrics
+
+Add these variables to the test instance's environment:
+
+```dotenv
+PROMETHEUS_URL=http://pz-prometheus:9090
+PROMETHEUS_JOB=pzserver
+```
+
+Attach the test container to the private Docker network shared with
+`pz-prometheus`. For example, add an external network to a test Compose
+override alongside the existing default network:
+
+```yaml
+services:
+  necrolog:
+    networks:
+      - default
+      - pz-metrics
+networks:
+  pz-metrics:
+    external: true
+    name: zomboid-server-docker_pz-internal
+```
+
+Use the Prometheus container port `9090` on that network. The dashboard can
+keep its normal loopback binding. The scrape job must attach a case-sensitive
+`world` label matching the necroLog world ID. The Build 42 native metrics job
+scrapes port `9105`. Keep the exporter and metrics ports private.
+
+Open the dashboard and select a world. The **World metrics** section updates
+live values every 30 seconds and offers one-hour, 24-hour, and seven-day
+history. Older worlds show empty periods where Prometheus collected no labeled
+samples. CPU shows CPU cores used on average over five minutes. Memory is
+resident process memory in GiB. Clearing `PROMETHEUS_URL` disables the section.
+
 ## 3. Validate and start
 
 Ask Compose to render and validate the complete configuration before creating

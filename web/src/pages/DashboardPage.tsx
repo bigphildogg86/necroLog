@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
 import UptimeStrip from '@/components/UptimeStrip'
+import WorldMetrics from '@/components/WorldMetrics'
 import { formatDuration, formatNumber, formatRelative, formatSurvival } from '@/lib/format'
-import type { Death, ServerStatus } from '@/types/necrolog'
+import type { Death, MetricsRange, ServerStatus } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
 
 function StatusTile({ status }: { status: ServerStatus | null }) {
@@ -54,6 +56,7 @@ function DeathRow({ death, worldId }: { death: Death; worldId?: string }) {
 
 export default function DashboardPage() {
   const { worldId, historical } = useWorldView()
+  const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
   const { data: stats, error: statsError } = useFetch(() => necrologApi.stats(worldId), [worldId])
   const { data: status, error: statusError } = useFetch(
     () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
@@ -103,6 +106,9 @@ export default function DashboardPage() {
       <div className={styles.card}>
         <UptimeStrip pings={history ?? []} hours={24} />
       </div>
+
+      <WorldMetrics key={worldId === undefined ? 'default' : `world:${worldId}`} worldId={worldId}
+        period={metricsPeriod} setPeriod={setMetricsPeriod} />
 
       {!historical && <div>
         <h2 className={styles.pageTitle}>Online now</h2>

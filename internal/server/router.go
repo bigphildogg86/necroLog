@@ -23,6 +23,7 @@ type Deps struct {
 	Testing        *api.TestHandler
 	OllamaSettings *api.OllamaSettingsHandler
 	Worlds         *api.WorldHandler
+	Metrics        *api.MetricsHandler
 }
 
 // NewRouter builds and returns the application chi router.
@@ -63,6 +64,10 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/server", func(r chi.Router) {
 				r.Get("/status", d.Dashboard.ServerStatus)
 				r.Get("/history", d.Dashboard.ServerHistory)
+				if d.Metrics != nil {
+					r.Get("/metrics/live", d.Metrics.Live)
+					r.Get("/metrics/history", d.Metrics.History)
+				}
 			})
 
 			r.Route("/players", func(r chi.Router) {

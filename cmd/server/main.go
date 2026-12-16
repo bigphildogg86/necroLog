@@ -18,6 +18,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	"github.com/Dmetrikx/necrolog/internal/notify/discord"
 	"github.com/Dmetrikx/necrolog/internal/obituary"
+	"github.com/Dmetrikx/necrolog/internal/prometheus"
 	"github.com/Dmetrikx/necrolog/internal/rcon"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/scheduler"
@@ -34,6 +35,11 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
+	metrics, err := prometheus.New(cfg.Prometheus.URL, cfg.Prometheus.Job)
+	if err != nil {
+		slog.Error("invalid Prometheus configuration", "err", err)
 		os.Exit(1)
 	}
 	slog.Info("starting necrolog", "version", version.String(), "env", cfg.Server.Env)
@@ -256,6 +262,7 @@ func main() {
 		Testing:        testing,
 		OllamaSettings: ollamaSettingsHandler,
 		Worlds:         worldsHandler,
+		Metrics:        api.NewMetricsHandler(dashboard, metrics, logger),
 	})
 	srv := server.New(":"+cfg.Server.Port, router)
 

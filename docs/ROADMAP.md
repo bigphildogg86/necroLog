@@ -159,17 +159,16 @@ leaves the configured ingest target in place.
 
 ### PR 5 — Prometheus integration
 
-Add a read-only Prometheus HTTP client and a separately scheduled cache job.
-Allowlist fixed PromQL templates; never accept raw PromQL from browser input.
-Require/filter the `world` label and store only normalized samples needed by
-the dashboard and reports. Configure the internal URL (for example,
-`http://pz-prometheus:9090`) rather than publishing host port 9095 through
-necroLog.
+Show live and historical player count, loaded zombies, server memory, and CPU
+for the selected world using a read-only Prometheus HTTP client. Query fixed
+PromQL templates with exact `world` and scrape-job labels. Use bounded ranges
+and keep Prometheus as the history store for this dashboard. Revisit scheduled
+caching when recurring reports need persisted samples.
 
-Cover query range limits, timeouts, partial/missing series, label isolation,
-counter resets, and disabled/unreachable Prometheus. Add deployment examples
-for the existing native 9105 and exporter 9401 scrape targets without exposing
-either endpoint.
+Configure the internal URL (for example, `http://pz-prometheus:9090`). Cover
+range limits, timeouts, missing series, label isolation, counter resets, and
+disabled or unreachable Prometheus. Use the existing world-labeled native
+scrape target.
 
 ### PR 6 — Historical/live dashboards and movement maps
 

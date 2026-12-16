@@ -24,12 +24,19 @@ import (
 
 // Config is the whole application configuration, grouped by subsystem.
 type Config struct {
-	Server   Server
-	World    World
-	RCON     RCON
-	Files    Files
-	Notify   Notify
-	Obituary Obituary
+	Server     Server
+	World      World
+	Prometheus Prometheus
+	RCON       RCON
+	Files      Files
+	Notify     Notify
+	Obituary   Obituary
+}
+
+// Prometheus is optional, read-only telemetry for the world dashboard.
+type Prometheus struct {
+	URL string
+	Job string
 }
 
 // World is the stable identity attached to every imported fact. ID is used in
@@ -327,6 +334,10 @@ func Load() (*Config, error) {
 		World: World{
 			ID:   str("PZ_WORLD_ID", "default"),
 			Name: str("PZ_WORLD_NAME", "Default World"),
+		},
+		Prometheus: Prometheus{
+			URL: str("PROMETHEUS_URL", ""),
+			Job: str("PROMETHEUS_JOB", "pzserver"),
 		},
 		RCON: RCON{
 			Host:         str("RCON_HOST", ""),
