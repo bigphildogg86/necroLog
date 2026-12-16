@@ -67,7 +67,12 @@ func (s *LogSyncer) sync(ctx context.Context) (int, error) {
 	}
 
 	total := 0
+	completed := false
+	var firstErr error
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
 		family, ok := logs.FamilyForFile(entry.Name)
 		if !ok {
 			continue // catalogued in docs/DATA-SOURCES.md, not consumed
@@ -78,9 +83,16 @@ func (s *LogSyncer) sync(ctx context.Context) (int, error) {
 			// One unreadable file must not stop the others: a truncated
 			// PerkLog should not also cost us the session history.
 			s.logger.Error("log file sync failed", "file", entry.Name, "err", err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%s: %w", entry.Name, err)
+			}
 			continue
 		}
+		completed = true
 		total += n
+	}
+	if !completed && firstErr != nil {
+		return total, fmt.Errorf("no recognized log files could be synced: %w", firstErr)
 	}
 	return total, nil
 }
@@ -97,27 +109,29 @@ func (s *LogSyncer) syncFile(ctx context.Context, entry files.FileInfo, family l
 		return 0, fmt.Errorf("get checkpoint: %w", err)
 	}
 
-	if offset >= entry.Size {
+	restarted := offset > entry.Size
+	if restarted {
+		s.logger.Warn("log file shrank, restarting from offset 0", "file", entry.Name)
+		offset = 0
+	} else if offset == entry.Size {
 		return 0, nil // nothing new
 	}
 
 	var buf bytes.Buffer
-	remote := path.Join(s.dir, entry.Name)
-	read, err := s.source.ReadRange(ctx, remote, offset, &buf)
+	filePath := path.Join(s.dir, entry.Name)
+	_, err = s.source.ReadRange(ctx, filePath, offset, &buf)
 	if errors.Is(err, files.ErrFileShrank) {
 		// The host truncated or replaced the file in place. Start over rather
 		// than reading from a stale offset forever; the events table's unique
 		// key makes re-reading the head harmless.
 		s.logger.Warn("log file shrank, restarting from offset 0", "file", entry.Name)
 		buf.Reset()
+		restarted = true
 		offset = 0
-		read, err = s.source.ReadRange(ctx, remote, 0, &buf)
+		_, err = s.source.ReadRange(ctx, filePath, 0, &buf)
 	}
 	if err != nil {
 		return 0, err
-	}
-	if read == 0 {
-		return 0, nil
 	}
 
 	// Stop at the last complete line. A log file is being written to while we
@@ -125,47 +139,35 @@ func (s *LogSyncer) syncFile(ctx context.Context, entry files.FileInfo, family l
 	// both mis-parse and advance the checkpoint past bytes we never saw whole.
 	data := buf.Bytes()
 	lastNL := bytes.LastIndexByte(data, '\n')
-	if lastNL < 0 {
-		return 0, nil // no complete line yet; leave the checkpoint alone
+	if lastNL < 0 && !restarted {
+		return 0, nil
 	}
-	consumed := int64(lastNL + 1)
-	data = data[:lastNL]
-
-	applied, err := s.applyLines(ctx, entry, family, offset, data)
-	if err != nil {
-		return 0, err
-	}
-
-	// The checkpoint advances in the same transaction as the events, so a
-	// crash mid-batch replays the batch rather than skipping it.
-	if err := s.store.q.UpsertIngestFile(ctx, sqlitedb.UpsertIngestFileParams{
+	// Persist offset 0 even if a truncated file has no complete lines yet.
+	consumed := lastNL + 1
+	return s.applyLines(ctx, family, offset, data[:consumed], sqlitedb.UpsertIngestFileParams{
 		Name:        entry.Name,
 		Family:      string(family),
 		Size:        entry.Size,
-		ByteOffset:  offset + consumed,
+		ByteOffset:  offset + int64(consumed),
 		FirstSeenAt: firstSeen,
 		LastReadAt:  time.Now().UnixMilli(),
-	}); err != nil {
-		return applied, fmt.Errorf("save checkpoint: %w", err)
-	}
-
-	return applied, nil
+	})
 }
 
 func (s *LogSyncer) applyLines(
-	ctx context.Context, entry files.FileInfo, family logs.Family, baseOffset int64, data []byte,
+	ctx context.Context, family logs.Family, baseOffset int64, data []byte, checkpoint sqlitedb.UpsertIngestFileParams,
 ) (int, error) {
 	applied := 0
 
 	err := s.store.tx(ctx, func(q *sqlitedb.Queries, tx *sql.Tx) error {
 		lineStart := baseOffset
-		for _, raw := range bytes.Split(data, []byte("\n")) {
+		for line := range bytes.Lines(data) {
 			// The byte offset of the line within its file is what makes
 			// source_ref stable across replays.
-			ref := entry.Name + ":" + strconv.FormatInt(lineStart, 10)
-			lineStart += int64(len(raw)) + 1
+			ref := checkpoint.Name + ":" + strconv.FormatInt(lineStart, 10)
+			lineStart += int64(len(line))
 
-			e, ok := logs.ParseLine(family, string(raw), s.loc)
+			e, ok := logs.ParseLine(family, string(line[:len(line)-1]), s.loc)
 			if !ok {
 				continue
 			}
@@ -176,10 +178,16 @@ func (s *LogSyncer) applyLines(
 			}
 			applied += n
 		}
+		if err := q.UpsertIngestFile(ctx, checkpoint); err != nil {
+			return fmt.Errorf("save checkpoint: %w", err)
+		}
 		return nil
 	})
 
-	return applied, err
+	if err != nil {
+		return 0, err
+	}
+	return applied, nil
 }
 
 // applyEvent records one parsed line and updates the projections it affects.

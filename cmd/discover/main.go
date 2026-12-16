@@ -51,6 +51,9 @@ func run(outDir, remoteDir string, head, tail int) error {
 		}
 	}
 
+	if cfg.Files.Source != "remote" {
+		return fmt.Errorf("discover requires PZ_LOG_SOURCE=remote")
+	}
 	if !cfg.Files.Enabled() {
 		return fmt.Errorf("FTP_HOST is not set")
 	}

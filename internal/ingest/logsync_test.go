@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,8 +21,9 @@ import (
 // fakeSource serves in-memory files, so the ingest pipeline can be exercised
 // end to end without touching the network.
 type fakeSource struct {
-	files map[string]string
-	reads int
+	files    map[string]string
+	readErrs map[string]error
+	reads    int
 }
 
 func (f *fakeSource) List(_ context.Context, _ string) ([]files.FileInfo, error) {
@@ -41,6 +43,9 @@ func (f *fakeSource) Stat(_ context.Context, p string) (files.FileInfo, error) {
 }
 
 func (f *fakeSource) ReadRange(_ context.Context, p string, offset int64, w io.Writer) (int64, error) {
+	if err := f.readErrs[filepath.Base(p)]; err != nil {
+		return 0, err
+	}
 	body, ok := f.files[filepath.Base(p)]
 	if !ok {
 		return 0, os.ErrNotExist
@@ -53,7 +58,26 @@ func (f *fakeSource) ReadRange(_ context.Context, p string, offset int64, w io.W
 	return int64(n), err
 }
 
-func testEnv(t *testing.T, src *fakeSource) (*sql.DB, *LogSyncer, *notify.Outbox) {
+func TestSync_ReportsFailureWhenAllRecognizedLogsAreUnreadable(t *testing.T) {
+	const name = "2026-07-31_02-52_user.txt"
+	src := &fakeSource{
+		files:    map[string]string{name: "unreadable", "startup_chat.txt": "ignored"},
+		readErrs: map[string]error{name: os.ErrPermission},
+	}
+	db, syncer, _ := testEnv(t, src)
+	if err := syncer.Sync(context.Background()); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Sync error = %v, want permission denied", err)
+	}
+	src.files["2026-07-31_03-52_user.txt"] = loadFixture(t, "user.txt")
+	if err := syncer.Sync(context.Background()); err != nil {
+		t.Fatalf("mixed readable/unreadable sync: %v", err)
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM events"); n == 0 {
+		t.Fatal("readable log produced no events")
+	}
+}
+
+func testEnv(t *testing.T, src files.Source) (*sql.DB, *LogSyncer, *notify.Outbox) {
 	t.Helper()
 	db, err := repository.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -68,6 +92,49 @@ func testEnv(t *testing.T, src *fakeSource) (*sql.DB, *LogSyncer, *notify.Outbox
 	store := NewStore(db, outbox)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return db, NewLogSyncer(src, "logs", time.UTC, store, 3, logger), outbox
+}
+
+func TestSync_LocalLogsResumeAcrossTruncationAndRotation(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, syncer, _ := testEnv(t, files.NewLocalSource(root))
+	syncer.dir = "."
+	if err := repository.ConfigureWorld(ctx, db, "rosewood-42", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	sync := func() {
+		t.Helper()
+		if err := syncer.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := "2026-07-31_02-52_user.txt"
+	line := `[31-07-26 03:08:56.759] 76561198010785339 "dmetrikx" fully connected (10770,10271,0).`
+	second := strings.Replace(line, "03:08:56.759", "03:09:00.000", 1)
+	write(name, line+"\n"+second)
+	sync()
+	if n := count(t, db, "SELECT COUNT(*) FROM events WHERE world_id = 'rosewood-42'"); n != 1 {
+		t.Fatalf("events after partial line = %d, want 1", n)
+	}
+	write(name, "")
+	sync()
+	if offset := count(t, db, "SELECT byte_offset FROM ingest_files WHERE name = ?", name); offset != 0 {
+		t.Fatalf("offset after truncation = %d, want 0", offset)
+	}
+	write(name, line+"\n"+second+"\n")
+	sync()
+	write("2026-07-31_04-00_user.txt", strings.Replace(line, "03:08:56.759", "04:00:00.000", 1)+"\n")
+	sync()
+	sync()
+	if n := count(t, db, "SELECT COUNT(*) FROM events WHERE world_id = 'rosewood-42'"); n != 3 {
+		t.Fatalf("events after regrowth, rotation, and replay = %d, want 3", n)
+	}
 }
 
 func loadFixture(t *testing.T, name string) string {

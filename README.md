@@ -62,6 +62,9 @@ System page to backfill history.
   then set `RCON_HOST`, `RCON_PORT`, `RCON_PASSWORD`.
 - **SFTP or FTP** — set `FTP_PROTOCOL`, `FTP_HOST`, `FTP_USER`, `FTP_PASS`,
   and `PZ_LOG_DIR`.
+- **Local logs** — set `PZ_LOG_SOURCE=local` and the absolute
+  `PZ_LOCAL_LOG_ROOT` on the machine running necroLog, or use the Debian
+  Compose override for a read-only bind mount.
 
 `PZ_LOG_DIR` is the directory holding the timestamped log files. It is
 `Zomboid/Logs` on a vanilla install and `server-data/Logs` on
@@ -96,6 +99,7 @@ The ones most likely to bite:
 | `OBITUARY_MAX_DEATH_AGE` | Deaths older than this are marked skipped, never announced. Keeps a fresh or restored database from replaying its whole death history into Discord. |
 | `PZ_LOG_TZ` | Log lines carry no UTC offset. A wrong value shifts the whole timeline with no parse error. `UTC` is right for IndifferentBroccoli. |
 | `FTP_PROTOCOL` / `FTP_PORT` | An sftp host left on the ftp default gets dialled on port 21 and fails slowly. |
+| `PZ_LOG_SOURCE` / `PZ_LOCAL_LOG_ROOT` | Set `local` and an absolute log directory to opt in. The default `remote` uses the existing FTP/SFTP settings. |
 | `NOTIFY_ENABLED_KINDS` | Allowlist of alerts to deliver. Empty means all of them. |
 | `PUBLIC_BASE_URL` | Without it, Discord embeds drop their links rather than shipping broken ones. |
 | `OBITUARY_PROVIDER` | `anthropic`, `xai`, or keyless local `ollama`. Cloud providers read their own key. |
@@ -207,7 +211,7 @@ returns `404`.
 
 The self-hosted deployment keeps SQLite on a persistent volume, connects to a
 host Ollama service over the private Docker bridge, binds the dashboard to
-loopback, and gives the container no access to Zomboid data. See
+loopback, and supports an optional read-only mount of the live Logs directory. See
 [`docs/DEPLOY-DEBIAN.md`](docs/DEPLOY-DEBIAN.md).
 
 ## Deploying to Fly.io

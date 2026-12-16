@@ -1,0 +1,12 @@
+services:
+  necrolog:
+    environment:
+      PZ_LOG_SOURCE: local
+      PZ_LOCAL_LOG_ROOT: /pz-logs
+    volumes:
+      - type: bind
+        source: ${PZ_LOG_HOST_DIR:?Set PZ_LOG_HOST_DIR to the live Zomboid Logs directory}
+        target: /pz-logs
+        read_only: true
+        bind:
+          create_host_path: false

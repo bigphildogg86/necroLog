@@ -130,26 +130,32 @@ func main() {
 
 	if cfg.Files.Enabled() {
 		var source files.Source
-		if cfg.Files.Protocol == "sftp" {
+		logDir := cfg.Files.LogDir
+		switch {
+		case cfg.Files.Source == "local":
+			source = files.NewLocalSource(cfg.Files.LocalRoot)
+			logDir = "."
+			slog.Info("local log ingestion enabled", "root", cfg.Files.LocalRoot)
+		case cfg.Files.Protocol == "sftp":
 			source = files.NewSFTPSource(cfg.Files.Host, cfg.Files.Port, cfg.Files.User, cfg.Files.Pass)
-		} else {
+		default:
 			source = files.NewFTPSource(cfg.Files.Host, cfg.Files.Port, cfg.Files.User, cfg.Files.Pass,
 				cfg.Files.TLS, cfg.Files.TLSSkipVerify)
 		}
 		syncer := ingest.NewLogSyncer(
-			source, cfg.Files.LogDir, cfg.Files.TimeZone, store, cfg.Notify.IngestFailedAfter, logger,
+			source, logDir, cfg.Files.TimeZone, store, cfg.Notify.IngestFailedAfter, logger,
 		)
 		jobs.Register("log-sync", cfg.Files.SyncInterval, syncer.Sync)
 
 		// The archive shares the connection but not the schedule: it transfers
 		// whole files rather than parsed deltas, so it runs far less often.
-		if cfg.Files.ArchiveDir != "" {
+		if cfg.Files.ArchiveEnabled() {
 			archiver := ingest.NewArchiver(
 				source, cfg.Files.LogDir, cfg.Files.ArchiveDir,
 				cfg.Files.ArchiveExclude, store, logger,
 			)
 			jobs.Register("log-archive", cfg.Files.ArchiveInterval, archiver.Archive)
-		} else {
+		} else if cfg.Files.Source == "remote" {
 			slog.Warn("log archiving disabled: LOG_ARCHIVE_DIR not set — " +
 				"log history is lost at every game server restart")
 		}

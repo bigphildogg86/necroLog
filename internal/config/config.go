@@ -71,11 +71,12 @@ func (r RCON) Enabled() bool { return r.Host != "" }
 // Addr is the dial target.
 func (r RCON) Addr() string { return fmt.Sprintf("%s:%d", r.Host, r.Port) }
 
-// Files is the history source: read-only FTP/FTPS/SFTP access to the server's
-// log directory.
+// Files configures read-only access to the server's log directory.
 type Files struct {
+	Source        string // "remote" or "local"
+	LocalRoot     string // absolute path to the live log directory in local mode
 	Protocol      string // "ftp" or "sftp"
-	Host          string // empty disables log ingest entirely
+	Host          string // empty disables remote ingest
 	Port          int
 	User          string
 	Pass          string
@@ -114,12 +115,12 @@ type Files struct {
 }
 
 // Enabled reports whether log ingest should run.
-func (f Files) Enabled() bool { return f.Host != "" }
+func (f Files) Enabled() bool { return f.Source == "local" || f.Host != "" }
 
-// ArchiveEnabled reports whether the raw log mirror should run. It needs the
-// same connection log ingest does, so a configured directory without a
-// configured host does nothing.
-func (f Files) ArchiveEnabled() bool { return f.Enabled() && f.ArchiveDir != "" }
+// ArchiveEnabled reports whether to mirror raw logs from the remote source.
+func (f Files) ArchiveEnabled() bool {
+	return f.Source == "remote" && f.Enabled() && f.ArchiveDir != ""
+}
 
 // Notify configures the outbox drain and its sinks.
 type Notify struct {
@@ -331,6 +332,8 @@ func Load() (*Config, error) {
 			PollInterval: dur("RCON_POLL_INTERVAL", time.Minute),
 		},
 		Files: Files{
+			Source:        strings.ToLower(str("PZ_LOG_SOURCE", "remote")),
+			LocalRoot:     str("PZ_LOCAL_LOG_ROOT", ""),
 			Protocol:      protocol,
 			Host:          str("FTP_HOST", ""),
 			Port:          num("FTP_PORT", defaultFilePort),
@@ -437,7 +440,20 @@ func (c *Config) validate() []error {
 		}
 	}
 
-	if c.Files.Enabled() {
+	switch c.Files.Source {
+	case "local":
+		if !filepath.IsAbs(c.Files.LocalRoot) {
+			errs = append(errs, fmt.Errorf("PZ_LOCAL_LOG_ROOT must be an absolute path when PZ_LOG_SOURCE=local"))
+		}
+		if c.Files.ArchiveDir != "" {
+			errs = append(errs, fmt.Errorf("LOG_ARCHIVE_DIR must be empty when PZ_LOG_SOURCE=local"))
+		}
+	case "remote":
+	default:
+		errs = append(errs, fmt.Errorf("PZ_LOG_SOURCE: %q must be \"remote\" or \"local\"", c.Files.Source))
+	}
+
+	if c.Files.Source == "remote" && c.Files.Enabled() {
 		if c.Files.Protocol != "ftp" && c.Files.Protocol != "sftp" {
 			errs = append(errs, fmt.Errorf("FTP_PROTOCOL: %q must be \"ftp\" or \"sftp\"", c.Files.Protocol))
 		}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"RCON_HOST", "RCON_PORT", "RCON_PASSWORD", "RCON_TIMEOUT", "RCON_POLL_INTERVAL",
 		"FTP_PROTOCOL", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASS", "FTP_TLS",
 		"FTP_TLS_SKIP_VERIFY", "PZ_LOG_DIR", "LOG_SYNC_INTERVAL",
+		"PZ_LOG_SOURCE", "PZ_LOCAL_LOG_ROOT",
 		"NOTIFY_DRAIN_INTERVAL", "NOTIFY_ENABLED_KINDS", "NOTIFY_SERVER_DOWN_AFTER",
 		"NOTIFY_INGEST_FAILED_AFTER", "DISCORD_WEBHOOK_URL", "DISCORD_MENTION_ROLE_ID",
 		"DISCORD_MAX_PER_DRAIN", "LOG_ARCHIVE_DIR", "DISCORD_TEST_WEBHOOK_URL",
@@ -30,6 +32,38 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		t.Setenv(k, v)
 	}
 	return Load()
+}
+
+func TestLoad_LocalLogSource(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "logs")
+	cfg, err := loadWith(t, map[string]string{
+		"PZ_LOG_SOURCE": "local", "PZ_LOCAL_LOG_ROOT": root, "FTP_HOST": "legacy-host",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Files.Enabled() || cfg.Files.Source != "local" || cfg.Files.LocalRoot != root {
+		t.Fatalf("local source settings: source=%q root=%q enabled=%v",
+			cfg.Files.Source, cfg.Files.LocalRoot, cfg.Files.Enabled())
+	}
+}
+
+func TestLoad_RejectsInvalidLocalLogSource(t *testing.T) {
+	for _, tc := range []struct{ source, root, archive, want string }{
+		{"local", "", "", "PZ_LOCAL_LOG_ROOT"},
+		{"local", "relative", "", "PZ_LOCAL_LOG_ROOT"},
+		{"local", t.TempDir(), t.TempDir(), "LOG_ARCHIVE_DIR"},
+		{"unknown", "", "", "PZ_LOG_SOURCE"},
+	} {
+		t.Run(tc.source+"/"+tc.want+"/"+tc.root, func(t *testing.T) {
+			_, err := loadWith(t, map[string]string{
+				"PZ_LOG_SOURCE": tc.source, "PZ_LOCAL_LOG_ROOT": tc.root, "LOG_ARCHIVE_DIR": tc.archive,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %s", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestLoad_OllamaIsEnabledWithoutAPIKey(t *testing.T) {
@@ -248,14 +282,15 @@ func TestLoad_ProductionRejectsRelativeDatabasePath(t *testing.T) {
 }
 
 func TestLoad_ProductionAcceptsAbsoluteDatabasePath(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "necrolog.db")
 	cfg, err := loadWith(t, map[string]string{
-		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+		"ENV": "production", "DATABASE_PATH": dbPath,
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Server.DatabasePath != "/data/necrolog.db" {
-		t.Errorf("DatabasePath = %q, want /data/necrolog.db", cfg.Server.DatabasePath)
+	if cfg.Server.DatabasePath != dbPath {
+		t.Errorf("DatabasePath = %q, want %q", cfg.Server.DatabasePath, dbPath)
 	}
 }
 
@@ -274,7 +309,7 @@ func TestLoad_DevelopmentAllowsRelativeDatabasePath(t *testing.T) {
 // deletes them.
 func TestLoad_ProductionRejectsRelativeArchiveDir(t *testing.T) {
 	_, err := loadWith(t, map[string]string{
-		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+		"ENV": "production", "DATABASE_PATH": filepath.Join(t.TempDir(), "necrolog.db"),
 		"FTP_HOST": "example.com", "FTP_USER": "u", "LOG_ARCHIVE_DIR": "log-archive",
 	})
 	if err == nil || !strings.Contains(err.Error(), "LOG_ARCHIVE_DIR") {
@@ -286,7 +321,7 @@ func TestLoad_ProductionRejectsRelativeArchiveDir(t *testing.T) {
 // must not trip the absolute-path check.
 func TestLoad_ProductionAllowsDisabledArchive(t *testing.T) {
 	if _, err := loadWith(t, map[string]string{
-		"ENV": "production", "DATABASE_PATH": "/data/necrolog.db",
+		"ENV": "production", "DATABASE_PATH": filepath.Join(t.TempDir(), "necrolog.db"),
 		"FTP_HOST": "example.com", "FTP_USER": "u",
 	}); err != nil {
 		t.Fatalf("Load: %v", err)

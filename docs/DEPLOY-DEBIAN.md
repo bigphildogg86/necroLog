@@ -2,23 +2,11 @@
 
 This deployment runs necroLog in Docker while Ollama runs directly on the
 Debian host. It keeps SQLite on a persistent Docker volume, binds the dashboard
-to host loopback, and does not mount any Zomboid game or archive data.
+to host loopback, and can optionally mount the live Zomboid Logs directory
+read-only.
 
 It does not expose Ollama, RCON, Prometheus, the native metrics endpoint, or
 the existing exporter publicly.
-
-## Current limitation
-
-Local-filesystem ingestion is a later milestone, so this deployment deliberately
-does not give the container access to the live deployment, save data, or archive.
-When that feature is implemented, mount only the required log directories
-read-only. Player and event history currently comes from the existing FTP/SFTP
-source. Without FTP/SFTP configuration, necroLog starts and Ollama is available,
-but the database has no players to select in the obituary preview.
-
-Do not point the current `LOG_ARCHIVE_DIR` setting at the external archive. That
-setting is a writable output directory for necroLog's FTP/SFTP archiver; leave
-it empty when the existing external archive is authoritative.
 
 ## 1. Prepare Ollama for private Docker access
 
@@ -113,7 +101,44 @@ OBITUARY_MAX_TOKENS=512
 
 If you already have an SFTP or FTP endpoint for the Zomboid logs, configure
 the corresponding `FTP_*`, `PZ_LOG_DIR`, and `PZ_LOG_TZ` values. Leave
-`FTP_HOST` empty to run without ingestion for now.
+`FTP_HOST` empty to run without remote ingestion.
+
+### Read live logs from the Docker host
+
+Add the path and world identity to necroLog's `.env`. Use the Zomboid server's
+actual log time zone.
+
+```dotenv
+PZ_LOG_HOST_DIR=/home/phil/docker/zomboid-server-docker/zomboid-data/Logs
+PZ_WORLD_ID=rosewood-42
+PZ_WORLD_NAME=Rosewood Build 42
+PZ_LOG_TZ=America/New_York
+LOG_ARCHIVE_DIR=
+```
+
+Use both Compose files when starting or updating necroLog.
+
+```bash
+docker compose -f compose.debian.yml -f compose.debian.local-logs.yml config --quiet
+docker compose -f compose.debian.yml -f compose.debian.local-logs.yml up -d --build
+```
+
+The override enables local input and mounts only the specified log directory
+at `/pz-logs` with a read-only bind. The directory must already exist and be
+readable by the container. Without Compose, set `PZ_LOG_SOURCE=local` and
+`PZ_LOCAL_LOG_ROOT` to the absolute path visible to the necroLog process.
+Use the base Compose file by itself for FTP/SFTP. With local logs enabled,
+include both `-f` arguments in the remaining Compose commands in this guide.
+
+On **System**, run **log-sync** and check that it reports newly ingested events.
+Run it again on the same unchanged files to verify that it reports zero new
+events. The existing filename and byte-offset checkpoint is reused. Project
+Zomboid's timestamped log filenames distinguish server startups. Reusing a
+filename for unrelated content can cause records at already-seen offsets to
+be skipped. When changing saves, select the corresponding `PZ_WORLD_ID` and
+ensure the mounted directory contains that save's logs before restarting
+necroLog. The historical archive is handled separately, so leave
+`LOG_ARCHIVE_DIR` empty in local mode.
 
 ## 3. Validate and start
 
@@ -255,4 +280,4 @@ docker compose -f compose.debian.yml down
 ```
 
 Do not add `--volumes` unless you intentionally want to delete the necroLog
-database. This milestone does not mount or modify any Zomboid data.
+database.
