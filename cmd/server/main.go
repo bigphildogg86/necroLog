@@ -167,6 +167,7 @@ func main() {
 		syncer := ingest.NewLogSyncer(
 			source, logDir, cfg.Files.TimeZone, store, cfg.Notify.IngestFailedAfter, logger,
 		)
+		syncer.VehicleHitLogs = cfg.Files.VehicleHitLogs
 		jobs.Register("log-sync", cfg.Files.SyncInterval, syncer.Sync)
 
 		// The archive shares the connection but not the schedule: it transfers

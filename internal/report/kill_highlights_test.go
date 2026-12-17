@@ -69,3 +69,56 @@ func TestKillHighlightsUseBoundedIncreasesAndOneFinalTallyPerLife(t *testing.T) 
 		t.Fatalf("missing named fallback highlight: %s", facts.Summary())
 	}
 }
+
+func TestRoadkillsRequireImpactAndEnclosingDriverSamples(t *testing.T) {
+	db, err := repository.Open(filepath.Join(t.TempDir(), "roadkills.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := repository.Migrate(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO players(world_id,id,display_name,first_seen_at,last_seen_at) VALUES ('default','sam','Sam',1,100000)"); err != nil {
+		t.Fatal(err)
+	}
+	add := func(ts int, kind, payload string) {
+		t.Helper()
+		_, err := db.Exec("INSERT INTO events(world_id,ts,kind,actor,payload,source,source_ref) VALUES ('default',?,?,'sam',?,'logs',?)", ts, kind, payload, ts)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1000, "player.zombie_kill_snapshot", `{"zombie_kills":"1","driver_sample":"driver_enter","character_name":"Bill"}`)
+	add(3000, "player.vehicle_zombie_hit", "{}")
+	add(3100, "player.vehicle_zombie_hit", "{}")
+	add(4000, "player.zombie_kill_snapshot", `{"zombie_kills":"3"}`)
+	add(5000, "player.zombie_kill_snapshot", `{"zombie_kills":"4","driver_sample":"driver_exit"}`)
+	add(6000, "player.zombie_kill_snapshot", `{"zombie_kills":"4"}`)
+	add(7000, "player.zombie_kill_snapshot", `{"zombie_kills":"4","driver_sample":"driver_enter"}`)
+	add(8000, "player.zombie_kill_snapshot", `{"zombie_kills":"5","driver_sample":"driver_exit"}`)
+	add(9000, "player.zombie_kill_snapshot", `{"zombie_kills":"5","driver_sample":"driver_enter"}`)
+	add(10000, "player.vehicle_zombie_hit", "{}")
+	add(11000, "player.disconnected", "{}")
+	add(12000, "player.zombie_kill_snapshot", `{"zombie_kills":"6","driver_sample":"driver_exit"}`)
+	collect := func(start int64) Facts {
+		t.Helper()
+		facts, err := New(db, nil, nil, nil).Collect(context.Background(), SessionRecap, "default",
+			time.UnixMilli(start), time.UnixMilli(13000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return facts
+	}
+	facts := collect(1000)
+	if facts.ZombieKills != 5 || len(facts.KillHighlights) != 1 || facts.KillHighlights[0].LikelyRoadkills != 2 {
+		t.Fatalf("total = %d, highlights = %+v", facts.ZombieKills, facts.KillHighlights)
+	}
+	if !strings.Contains(facts.Summary(), "Bill (Sam) had 2 likely roadkills") {
+		t.Fatalf("missing roadkills in fallback: %s", facts.Summary())
+	}
+	clipped := collect(2000)
+	if len(clipped.KillHighlights) != 1 || clipped.KillHighlights[0].LikelyRoadkills != 0 {
+		t.Fatalf("clipped driver stint credited: %+v", clipped.KillHighlights)
+	}
+}

@@ -28,7 +28,8 @@ type LogSyncer struct {
 	store  *Store
 	logger *slog.Logger
 
-	failAfter int
+	failAfter      int
+	VehicleHitLogs bool
 }
 
 func NewLogSyncer(
@@ -77,7 +78,7 @@ func (s *LogSyncer) sync(ctx context.Context) (int, error) {
 			return total, err
 		}
 		family, ok := logs.FamilyForFile(entry.Name)
-		if !ok {
+		if !ok || (family == logs.FamilyDebugServer && !s.VehicleHitLogs) {
 			continue // catalogued in docs/DATA-SOURCES.md, not consumed
 		}
 
@@ -217,6 +218,12 @@ func (p logProjection) applyEvent(
 	switch e.Kind {
 	case logs.KindSkillLevelChanged:
 		ref = fmt.Sprintf("skill-level:%x", sha256.Sum256([]byte(e.Line)))
+	case logs.KindVehicleZombieHit:
+		ref = fmt.Sprintf("vehicle-hit:%s:%d", id, atMs)
+	case logs.KindZombieKillSnapshot:
+		if e.Fields["driver_sample"] != "" {
+			ref = fmt.Sprintf("driver-sample:%x", sha256.Sum256([]byte(e.Line)))
+		}
 	case logs.KindZombieAttack:
 		// Rotated and staged copies may have different byte offsets.
 		ref = fmt.Sprintf("zombie-attack:%x", sha256.Sum256([]byte(e.Line)))
@@ -242,7 +249,7 @@ func (p logProjection) applyEvent(
 	if !isNew {
 		return 0, nil // already applied on an earlier run
 	}
-	if e.Kind == logs.KindZombieAttack || e.Kind == telemetry.KindWeather {
+	if e.Kind == logs.KindZombieAttack || e.Kind == logs.KindVehicleZombieHit || e.Kind == telemetry.KindWeather {
 		return 1, nil // Observations do not change player or session state.
 	}
 

@@ -30,7 +30,7 @@ func TestFamilyForFile(t *testing.T) {
 		{"2026-07-31_02-52_pvp.txt", FamilyPvP, true},
 		{"2026-07-31_02-52_connections.txt", FamilyConnections, true},
 		{"2026-07-31_02-52_cmd.txt", "", false},
-		{"2026-07-31_02-52_DebugLog-server.txt", "", false},
+		{"2026-07-31_02-52_DebugLog-server.txt", FamilyDebugServer, true},
 		{"2026-07-31_02-52_ClientActionLog.txt", "", false},
 		{"2026-07-31_02-52_chat.txt", "", false},
 		{"notalog", "", false},

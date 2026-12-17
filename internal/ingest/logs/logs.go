@@ -29,6 +29,7 @@ const (
 	FamilyPvP         Family = "pvp"
 	FamilyConnections Family = "connections"
 	FamilyNecroLog    Family = "necrolog"
+	FamilyDebugServer Family = "DebugLog-server"
 )
 
 // Event kinds produced by these parsers.
@@ -51,6 +52,7 @@ const (
 	KindCharacterCreated   = "character.created"
 	KindAccessDenied       = "access.denied"
 	KindZombieAttack       = "player.zombie_attack"
+	KindVehicleZombieHit   = "player.vehicle_zombie_hit"
 )
 
 // Position is a world coordinate triple.
@@ -143,7 +145,7 @@ func FamilyForFile(name string) (Family, bool) {
 		return "", false
 	}
 	switch f := Family(base[idx+1:]); f {
-	case FamilyUser, FamilyPerk, FamilyPvP, FamilyConnections, FamilyNecroLog:
+	case FamilyUser, FamilyPerk, FamilyPvP, FamilyConnections, FamilyNecroLog, FamilyDebugServer:
 		return f, true
 	default:
 		return "", false
@@ -167,6 +169,8 @@ func ParseLine(family Family, line string, loc *time.Location) (Event, bool) {
 		return parseZombieAttack(line, loc)
 	case FamilyNecroLog:
 		return parseNecroLogLine(line, loc)
+	case FamilyDebugServer:
+		return parseVehicleZombieHit(line, loc)
 	default:
 		// Structured connection logs duplicate the authoritative user log.
 		return Event{}, false

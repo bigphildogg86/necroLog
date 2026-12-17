@@ -173,6 +173,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
               <strong>{entry.character_name && entry.character_name !== entry.player
                 ? `${entry.character_name} (${entry.player})` : entry.player}</strong>
               {' · '}{entry.kills_observed_in_window.toLocaleString()}
+              {!!entry.likely_roadkills && <> · {entry.likely_roadkills.toLocaleString()} likely roadkill{entry.likely_roadkills === 1 ? '' : 's'} included</>}
             </li>)}
           </ul>
           <p className={shared.hint}>Counts use increases between readings inside the selected dates. The first lifetime reading is a baseline.</p>

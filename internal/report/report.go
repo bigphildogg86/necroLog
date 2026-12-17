@@ -79,6 +79,7 @@ Use only the recorded evidence. Omit unknown details, including causes of death,
 and what players did between events. A connection is not evidence of how long someone played.
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
 If zombie_kills_by_character is present, mention at least one named kill highlight with its exact recorded count.
+If an entry has likely_roadkills, describe those kills as likely roadkills and as part of its observed kill count. Never add likely roadkills to the total or count impact packets as kills or distinct zombies.
 Format a character and account together as Character Name (player). Use the account alone when the character name is absent.
 Use zombie_kills_observed_in_window for the group total. Each entry describes a separate life. These are minimum observed kills within the selected window, never lifetime totals or evidence that nobody else got kills.
 When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
@@ -195,6 +196,12 @@ func (f Facts) Summary() string {
 	for _, entry := range f.KillHighlights {
 		details = append(details, fmt.Sprintf("%s accounted for %d.", entry.survivor(), entry.Kills))
 		break
+	}
+	for _, entry := range f.KillHighlights {
+		if entry.LikelyRoadkills > 0 {
+			details = append(details, fmt.Sprintf("%s had %d likely roadkills among those observed kills.", entry.survivor(), entry.LikelyRoadkills))
+			break
+		}
 	}
 	if f.ZombieAttacks > 0 {
 		details = append(details, fmt.Sprintf("The logs record %d zombie hits on survivors.", f.ZombieAttacks))

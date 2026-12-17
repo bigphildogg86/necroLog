@@ -51,3 +51,23 @@ Point a test necroLog Log Sync at the test server's read-only Logs directory.
 After a death, compare the kill count on the game screen with the
 `v1|player_death` reading in the log and with the saved obituary. The
 `v1|ready` start marker is only a diagnostic.
+
+### Likely roadkills
+
+To enable driver-seat kill sampling, create
+`necrolog-roadkills.txt` in the dedicated server's Zomboid cache directory
+with `enabled=true` on its first line. Restart after installing the same mod
+build on the server and client. Keep `DoLuaChecksum=true`.
+
+For the Build 42 test profile, enable `Packet.VehicleHitZombie` at debug
+level using the game's server debug configuration. Enable
+`PZ_VEHICLE_HIT_LOGS=true` on the necroLog instance reading those server
+logs. The default skips debug log ingestion. The raw game debug files can
+contain IP addresses and account identifiers. Keep access to those files
+private. necroLog keeps the account and timestamp for matching.
+
+A recap credits a likely roadkill only when driver entry and exit samples
+both fall in the selected window, and only for tally increases bracketed
+by samples with a direct vehicle-zombie packet between them. The estimate is part of the regular character kill total.
+Repeated impact packets do not add to the estimate. A death, a reconnect,
+or a missing boundary can leave an incomplete drive with no estimate.

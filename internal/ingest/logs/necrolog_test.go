@@ -37,3 +37,20 @@ func TestNecroLogKeepsAccountAndCharacterNamesSeparate(t *testing.T) {
 		}
 	}
 }
+
+func TestDriverKillBoundaryAndVehicleHit(t *testing.T) {
+	boundary := "[17-12-26 15:21:11.685] v1|driver_enter|testkiller|3|Marcellus Stovall."
+	event, ok := ParseLine(FamilyNecroLog, boundary, time.UTC)
+	if !ok || event.Kind != KindZombieKillSnapshot || event.Fields["driver_sample"] != "driver_enter" ||
+		event.Fields["zombie_kills"] != "3" || event.Fields["character_name"] != "Marcellus Stovall" {
+		t.Fatalf("boundary: %+v, ok=%v", event, ok)
+	}
+	hit := `[17-12-26 15:21:14.086] DEBUG: Packet.VehicleHitZombie f:778 st:3,596,343,249 at PacketTypes$PacketType.logPacket    > guid="1234" ip="192.0.2.1" steam-id="0" role="user" username="testkiller" connection-type="UDPRakNet" { "VehicleHitZombiePacket": {} }.`
+	event, ok = ParseLine(FamilyDebugServer, hit, time.UTC)
+	if !ok || event.Kind != KindVehicleZombieHit || event.Name != "testkiller" || event.Line != "" || len(event.Fields) != 0 {
+		t.Fatalf("hit: %+v, ok=%v", event, ok)
+	}
+	if _, ok := ParseLine(FamilyDebugServer, "[17-12-26 15:21:14.086] LOG : General > player says "+hit, time.UTC); ok {
+		t.Fatal("accepted diagnostic text embedded in another log message")
+	}
+}

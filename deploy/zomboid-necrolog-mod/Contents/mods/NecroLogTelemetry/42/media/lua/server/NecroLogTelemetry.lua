@@ -4,8 +4,16 @@ local recorded = setmetatable({}, { __mode = "k" })
 local latestObservation = setmetatable({}, { __mode = "k" })
 local nextSample = 0
 local sampleIntervalMs = 30000
+local nextDriverSample = 0
+local driverVehicles = setmetatable({}, { __mode = "k" })
+local driverSampling = false
+local settings = getFileReader("necrolog-roadkills.txt", false)
+if settings then
+    driverSampling = settings:readLine() == "enabled=true"
+    settings:close()
+end
 
-local function recordKills(character, final)
+local function recordKills(character, final, driverSample)
     if recorded[character] then return end
     local name = character:getUsername()
     local kills = character:getZombieKills()
@@ -24,6 +32,9 @@ local function recordKills(character, final)
     if final then
         writeLog("necrolog", "v1|player_death|" .. observation)
         recorded[character] = true
+    elseif driverSample then
+        writeLog("necrolog", "v1|" .. driverSample .. "|" .. observation)
+        latestObservation[character] = observation
     elseif latestObservation[character] ~= observation then
         writeLog("necrolog", "v1|player_kills|" .. observation)
         latestObservation[character] = observation
@@ -32,13 +43,28 @@ end
 
 Events.OnTick.Add(function()
     local now = getTimestampMs()
-    if now < nextSample then return end
-    nextSample = now + sampleIntervalMs
+    local periodic = now >= nextSample
+    local sampleDriver = driverSampling and now >= nextDriverSample
+    if not periodic and not sampleDriver then return end
+    if periodic then nextSample = now + sampleIntervalMs end
+    if sampleDriver then nextDriverSample = now + 250 end
     local players = getOnlinePlayers()
     if not players then return end
     for index = 0, players:size() - 1 do
         local player = players:get(index)
-        if player and not player:isDead() then recordKills(player, false) end
+        if player and not player:isDead() then
+            if sampleDriver then
+                local driven = player:getVehicle()
+                if driven and driven:getDriver() ~= player then driven = nil end
+                local previous = driverVehicles[player]
+                if previous ~= driven then
+                    if previous then recordKills(player, false, "driver_exit") end
+                    if driven then recordKills(player, false, "driver_enter") end
+                    driverVehicles[player] = driven
+                end
+            end
+            if periodic then recordKills(player, false) end
+        end
     end
 end)
 

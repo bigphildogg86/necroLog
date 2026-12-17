@@ -122,7 +122,8 @@ type Files struct {
 	// host; a wrong value shifts the entire timeline without any parse error.
 	TimeZone *time.Location
 
-	SyncInterval time.Duration // <= 0 disables the scheduled sync (manual only)
+	SyncInterval   time.Duration // <= 0 disables the scheduled sync (manual only)
+	VehicleHitLogs bool          // Parse only the stock vehicle-zombie hit records in server debug logs.
 
 	// ArchiveDir is where raw log files are mirrored before the game server
 	// rotates them away. Empty disables archiving.
@@ -383,18 +384,19 @@ func Load() (*Config, error) {
 			PollInterval: dur("RCON_POLL_INTERVAL", time.Minute),
 		},
 		Files: Files{
-			Source:        strings.ToLower(str("PZ_LOG_SOURCE", "remote")),
-			LocalRoot:     str("PZ_LOCAL_LOG_ROOT", ""),
-			Protocol:      protocol,
-			Host:          str("FTP_HOST", ""),
-			Port:          num("FTP_PORT", defaultFilePort),
-			User:          str("FTP_USER", ""),
-			Pass:          str("FTP_PASS", ""),
-			TLS:           boolean("FTP_TLS", false),
-			TLSSkipVerify: boolean("FTP_TLS_SKIP_VERIFY", false),
-			LogDir:        str("PZ_LOG_DIR", "Zomboid/Logs"),
-			TimeZone:      logTZ,
-			SyncInterval:  dur("LOG_SYNC_INTERVAL", 5*time.Minute),
+			Source:         strings.ToLower(str("PZ_LOG_SOURCE", "remote")),
+			LocalRoot:      str("PZ_LOCAL_LOG_ROOT", ""),
+			Protocol:       protocol,
+			Host:           str("FTP_HOST", ""),
+			Port:           num("FTP_PORT", defaultFilePort),
+			User:           str("FTP_USER", ""),
+			Pass:           str("FTP_PASS", ""),
+			TLS:            boolean("FTP_TLS", false),
+			TLSSkipVerify:  boolean("FTP_TLS_SKIP_VERIFY", false),
+			LogDir:         str("PZ_LOG_DIR", "Zomboid/Logs"),
+			TimeZone:       logTZ,
+			SyncInterval:   dur("LOG_SYNC_INTERVAL", 5*time.Minute),
+			VehicleHitLogs: boolean("PZ_VEHICLE_HIT_LOGS", false),
 
 			ArchiveDir:            str("LOG_ARCHIVE_DIR", ""),
 			ArchiveExclude:        splitCSV(str("LOG_ARCHIVE_EXCLUDE", "DebugLog-server")),
