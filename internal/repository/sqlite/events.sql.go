@@ -12,7 +12,7 @@ import (
 
 const countEvents = `-- name: CountEvents :one
 SELECT COUNT(*) FROM events
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) CountEvents(ctx context.Context) (int64, error) {
@@ -23,7 +23,7 @@ func (q *Queries) CountEvents(ctx context.Context) (int64, error) {
 }
 
 const countEventsForWorld = `-- name: CountEventsForWorld :one
-SELECT COUNT(*) FROM events WHERE world_id = ?
+SELECT COUNT(*) FROM events WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?
 `
 
 func (q *Queries) CountEventsForWorld(ctx context.Context, worldID string) (int64, error) {
@@ -121,7 +121,7 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64
 const listEvents = `-- name: ListEvents :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY ts DESC, id DESC
 LIMIT ? OFFSET ?
 `
@@ -166,7 +166,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]Event
 const listEventsByKind = `-- name: ListEventsByKind :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND kind = ?
+WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND kind = ?
 ORDER BY ts DESC, id DESC
 LIMIT ? OFFSET ?
 `
@@ -212,7 +212,7 @@ func (q *Queries) ListEventsByKind(ctx context.Context, arg ListEventsByKindPara
 const listEventsByKindForWorld = `-- name: ListEventsByKindForWorld :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE world_id = ?1 AND kind = ?2
+WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?1 AND kind = ?2
 ORDER BY ts DESC, id DESC
 LIMIT ?4 OFFSET ?3
 `
@@ -263,7 +263,7 @@ func (q *Queries) ListEventsByKindForWorld(ctx context.Context, arg ListEventsBy
 
 const listEventsForWorld = `-- name: ListEventsForWorld :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
-FROM events WHERE world_id = ?1
+FROM events WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?1
 ORDER BY ts DESC, id DESC
 LIMIT ?3 OFFSET ?2
 `

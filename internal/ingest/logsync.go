@@ -183,7 +183,7 @@ func (s *Store) applyLogLines(
 			lineStart += int64(len(line))
 
 			e, ok := logs.ParseLine(family, string(line[:len(line)-1]), loc)
-			if !ok {
+			if !ok || s.excludedPlayers[PlayerID(e.Name)] {
 				continue
 			}
 

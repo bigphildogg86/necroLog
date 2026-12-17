@@ -66,7 +66,7 @@ func (q *Queries) CloseStaleSessions(ctx context.Context, arg CloseStaleSessions
 }
 
 const countDeaths = `-- name: CountDeaths :one
-SELECT COUNT(*) FROM deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+SELECT COUNT(*) FROM tracked_deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) CountDeaths(ctx context.Context) (int64, error) {
@@ -77,7 +77,7 @@ func (q *Queries) CountDeaths(ctx context.Context) (int64, error) {
 }
 
 const countDeathsForWorld = `-- name: CountDeathsForWorld :one
-SELECT COUNT(*) FROM deaths WHERE world_id = ?
+SELECT COUNT(*) FROM tracked_deaths WHERE world_id = ?
 `
 
 func (q *Queries) CountDeathsForWorld(ctx context.Context, worldID string) (int64, error) {
@@ -100,7 +100,7 @@ func (q *Queries) CountFailedPingsSince(ctx context.Context, ts int64) (int64, e
 }
 
 const countPlayers = `-- name: CountPlayers :one
-SELECT COUNT(*) FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+SELECT COUNT(*) FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 `
 
 func (q *Queries) CountPlayers(ctx context.Context) (int64, error) {
@@ -111,7 +111,7 @@ func (q *Queries) CountPlayers(ctx context.Context) (int64, error) {
 }
 
 const countPlayersForWorld = `-- name: CountPlayersForWorld :one
-SELECT COUNT(*) FROM players WHERE world_id = ?
+SELECT COUNT(*) FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?
 `
 
 func (q *Queries) CountPlayersForWorld(ctx context.Context, worldID string) (int64, error) {
@@ -233,7 +233,7 @@ func (q *Queries) FindDeathNear(ctx context.Context, arg FindDeathNearParams) (F
 const findPlayerByName = `-- name: FindPlayerByName :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND display_name = ? ORDER BY last_seen_at DESC LIMIT 1
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND display_name = ? ORDER BY last_seen_at DESC LIMIT 1
 `
 
 func (q *Queries) FindPlayerByName(ctx context.Context, displayName string) (Player, error) {
@@ -337,7 +337,7 @@ func (q *Queries) GetOpenSessionBefore(ctx context.Context, arg GetOpenSessionBe
 const getPlayer = `-- name: GetPlayer :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?
 `
 
 func (q *Queries) GetPlayer(ctx context.Context, id string) (Player, error) {
@@ -361,7 +361,7 @@ func (q *Queries) GetPlayer(ctx context.Context, id string) (Player, error) {
 const getPlayerForWorld = `-- name: GetPlayerForWorld :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = ?1 AND id = ?2
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?1 AND id = ?2
 `
 
 type GetPlayerForWorldParams struct {
@@ -562,8 +562,8 @@ const listDeaths = `-- name: ListDeaths :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY d.died_at DESC
@@ -639,7 +639,7 @@ const listDeathsForPlayer = `-- name: ListDeathsForPlayer :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND d.player_id = ?
 ORDER BY d.died_at DESC LIMIT ?
@@ -709,7 +709,7 @@ const listDeathsForPlayerInWorld = `-- name: ListDeathsForPlayerInWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = ?1 AND d.player_id = ?2
 ORDER BY d.died_at DESC LIMIT ?3
@@ -780,8 +780,8 @@ const listDeathsForWorld = `-- name: ListDeathsForWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = ?1
 ORDER BY d.died_at DESC
@@ -855,7 +855,7 @@ const listPlayers = `-- name: ListPlayers :many
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
 FROM players
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY online DESC, last_seen_at DESC
 LIMIT ? OFFSET ?
 `
@@ -903,7 +903,7 @@ const listPlayersForWorld = `-- name: ListPlayersForWorld :many
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
 FROM players
-WHERE world_id = ?1
+WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?1
 ORDER BY online DESC, last_seen_at DESC
 LIMIT ?3 OFFSET ?2
 `

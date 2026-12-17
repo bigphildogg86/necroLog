@@ -36,13 +36,20 @@ const (
 // atomically — a partially applied log batch would leave the checkpoint and
 // the projections disagreeing.
 type Store struct {
-	db     *sql.DB
-	q      *sqlitedb.Queries
-	outbox *notify.Outbox
+	db              *sql.DB
+	q               *sqlitedb.Queries
+	outbox          *notify.Outbox
+	excludedPlayers map[string]bool
 }
 
-func NewStore(db *sql.DB, outbox *notify.Outbox) *Store {
-	return &Store{db: db, q: sqlitedb.New(db), outbox: outbox}
+func NewStore(db *sql.DB, outbox *notify.Outbox, excludedIDs ...string) *Store {
+	excluded := make(map[string]bool, len(excludedIDs))
+	for _, id := range excludedIDs {
+		if id != "" {
+			excluded[id] = true
+		}
+	}
+	return &Store{db: db, q: sqlitedb.New(db), outbox: outbox, excludedPlayers: excluded}
 }
 
 // tx runs fn inside a transaction, rolling back on any error.

@@ -36,8 +36,8 @@ func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end t
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT d.id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.zombie_kills,d.is_pvp,
 		       CASE WHEN o.status='generated' THEN o.body ELSE '' END, COUNT(*) OVER ()
-		FROM deaths d
-		JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
+		FROM tracked_deaths d
+		JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
 		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id
 		WHERE d.world_id=? AND d.died_at>=? AND d.died_at<? AND (? OR d.historical=0)
 		ORDER BY d.died_at,d.id LIMIT ?`, world, start.UnixMilli(), end.UnixMilli(), includeArchive, obituaryDigestLimit)

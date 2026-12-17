@@ -15,6 +15,7 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
 	"github.com/Dmetrikx/necrolog/internal/notify"
+	"github.com/Dmetrikx/necrolog/internal/rcon"
 	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
@@ -435,5 +436,36 @@ func TestSync_SkillEventsOnlyOnIncrease(t *testing.T) {
 	}
 	if n := count(t, db, `SELECT COUNT(*) FROM skill_events`); n == 0 {
 		t.Error("no skill events recorded at all")
+	}
+}
+
+func TestExcludedPlayerSkippedByLiveLogsArchiveAndRCON(t *testing.T) {
+	ctx := context.Background()
+	const admin = `[16-12-26 01:38:01.000] [76561198010785339][Admin][10,20,0][Level Changed][Woodwork][2][Hours Survived: 41].` + "\n"
+	const survivor = `[16-12-26 01:39:01.000] [76561198010785340][Survivor][10,20,0][Level Changed][Woodwork][3][Hours Survived: 41].` + "\n"
+	const filename = "2026-12-16_01-37_PerkLog.txt"
+	db, syncer, outbox := testEnv(t, &fakeSource{files: map[string]string{filename: admin + survivor}})
+	syncer.store = NewStore(db, outbox, "admin")
+	if err := syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	archiveFixture(t, root, "archive/startup/"+filename, admin+survivor)
+	if err := NewArchiveImporter(root, time.UTC, syncer.store).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	poller := NewRCONPoller(nil, syncer.store, 3, syncer.logger)
+	if _, err := poller.apply(ctx, time.Now(), []rcon.Player{{Name: "ADMIN"}, {Name: "Survivor"}}, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		"SELECT COUNT(*) FROM events WHERE actor='admin'":  0,
+		"SELECT COUNT(*) FROM players WHERE id='admin'":    0,
+		"SELECT COUNT(*) FROM players WHERE id='survivor'": 2,
+		"SELECT player_count FROM server_pings":            1,
+	} {
+		if got := count(t, db, query); got != want {
+			t.Errorf("%s = %d, want %d", query, got, want)
+		}
 	}
 }

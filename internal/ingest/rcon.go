@@ -76,10 +76,16 @@ func (p *RCONPoller) apply(
 		if queryErr != nil {
 			errMsg = truncate(queryErr.Error(), 500)
 		}
+		trackedCount := 0
+		for _, player := range players {
+			if !p.store.excludedPlayers[PlayerID(player.Name)] {
+				trackedCount++
+			}
+		}
 		if err := q.InsertServerPing(ctx, sqlitedb.InsertServerPingParams{
 			Ts:          nowMs,
 			Online:      boolInt(online),
-			PlayerCount: int64(len(players)),
+			PlayerCount: int64(trackedCount),
 			LatencyMs:   sql.NullInt64{Int64: latency.Milliseconds(), Valid: online},
 			Error:       errMsg,
 		}); err != nil {
@@ -97,6 +103,9 @@ func (p *RCONPoller) apply(
 
 		seen := make(map[string]bool, len(players))
 		for _, pl := range players {
+			if p.store.excludedPlayers[PlayerID(pl.Name)] {
+				continue
+			}
 			seen[pl.Name] = true
 			n, err := p.observeOnline(ctx, q, tx, pl.Name, nowMs)
 			if err != nil {

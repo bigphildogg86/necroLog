@@ -20,7 +20,7 @@ func LogPositions(ctx context.Context, db *sql.DB, world, player string, start, 
 	rows, err := db.QueryContext(ctx, `
 		WITH candidate AS (
 			SELECT id, ts, kind, CASE WHEN json_valid(payload) THEN payload ELSE '{}' END AS point
-			FROM events
+			FROM tracked_events
 			WHERE world_id = ? AND actor = ? AND source = 'logs' AND ts > ? AND ts <= ?
 		)
 		SELECT ts, kind, json_extract(point, '$.x'), json_extract(point, '$.y'),

@@ -205,6 +205,16 @@ life boundaries. The importer deduplicates a skill change across live and
 archive copies within the same world. Check the survivor's current and past
 lives and rerun the import to confirm it adds zero new records.
 
+### Exclude administrative characters
+
+Set `PZ_EXCLUDED_PLAYERS=admin` for a deployment whose Zomboid administrator
+uses the account name `admin`. Use a comma-separated list for multiple
+accounts. Matching uses the exact account username, ignoring case. This setting
+applies to every world. Existing history is hidden from necroLog views and
+reports, and Log Sync, archive import, and RCON skip new player records for
+those accounts. Clearing the setting makes stored history visible again.
+Prometheus may still include administrators in counts supplied by the game.
+
 ### Enable world metrics
 
 Add these variables to the test instance's environment:

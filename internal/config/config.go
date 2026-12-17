@@ -60,8 +60,9 @@ type Basemap struct {
 // World is the stable identity attached to every imported fact. ID is used in
 // keys and URLs; Name is the operator-facing label.
 type World struct {
-	ID   string
-	Name string
+	ID              string
+	Name            string
+	ExcludedPlayers []string
 }
 
 // Server covers the HTTP listener, storage, and dashboard auth.
@@ -356,8 +357,9 @@ func Load() (*Config, error) {
 			PublicBaseURL:      strings.TrimRight(str("PUBLIC_BASE_URL", ""), "/"),
 		},
 		World: World{
-			ID:   str("PZ_WORLD_ID", "default"),
-			Name: str("PZ_WORLD_NAME", "Default World"),
+			ExcludedPlayers: splitCSV(str("PZ_EXCLUDED_PLAYERS", "")),
+			ID:              str("PZ_WORLD_ID", "default"),
+			Name:            str("PZ_WORLD_NAME", "Default World"),
 		},
 		MovementMap:       boolean("PZ_MOVEMENT_MAP_ENABLED", false),
 		ReportMovement:    boolean("PZ_REPORT_MOVEMENT_ENABLED", false),

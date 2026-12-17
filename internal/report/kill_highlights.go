@@ -36,36 +36,36 @@ type killLife struct {
 const killObservations = `
 	WITH deaths_in_range AS (
 		SELECT d.id, d.player_id, d.died_at, d.zombie_kills, (
-			SELECT e.id FROM events e
+			SELECT e.id FROM tracked_events e
 			WHERE e.world_id=d.world_id AND e.actor=d.player_id AND e.kind='player.died'
 			  AND e.source='logs' AND e.ts BETWEEN d.died_at-?4 AND d.died_at+?4
 			  AND CAST(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.zombie_kills') AS INTEGER)=d.zombie_kills
 			  AND NOT EXISTS (
-				SELECT 1 FROM deaths other WHERE other.world_id=d.world_id AND other.player_id=d.player_id
+				SELECT 1 FROM tracked_deaths other WHERE other.world_id=d.world_id AND other.player_id=d.player_id
 				  AND other.died_at BETWEEN e.ts-?4 AND e.ts+?4
 				  AND (ABS(other.died_at-e.ts)<ABS(d.died_at-e.ts)
 					OR (ABS(other.died_at-e.ts)=ABS(d.died_at-e.ts) AND other.id<d.id))
 			  )
 			ORDER BY e.ts, e.id LIMIT 1
 		) AS final_event_id
-		FROM deaths d WHERE d.world_id=?1 AND d.died_at BETWEEN ?2-?4 AND ?3+?4
+		FROM tracked_deaths d WHERE d.world_id=?1 AND d.died_at BETWEEN ?2-?4 AND ?3+?4
 	), observations AS (
 		SELECT e.actor, e.ts, e.id, 0 AS stage, 0 AS kills, '' AS name
-		FROM events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='character.created'
+		FROM tracked_events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='character.created'
 		  AND e.ts>=?2 AND e.ts<?3
 		UNION ALL
 		SELECT e.actor, e.ts, e.id, 1 AS stage, CAST(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.zombie_kills') AS INTEGER),
 			COALESCE(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.character_name'), '')
-		FROM events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='player.zombie_kill_snapshot'
+		FROM tracked_events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='player.zombie_kill_snapshot'
 		  AND e.ts>=?2 AND e.ts<?3
 		UNION ALL
 		SELECT d.player_id, COALESCE(e.ts, d.died_at), d.id, 2, d.zombie_kills,
 			COALESCE(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.character_name'), '')
-		FROM deaths_in_range d LEFT JOIN events e ON e.id=d.final_event_id
+		FROM deaths_in_range d LEFT JOIN tracked_events e ON e.id=d.final_event_id
 		WHERE COALESCE(e.ts,d.died_at)>=?2 AND COALESCE(e.ts,d.died_at)<?3
 	)
 	SELECT o.actor, substr(COALESCE(NULLIF(p.display_name,''),o.actor),1,80), o.stage, o.kills, substr(o.name,1,128)
-	FROM observations o LEFT JOIN players p ON p.world_id=?1 AND p.id=o.actor
+	FROM observations o LEFT JOIN tracked_players p ON p.world_id=?1 AND p.id=o.actor
 	ORDER BY o.actor, o.ts, o.stage, o.id`
 
 func (f *Facts) collectKills(ctx context.Context, tx *sql.Tx) error {

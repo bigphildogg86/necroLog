@@ -32,7 +32,7 @@ type AttackCount struct {
 func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT e.kind, substr(COALESCE(NULLIF(p.display_name, ''), e.actor, ''), 1, 80), COUNT(*) AS n
-		FROM events e LEFT JOIN players p ON p.world_id=e.world_id AND p.id=e.actor
+		FROM tracked_events e LEFT JOIN tracked_players p ON p.world_id=e.world_id AND p.id=e.actor
 		WHERE e.world_id=? AND e.ts>=? AND e.ts<? AND e.source='logs'
 		  AND e.kind IN ('player.connected','player.disconnected','player.zombie_attack','character.created')
 		GROUP BY e.kind, CASE WHEN e.kind='player.zombie_attack' THEN e.actor ELSE '' END
@@ -64,7 +64,7 @@ func (f *Facts) collectCounts(ctx context.Context, tx *sql.Tx) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM deaths WHERE world_id=? AND died_at>=? AND died_at<?`,
+	return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tracked_deaths WHERE world_id=? AND died_at>=? AND died_at<?`,
 		f.World, f.Start.UnixMilli(), f.End.UnixMilli()).Scan(&f.Deaths)
 }
 
@@ -75,14 +75,14 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 		WITH activity AS (
 			SELECT id, ts, kind, actor, payload,
 			       ROW_NUMBER() OVER (PARTITION BY kind, actor ORDER BY ts DESC, id DESC) AS recent
-			FROM events WHERE world_id=?1 AND ts>=?2 AND ts<?3 AND source='logs'
+			FROM tracked_events WHERE world_id=?1 AND ts>=?2 AND ts<?3 AND source='logs'
 			  AND kind IN ('skill.snapshot','character.created')
 		), highlights AS (
 			SELECT id, ts, kind, actor, payload, NULL AS hours, NULL AS x, NULL AS y, NULL AS z, 0 AS pvp
 			FROM activity WHERE kind='character.created' OR recent=1
 			UNION ALL
 			SELECT id, died_at, 'player.died', player_id, '', hours_alive, x, y, z, is_pvp
-			FROM deaths WHERE world_id=?1 AND died_at>=?2 AND died_at<?3
+			FROM tracked_deaths WHERE world_id=?1 AND died_at>=?2 AND died_at<?3
 		), per_survivor AS (
 			SELECT *, ROW_NUMBER() OVER (
 				PARTITION BY kind, actor
@@ -98,7 +98,7 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 		)
 		SELECT h.ts, h.kind, substr(COALESCE(NULLIF(p.display_name,''),h.actor,''),1,80),
 		       h.payload,h.hours,h.x,h.y,h.z,h.pvp,h.candidate_count
-		FROM ranked h LEFT JOIN players p ON p.world_id=?1 AND p.id=h.actor
+		FROM ranked h LEFT JOIN tracked_players p ON p.world_id=?1 AND p.id=h.actor
 		WHERE h.kind_rank <= CASE h.kind WHEN 'player.died' THEN ?4 WHEN 'skill.snapshot' THEN ?5 ELSE ?6 END
 		ORDER BY h.ts, h.kind, h.id`,
 		f.World, f.Start.UnixMilli(), f.End.UnixMilli(), deathHighlights, skillHighlights, creationHighlights)

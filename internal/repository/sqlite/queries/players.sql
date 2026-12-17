@@ -16,39 +16,39 @@ ON CONFLICT (world_id, id) DO UPDATE SET
 -- name: GetPlayer :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?;
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND id = ?;
 
 -- name: FindPlayerByName :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND display_name = ? ORDER BY last_seen_at DESC LIMIT 1;
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND display_name = ? ORDER BY last_seen_at DESC LIMIT 1;
 
 -- name: ListPlayers :many
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
 FROM players
-WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY online DESC, last_seen_at DESC
 LIMIT ? OFFSET ?;
 
 -- name: CountPlayers :one
-SELECT COUNT(*) FROM players WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
+SELECT COUNT(*) FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
 -- name: ListPlayersForWorld :many
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
 FROM players
-WHERE world_id = sqlc.arg(requested_world_id)
+WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id)
 ORDER BY online DESC, last_seen_at DESC
 LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: CountPlayersForWorld :one
-SELECT COUNT(*) FROM players WHERE world_id = ?;
+SELECT COUNT(*) FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?;
 
 -- name: GetPlayerForWorld :one
 SELECT world_id, id, display_name, steam_id, first_seen_at, last_seen_at,
        total_playtime_ms, session_count, death_count, online
-FROM players WHERE world_id = sqlc.arg(requested_world_id) AND id = sqlc.arg(id);
+FROM players WHERE id NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id) AND id = sqlc.arg(id);
 
 -- name: SetPlayerOnline :exec
 UPDATE players
@@ -178,8 +178,8 @@ WHERE deaths.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT 
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY d.died_at DESC
@@ -189,19 +189,19 @@ LIMIT ? OFFSET ?;
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND d.player_id = ?
 ORDER BY d.died_at DESC LIMIT ?;
 
 -- name: CountDeaths :one
-SELECT COUNT(*) FROM deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
+SELECT COUNT(*) FROM tracked_deaths WHERE world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
 -- name: ListDeathsForPlayerInWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = sqlc.arg(requested_world_id) AND d.player_id = sqlc.arg(player_id)
 ORDER BY d.died_at DESC LIMIT sqlc.arg(limit);
@@ -210,15 +210,15 @@ ORDER BY d.died_at DESC LIMIT sqlc.arg(limit);
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name,
        o.title AS obituary_title, o.body AS obituary
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
 WHERE d.world_id = sqlc.arg(requested_world_id)
 ORDER BY d.died_at DESC
 LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: CountDeathsForWorld :one
-SELECT COUNT(*) FROM deaths WHERE world_id = ?;
+SELECT COUNT(*) FROM tracked_deaths WHERE world_id = ?;
 
 -- name: UpsertSkillLevel :exec
 INSERT INTO skill_levels (world_id, player_id, perk, level, updated_at)

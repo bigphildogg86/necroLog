@@ -97,7 +97,7 @@ func (s *Service) collectMovement(ctx context.Context, facts Facts) *MovementEvi
 
 func (s *Service) movementPlayers(ctx context.Context, facts Facts) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT display_name FROM players
+		SELECT display_name FROM tracked_players
 		WHERE world_id = ? AND last_seen_at >= ? AND first_seen_at < ? AND display_name <> ''
 		GROUP BY display_name
 		ORDER BY MAX(last_seen_at) DESC, display_name

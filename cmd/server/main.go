@@ -131,7 +131,14 @@ func main() {
 	jobs.Register("notify-drain", cfg.Notify.DrainInterval, dispatcher.Drain)
 
 	// ── Ingest ───────────────────────────────────────────────────────────────
-	store := ingest.NewStore(db, outbox)
+	for i, name := range cfg.World.ExcludedPlayers {
+		cfg.World.ExcludedPlayers[i] = ingest.PlayerID(name)
+	}
+	if err := repository.ConfigureExcludedPlayers(context.Background(), db, cfg.World.ExcludedPlayers); err != nil {
+		slog.Error("configure excluded players", "err", err)
+		os.Exit(1)
+	}
+	store := ingest.NewStore(db, outbox, cfg.World.ExcludedPlayers...)
 
 	if cfg.RCON.Enabled() {
 		poller := ingest.NewRCONPoller(

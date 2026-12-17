@@ -21,11 +21,11 @@ func (h *DashboardHandler) Activity(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("kind")
 	rows, err := h.db.QueryContext(r.Context(), `
 		WITH activity AS (
-			SELECT id, ts, kind, actor, source FROM events
+			SELECT id, ts, kind, actor, source FROM tracked_events
 			WHERE world_id=?1 AND kind!='player.died' AND (?2='' OR kind=?2)
 			UNION ALL
 			SELECT -d.id, d.died_at, 'player.died', COALESCE(NULLIF(p.display_name,''),d.player_id), 'logs'
-			FROM deaths d LEFT JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
+			FROM tracked_deaths d LEFT JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
 			WHERE d.world_id=?1 AND ?2 IN ('','player.died')
 		), page AS (
 			SELECT * FROM activity ORDER BY ts DESC, id DESC LIMIT ?3 OFFSET ?4

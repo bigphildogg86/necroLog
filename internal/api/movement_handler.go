@@ -54,7 +54,7 @@ func (h *MovementHandler) Survivors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.db.QueryContext(r.Context(),
-		"SELECT id, display_name FROM players WHERE world_id = ? ORDER BY online DESC, last_seen_at DESC, id", world)
+		"SELECT id, display_name FROM tracked_players WHERE world_id = ? ORDER BY online DESC, last_seen_at DESC, id", world)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Survivor list is temporarily unavailable.")
 		return

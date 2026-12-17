@@ -57,6 +57,10 @@ type Event struct {
 	SourceRef string `db:"source_ref" json:"source_ref"`
 }
 
+type ExcludedPlayer struct {
+	PlayerID string `db:"player_id" json:"player_id"`
+}
+
 type IngestFile struct {
 	WorldID     string `db:"world_id" json:"world_id"`
 	Name        string `db:"name" json:"name"`
@@ -184,6 +188,58 @@ type SkillLevel struct {
 	Perk      string `db:"perk" json:"perk"`
 	Level     int64  `db:"level" json:"level"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+}
+
+type TrackedDeath struct {
+	ID          int64           `db:"id" json:"id"`
+	WorldID     string          `db:"world_id" json:"world_id"`
+	PlayerID    string          `db:"player_id" json:"player_id"`
+	DiedAt      int64           `db:"died_at" json:"died_at"`
+	Cause       string          `db:"cause" json:"cause"`
+	Killer      string          `db:"killer" json:"killer"`
+	IsPvp       int64           `db:"is_pvp" json:"is_pvp"`
+	X           sql.NullFloat64 `db:"x" json:"x"`
+	Y           sql.NullFloat64 `db:"y" json:"y"`
+	Z           sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	Historical  int64           `db:"historical" json:"historical"`
+	ZombieKills sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
+}
+
+type TrackedEvent struct {
+	ID        int64  `db:"id" json:"id"`
+	WorldID   string `db:"world_id" json:"world_id"`
+	Ts        int64  `db:"ts" json:"ts"`
+	Kind      string `db:"kind" json:"kind"`
+	Actor     string `db:"actor" json:"actor"`
+	Payload   string `db:"payload" json:"payload"`
+	Source    string `db:"source" json:"source"`
+	SourceRef string `db:"source_ref" json:"source_ref"`
+}
+
+type TrackedPlayer struct {
+	WorldID         string `db:"world_id" json:"world_id"`
+	ID              string `db:"id" json:"id"`
+	DisplayName     string `db:"display_name" json:"display_name"`
+	SteamID         string `db:"steam_id" json:"steam_id"`
+	FirstSeenAt     int64  `db:"first_seen_at" json:"first_seen_at"`
+	LastSeenAt      int64  `db:"last_seen_at" json:"last_seen_at"`
+	TotalPlaytimeMs int64  `db:"total_playtime_ms" json:"total_playtime_ms"`
+	SessionCount    int64  `db:"session_count" json:"session_count"`
+	DeathCount      int64  `db:"death_count" json:"death_count"`
+	Online          int64  `db:"online" json:"online"`
+}
+
+type TrackedSession struct {
+	ID         int64         `db:"id" json:"id"`
+	WorldID    string        `db:"world_id" json:"world_id"`
+	PlayerID   string        `db:"player_id" json:"player_id"`
+	StartedAt  int64         `db:"started_at" json:"started_at"`
+	EndedAt    sql.NullInt64 `db:"ended_at" json:"ended_at"`
+	DurationMs sql.NullInt64 `db:"duration_ms" json:"duration_ms"`
+	EndReason  string        `db:"end_reason" json:"end_reason"`
+	ArchiveLog string        `db:"archive_log" json:"archive_log"`
 }
 
 type World struct {

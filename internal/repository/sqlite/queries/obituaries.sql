@@ -67,8 +67,8 @@ UPDATE personas SET active = 1, updated_at = sqlc.arg(updated_at) WHERE id = sql
 -- the caveats in players.sql.
 SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name, p.steam_id
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
 WHERE d.historical = 0 AND d.died_at <= sqlc.arg(settled_before)
   AND d.died_at >= sqlc.arg(announce_after)
@@ -92,7 +92,7 @@ LIMIT sqlc.arg(max_rows);
 -- rewriting their status would lose that fact.
 INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
 SELECT d.world_id, d.id, 'skipped', sqlc.arg(reason), sqlc.arg(now)
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
 WHERE d.historical = 0 AND d.died_at < sqlc.arg(announce_after)
   AND (o.death_id IS NULL OR o.status = 'pending')

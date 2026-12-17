@@ -116,12 +116,12 @@ func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playe
 		WITH completed AS (
 			SELECT player_id, MAX(died_at) AS last_death, SUM(zombie_kills) AS kills,
 				COUNT(zombie_kills) AS recorded_deaths, MAX(zombie_kills) AS best_life
-			FROM deaths WHERE world_id = ?1 AND (?2 = '' OR player_id = ?2) GROUP BY player_id
+			FROM tracked_deaths WHERE world_id = ?1 AND (?2 = '' OR player_id = ?2) GROUP BY player_id
 		), snapshots AS (
 			SELECT e.actor, CAST(json_extract(e.payload, '$.zombie_kills') AS INTEGER) AS kills,
 				COALESCE(json_extract(e.payload, '$.character_name'), '') AS character_name,
 				ROW_NUMBER() OVER (PARTITION BY e.actor ORDER BY e.ts DESC, e.id DESC) AS recency
-			FROM events e
+			FROM tracked_events e
 			LEFT JOIN completed c ON c.player_id = e.actor
 			WHERE e.world_id = ?1 AND e.kind = 'player.zombie_kill_snapshot' AND (?2 = '' OR e.actor = ?2)
 				AND (c.last_death IS NULL OR e.ts > c.last_death)
@@ -129,7 +129,7 @@ func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playe
 		SELECT p.id, p.display_name, COALESCE(c.kills, 0) + COALESCE(s.kills, 0) AS total,
 			COALESCE(c.recorded_deaths, 0), s.kills,
 			MAX(COALESCE(c.best_life, 0), COALESCE(s.kills, 0)) AS best_life, COALESCE(s.character_name, '')
-		FROM players p
+		FROM tracked_players p
 		LEFT JOIN completed c ON c.player_id = p.id
 		LEFT JOIN snapshots s ON s.actor = p.id AND s.recency = 1
 		WHERE p.world_id = ?1 AND (?2 = '' OR p.id = ?2) AND (c.recorded_deaths > 0 OR s.kills IS NOT NULL)
@@ -451,7 +451,7 @@ func (h *DashboardHandler) singleDeath(w http.ResponseWriter, r *http.Request, w
 	var title, obituary sql.NullString
 	err = h.db.QueryRowContext(r.Context(), `
 		SELECT d.died_at, d.is_pvp, d.player_id, p.display_name, d.cause, d.hours_alive, d.x, d.y, d.zombie_kills, o.title, o.body
-		FROM deaths d JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
+		FROM tracked_deaths d JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
 		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id AND o.status='generated'
 		WHERE d.world_id=? AND d.id=?`, world, id).Scan(&diedAt, &pvp, &playerID, &name, &cause, &hours, &x, &y, &zombieKills, &title, &obituary)
 	if errors.Is(err, sql.ErrNoRows) {

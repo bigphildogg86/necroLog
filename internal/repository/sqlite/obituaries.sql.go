@@ -259,8 +259,8 @@ func (q *Queries) IsHistoricalDeath(ctx context.Context, id int64) (int64, error
 const listDeathsAwaitingObituary = `-- name: ListDeathsAwaitingObituary :many
 SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
        d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name, p.steam_id
-FROM deaths d
-JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+FROM tracked_deaths d
+JOIN tracked_players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
 WHERE d.historical = 0 AND d.died_at <= ?1
   AND d.died_at >= ?2
@@ -467,7 +467,7 @@ func (q *Queries) ResetObituary(ctx context.Context, deathID int64) error {
 const skipStaleDeaths = `-- name: SkipStaleDeaths :execrows
 INSERT INTO obituaries (world_id, death_id, status, last_error, created_at)
 SELECT d.world_id, d.id, 'skipped', ?1, ?2
-FROM deaths d
+FROM tracked_deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
 WHERE d.historical = 0 AND d.died_at < ?3
   AND (o.death_id IS NULL OR o.status = 'pending')
