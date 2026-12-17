@@ -11,8 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
-	"github.com/Dmetrikx/necrolog/internal/survivor"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 // Pagination bounds. Every list endpoint is paginated from day one: a year of
@@ -389,9 +389,9 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if signedInAdmin(r) {
-			life.Injuries, err=survivor.Injuries(ctx,h.db,worldID,id,life.start,life.end)
-			if err!=nil {
-				writeError(w,http.StatusInternalServerError,"could not load injury history")
+			life.Injuries, err = survivor.Injuries(ctx, h.db, worldID, id, life.start, life.end)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "could not load injury history")
 				return
 			}
 		}

@@ -127,7 +127,7 @@ func AllowGuestReads(cfg AuthConfig, store *SessionStore) func(http.Handler) htt
 			if !cfg.authenticated(r, store) {
 				r = r.WithContext(context.WithValue(r.Context(), guestRequestKey{}, true))
 			} else if cfg.Password != "" {
-				r = r.WithContext(context.WithValue(r.Context(),signedInAdminKey{},true))
+				r = r.WithContext(context.WithValue(r.Context(), signedInAdminKey{}, true))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -151,7 +151,7 @@ func RequireAuth(cfg AuthConfig, store *SessionStore) func(http.Handler) http.Ha
 				return
 			}
 			if cfg.Password != "" {
-				r = r.WithContext(context.WithValue(r.Context(),signedInAdminKey{},true))
+				r = r.WithContext(context.WithValue(r.Context(), signedInAdminKey{}, true))
 			}
 			next.ServeHTTP(w, r)
 		})

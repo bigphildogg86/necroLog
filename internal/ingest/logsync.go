@@ -17,8 +17,8 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
-	"github.com/Dmetrikx/necrolog/internal/telemetry"
 	"github.com/Dmetrikx/necrolog/internal/survivor"
+	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
 
 // LogSyncer pulls new log lines and applies them to the projections.

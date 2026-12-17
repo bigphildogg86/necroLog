@@ -40,7 +40,7 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 			Auth: cfg, Sessions: sessions, AuthHandler: api.NewAuthHandler(cfg, sessions),
 			Dashboard: dashboard, OpsHandler: &api.OpsHandler{}, Testing: &api.TestHandler{},
 			Worlds: api.NewWorldHandler(db, api.WorldFeatures{}), Personas: &api.PersonaHandler{},
-			Recap: api.NewRecapHandler(dashboard, report.New(db, nil, nil, nil), nil, nil),
+			Recap:          api.NewRecapHandler(dashboard, report.New(db, nil, nil, nil), nil, nil),
 			OllamaSettings: &api.OllamaSettingsHandler{},
 		})
 	}
@@ -71,14 +71,14 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 			t.Fatalf("guest response for %s contains private or cacheable data", path)
 		}
 	}
-	for _,path:=range []string{"/api/players/sam?life=current","/api/activity","/api/activity?kind=survivor.injuries"} {
-		if rec:=request(router,"GET",path,"",http.StatusOK); strings.Contains(rec.Body.String(),"injur") {
-			t.Fatalf("injury record leaked to guest through %s: %s",path,rec.Body)
+	for _, path := range []string{"/api/players/sam?life=current", "/api/activity", "/api/activity?kind=survivor.injuries"} {
+		if rec := request(router, "GET", path, "", http.StatusOK); strings.Contains(rec.Body.String(), "injur") {
+			t.Fatalf("injury record leaked to guest through %s: %s", path, rec.Body)
 		}
 	}
-	legacyOpen:=makeRouter(api.AuthConfig{})
-	if rec:=request(legacyOpen,"GET","/api/players/sam?life=current","",http.StatusOK); strings.Contains(rec.Body.String(),"injur") {
-		t.Fatalf("injury record leaked in the legacy open-access mode: %s",rec.Body)
+	legacyOpen := makeRouter(api.AuthConfig{})
+	if rec := request(legacyOpen, "GET", "/api/players/sam?life=current", "", http.StatusOK); strings.Contains(rec.Body.String(), "injur") {
+		t.Fatalf("injury record leaked in the legacy open-access mode: %s", rec.Body)
 	}
 	for _, route := range [][2]string{
 		{"GET", "/api/version"}, {"GET", "/api/jobs"}, {"POST", "/api/jobs/log-sync/run"},
@@ -95,11 +95,11 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 	request(legacy, "GET", "/api/activity", "", http.StatusUnauthorized)
 	login := request(router, "POST", "/api/login", `{"password":"test-password"}`, http.StatusOK)
 	session = login.Result().Cookies()[0]
-	if rec:=request(router,"GET","/api/players/sam?life=current","",http.StatusOK); !strings.Contains(rec.Body.String(),`"bleeding":3`) {
-		t.Fatalf("signed-in admin could not view injury timeline: %s",rec.Body)
+	if rec := request(router, "GET", "/api/players/sam?life=current", "", http.StatusOK); !strings.Contains(rec.Body.String(), `"bleeding":3`) {
+		t.Fatalf("signed-in admin could not view injury timeline: %s", rec.Body)
 	}
-	if rec:=request(router,"GET","/api/events?kind=survivor.injuries","",http.StatusOK); strings.Contains(rec.Body.String(),"bleeding") {
-		t.Fatalf("raw events contained private injury data: %s",rec.Body)
+	if rec := request(router, "GET", "/api/events?kind=survivor.injuries", "", http.StatusOK); strings.Contains(rec.Body.String(), "bleeding") {
+		t.Fatalf("raw events contained private injury data: %s", rec.Body)
 	}
 	admin := request(router, "GET", "/api/version", "", http.StatusOK)
 	if !strings.Contains(admin.Header().Get("Cache-Control"), "no-store") {

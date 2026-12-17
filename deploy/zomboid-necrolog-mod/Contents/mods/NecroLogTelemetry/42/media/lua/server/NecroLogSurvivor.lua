@@ -16,6 +16,8 @@ end
 if not (enabled.injuries or enabled.travel or enabled.xp or enabled.recipes
     or enabled.occupation or enabled.media) then return end
 
+print("[necroLog] optional survivor collectors enabled")
+
 local function field(value, maxBytes)
     if type(value) ~= "string" or #value > maxBytes or value:find("[%c|]") then return nil end
     local trimmed = value:match("^%s*(.-)%s*$")
