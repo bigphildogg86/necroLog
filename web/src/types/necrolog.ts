@@ -274,6 +274,8 @@ export interface WorldTelemetry {
   sample?: {
     observed_at: string
     game_time?: string
+    game_date?: string
+    days_since_apocalypse?: number
     temperature_c?: number
     rain?: number
     fog?: number

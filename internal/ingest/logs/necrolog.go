@@ -17,9 +17,14 @@ func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 	if !ok {
 		return Event{}, false
 	}
-	if weather, ok := strings.CutPrefix(body, "v1|world_weather|"); ok {
+	weather, legacy := strings.CutPrefix(body, "v1|world_weather|")
+	modernWeather, modern := strings.CutPrefix(body, "v2|world_weather|")
+	if legacy || modern {
+		if modern {
+			weather = modernWeather
+		}
 		values, terminated := strings.CutSuffix(weather, ".")
-		if _, valid := telemetry.ParseWeather(strings.Split(values, "|")); !terminated || !valid {
+		if sample, valid := telemetry.ParseWeather(strings.Split(values, "|")); !terminated || !valid || (sample.Version == 2) != modern {
 			return Event{}, false
 		}
 		return Event{Kind: telemetry.KindWeather, At: at, Line: line,

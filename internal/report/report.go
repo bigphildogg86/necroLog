@@ -24,7 +24,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 8
+	PromptVersion        = 9
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -88,7 +88,7 @@ If zombie_kills_by_character is present, mention at least one named kill highlig
 Format a character and account together as Character Name (player). Use the account alone when the character name is absent.
 Use zombie_kills_observed_in_window for the group total. Each entry describes a separate life. These are minimum observed kills within the selected window, never lifetime totals or evidence that nobody else got kills.
 When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
-World weather is one sampled observation. Keep the in-game clock separate from real time and do not describe the weather as lasting the whole report window.
+World conditions are one sampled observation. The game date and days since the apocalypse use the in-game calendar and elapsed days. Keep them separate from real dates and survivor ages. Do not describe weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
 Combat encounters are clusters of recorded zombie hits on a named survivor near the supplied coordinates. Never infer kills, weapons, injuries, causes of death, or that two survivors fought together from those clusters.
@@ -283,6 +283,9 @@ func (f Facts) Summary() string {
 		break
 	}
 	if len(details) == 0 && f.Telemetry != nil {
+		if f.Telemetry.GameDate != "" && f.Telemetry.ApocalypseDays != nil {
+			return fmt.Sprintf("At the recorded world sample, the in-game calendar showed %s, %d days since the apocalypse began.", f.Telemetry.GameDate, *f.Telemetry.ApocalypseDays)
+		}
 		if f.Telemetry.GameTime != "" {
 			return fmt.Sprintf("The in-game clock read %s at the recorded world sample.", f.Telemetry.GameTime)
 		}

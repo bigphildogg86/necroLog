@@ -205,6 +205,13 @@ life boundaries. The importer deduplicates a skill change across live and
 archive copies within the same world. Check the survivor's current and past
 lives and rerun the import to confirm it adds zero new records.
 
+World telemetry reports the in-game calendar date and whole days elapsed
+since the apocalypse when the matching Build 42 companion mod is installed.
+The game uses completed world-age days plus 30 days per sandbox month of
+`TimeSinceApo`. The first day therefore shows zero elapsed days on a
+standard start. Older world readings still show their recorded clock and
+weather fields.
+
 ### Exclude administrative characters
 
 Set `PZ_EXCLUDED_PLAYERS=admin` for a deployment whose Zomboid administrator

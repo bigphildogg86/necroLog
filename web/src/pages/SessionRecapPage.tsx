@@ -175,6 +175,8 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           <h3>Recorded world conditions</h3>
           <p>
             {[
+              result.world_telemetry.game_date && 'In-game date ' + result.world_telemetry.game_date,
+              result.world_telemetry.days_since_apocalypse !== undefined && result.world_telemetry.days_since_apocalypse + ' days since the apocalypse began',
               result.world_telemetry.game_time && `Game time ${result.world_telemetry.game_time}`,
               result.world_telemetry.temperature_c !== undefined && `${result.world_telemetry.temperature_c} °C`,
               result.world_telemetry.rain !== undefined && `Rain ${Math.round(result.world_telemetry.rain * 100)}%`,

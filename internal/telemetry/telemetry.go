@@ -16,14 +16,16 @@ import (
 const maxFileSize = 4096
 
 type Sample struct {
-	Version     int       `json:"version"`
-	World       string    `json:"world"`
-	ObservedAt  time.Time `json:"observed_at"`
-	GameTime    string    `json:"game_time,omitempty"`
-	Temperature *float64  `json:"temperature_c,omitempty"`
-	Rain        *float64  `json:"rain,omitempty"`
-	Fog         *float64  `json:"fog,omitempty"`
-	Snow        *float64  `json:"snow,omitempty"`
+	Version        int       `json:"version"`
+	World          string    `json:"world"`
+	ObservedAt     time.Time `json:"observed_at"`
+	GameTime       string    `json:"game_time,omitempty"`
+	GameDate       string    `json:"game_date,omitempty"`
+	ApocalypseDays *int      `json:"days_since_apocalypse,omitempty"`
+	Temperature    *float64  `json:"temperature_c,omitempty"`
+	Rain           *float64  `json:"rain,omitempty"`
+	Fog            *float64  `json:"fog,omitempty"`
+	Snow           *float64  `json:"snow,omitempty"`
 }
 
 type Reading struct {
@@ -100,6 +102,15 @@ func (s Sample) valid() bool {
 			return false
 		}
 	}
+	if s.GameDate != "" {
+		date, err := time.Parse(time.DateOnly, s.GameDate)
+		if err != nil || date.Format(time.DateOnly) != s.GameDate || date.Year() < 1 {
+			return false
+		}
+	}
+	if s.ApocalypseDays != nil && (*s.ApocalypseDays < 0 || *s.ApocalypseDays > 1000000) {
+		return false
+	}
 	for _, intensity := range []*float64{s.Rain, s.Fog, s.Snow} {
 		if intensity != nil && (*intensity < 0 || *intensity > 1) {
 			return false
@@ -108,5 +119,5 @@ func (s Sample) valid() bool {
 	if s.Temperature != nil && (*s.Temperature < -100 || *s.Temperature > 100) {
 		return false
 	}
-	return s.GameTime != "" || s.Temperature != nil || s.Rain != nil || s.Fog != nil || s.Snow != nil
+	return s.GameTime != "" || s.GameDate != "" || s.ApocalypseDays != nil || s.Temperature != nil || s.Rain != nil || s.Fog != nil || s.Snow != nil
 }
