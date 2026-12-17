@@ -21,6 +21,9 @@ func ParseWeather(values []string) (Sample, bool) {
 	sample := Sample{Version: 1, GameTime: values[0]}
 	fields := [4]**float64{&sample.Temperature, &sample.Rain, &sample.Fog, &sample.Snow}
 	for i, field := range fields {
+		if values[i+1] == "-" {
+			continue
+		}
 		value, err := strconv.ParseFloat(values[i+1], 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 			return Sample{}, false
