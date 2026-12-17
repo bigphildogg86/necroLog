@@ -13,6 +13,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 // Pagination bounds. Every list endpoint is paginated from day one: a year of
@@ -392,6 +393,13 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "could not load character life")
 			return
+		}
+		if signedInAdmin(r) {
+			life.Injuries, err = survivor.Injuries(ctx, h.db, worldID, id, life.start, life.end)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "could not load injury history")
+				return
+			}
 		}
 		life.DeathID, life.HoursAlive, life.Kills = deathID, hours, kills
 		selectedLife = &life

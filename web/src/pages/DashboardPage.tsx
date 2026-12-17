@@ -66,7 +66,11 @@ function WorldTelemetryCard({ worldId }: { worldId?: string }) {
     {sample && <>
       <p className={styles.hint}>{data?.status === 'stale' ? 'Stale sample' : 'Last sample'} · {new Date(sample.observed_at).toLocaleString()}</p>
       <div className={styles.actions}>
-        {sample.game_time && <span>Game time {sample.game_time}</span>}
+        {(sample.game_date || sample.game_time) && <span>
+          In-game {[sample.game_date, sample.game_time].filter(Boolean).join(' at ')}
+        </span>}
+        {sample.days_since_apocalypse !== undefined &&
+          <span>{sample.days_since_apocalypse.toLocaleString()} days since the apocalypse began</span>}
         {sample.temperature_c !== undefined && <span>{sample.temperature_c} °C</span>}
         {sample.rain !== undefined && <span>Rain {percentage(sample.rain)}</span>}
         {sample.fog !== undefined && <span>Fog {percentage(sample.fog)}</span>}

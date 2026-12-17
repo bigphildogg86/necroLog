@@ -113,12 +113,33 @@ export interface LearningProfile {
   books?: { type: string; title: string; page: number; length: number }[]
 }
 
+export interface SurvivorObservation {
+  player: string
+  observed_at: string
+  kind: string
+  mode?: 'on_foot' | 'driver' | 'passenger'
+  perk?: string
+  xp?: number
+  label?: string
+  media_id?: string
+}
+
+export interface InjuryObservation {
+  player: string
+  observed_at: string
+  bites: number
+  scratches: number
+  bleeding: number
+}
+
 export interface PlayerDetail {
   likely_roadkills?: number
   zombie_kills?: ZombieKillLeader | null
   learning?: LearningProfile
   life?: {
     death_id?: number
+    telemetry?: SurvivorObservation[]
+    injuries?: InjuryObservation[]
     skills: Skill[]
     learning?: LearningProfile
     hours_alive?: number
@@ -208,6 +229,11 @@ export interface MapLabel {
 }
 
 export interface RecapPreview {
+  skill_gains?: { player: string; skill: string; at: string; level: number; previous_level?: number }[]
+  combat_encounters?: { player: string; first_recorded_hit: string; last_recorded_hit: string; recorded_hits: number; x: number; y: number; z?: number }[]
+  combat_encounter_coverage_partial?: boolean
+  survivor_activity?: SurvivorObservation[]
+  private_injury_observations?: InjuryObservation[]
   zombie_kills_observed_in_window?: number
   zombie_kills_by_character?: { player: string; character_name?: string; kills_observed_in_window: number; likely_roadkills?: number }[]
   world_telemetry?: WorldTelemetry['sample']
@@ -250,6 +276,8 @@ export interface WorldTelemetry {
   sample?: {
     observed_at: string
     game_time?: string
+    game_date?: string
+    days_since_apocalypse?: number
     temperature_c?: number
     rain?: number
     fog?: number

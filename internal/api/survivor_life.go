@@ -5,6 +5,7 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 const currentLifeEnd int64 = 1 << 62
@@ -15,12 +16,15 @@ type lifeSkill struct {
 }
 
 type characterLife struct {
-	DeathID         *int64            `json:"death_id,omitempty"`
-	Skills          []lifeSkill       `json:"skills"`
-	Learning        *learning.Profile `json:"learning,omitempty"`
-	HoursAlive      *float64          `json:"hours_alive,omitempty"`
-	Kills           *int64            `json:"zombie_kills,omitempty"`
-	LikelyRoadkills int64             `json:"likely_roadkills"`
+	start, end      int64
+	Telemetry       []survivor.Observation `json:"telemetry,omitempty"`
+	Injuries        []survivor.Injury      `json:"injuries,omitempty"`
+	DeathID         *int64                 `json:"death_id,omitempty"`
+	Skills          []lifeSkill            `json:"skills"`
+	Learning        *learning.Profile      `json:"learning,omitempty"`
+	HoursAlive      *float64               `json:"hours_alive,omitempty"`
+	Kills           *int64                 `json:"zombie_kills,omitempty"`
+	LikelyRoadkills int64                  `json:"likely_roadkills"`
 }
 
 // Scope evidence to the same account and world, using merged deaths and any
@@ -47,8 +51,13 @@ func (h *DashboardHandler) characterLife(ctx context.Context, world, player stri
 	if err != nil {
 		return life, err
 	}
+	life.start, life.end = start, end
 	life.Learning = profile
 	life.LikelyRoadkills, err = report.PlayerRoadkills(ctx, h.db, world, player, start, end)
+	if err != nil {
+		return life, err
+	}
+	life.Telemetry, err = survivor.Observations(ctx, h.db, world, player, start, end)
 	if err != nil {
 		return life, err
 	}

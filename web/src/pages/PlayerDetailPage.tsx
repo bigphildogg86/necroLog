@@ -1,3 +1,4 @@
+import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelemetry'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
@@ -119,6 +120,9 @@ export default function PlayerDetailPage() {
           )}
         </div>
       </div>
+
+      <SurvivorObservations records={life?.telemetry} />
+      <InjuryHistory records={life?.injuries} />
 
       {killRecord && <section aria-labelledby="survivor-kills">
         <h2 id="survivor-kills" className={styles.pageTitle}>Zombie kills</h2>

@@ -17,6 +17,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
 
@@ -233,6 +234,8 @@ func (p logProjection) applyEvent(
 	case telemetry.KindWeather:
 		id = ""
 		ref = fmt.Sprintf("weather:%x", sha256.Sum256([]byte(e.Line)))
+	case survivor.KindInjury, survivor.KindTravel, survivor.KindXP, survivor.KindRecipe, survivor.KindOccupation, survivor.KindMedia:
+		ref = fmt.Sprintf("survivor:%x", sha256.Sum256([]byte(e.Line)))
 	case learning.KindReading, learning.KindTV:
 		ref = fmt.Sprintf("learning:%x", sha256.Sum256([]byte(e.Line)))
 	}

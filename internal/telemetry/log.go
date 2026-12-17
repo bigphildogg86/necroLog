@@ -15,7 +15,7 @@ const KindWeather = "world.weather"
 
 // ParseWeather converts the fixed collector fields into typed evidence.
 func ParseWeather(values []string) (Sample, bool) {
-	if len(values) != 5 {
+	if len(values) != 5 && len(values) != 7 {
 		return Sample{}, false
 	}
 	sample := Sample{Version: 1, GameTime: values[0]}
@@ -29,6 +29,20 @@ func ParseWeather(values []string) (Sample, bool) {
 			return Sample{}, false
 		}
 		*field = &value
+	}
+	if len(values) == 7 {
+		sample.Version = 2
+		if values[5] != "-" {
+			sample.GameDate = values[5]
+		}
+		if values[6] != "-" {
+			days, err := strconv.ParseUint(values[6], 10, 32)
+			if err != nil || days > 1000000 {
+				return Sample{}, false
+			}
+			n := int(days)
+			sample.ApocalypseDays = &n
+		}
 	}
 	return sample, sample.GameTime != "" && sample.valid()
 }

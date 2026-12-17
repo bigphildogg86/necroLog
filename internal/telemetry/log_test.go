@@ -52,3 +52,22 @@ func TestParseWeatherRejectsInvalidValues(t *testing.T) {
 		}
 	}
 }
+
+func TestWorldCalendarLogCompatibility(t *testing.T) {
+	old, ok := ParseWeather([]string{"08:30", "-", "-", "-", "-"})
+	if !ok || old.Version != 1 || old.GameDate != "" || old.ApocalypseDays != nil {
+		t.Fatalf("old sample: %+v, %v", old, ok)
+	}
+	current, ok := ParseWeather([]string{"08:30", "-", "-", "-", "-", "1993-07-09", "0"})
+	if !ok || current.Version != 2 || current.GameDate != "1993-07-09" || current.ApocalypseDays == nil || *current.ApocalypseDays != 0 {
+		t.Fatalf("calendar sample: %+v, %v", current, ok)
+	}
+	for _, invalid := range [][]string{
+		{"08:30", "-", "-", "-", "-", "1993-02-30", "0"},
+		{"08:30", "-", "-", "-", "-", "1993-07-09", "-1"},
+	} {
+		if _, ok := ParseWeather(invalid); ok {
+			t.Fatalf("accepted invalid calendar %v", invalid)
+		}
+	}
+}
