@@ -220,6 +220,9 @@ func (p logProjection) applyEvent(
 		ref = fmt.Sprintf("skill-level:%x", sha256.Sum256([]byte(e.Line)))
 	case logs.KindVehicleZombieHit:
 		ref = fmt.Sprintf("vehicle-hit:%s:%d", id, atMs)
+		if e.Fields["zombie_id"] != "" {
+			ref = fmt.Sprintf("observed-vehicle-hit:%x", sha256.Sum256([]byte(e.Line)))
+		}
 	case logs.KindZombieKillSnapshot:
 		if e.Fields["driver_sample"] != "" {
 			ref = fmt.Sprintf("driver-sample:%x", sha256.Sum256([]byte(e.Line)))

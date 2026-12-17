@@ -54,3 +54,15 @@ func TestDriverKillBoundaryAndVehicleHit(t *testing.T) {
 		t.Fatal("accepted diagnostic text embedded in another log message")
 	}
 }
+
+func TestNormalModeVehicleHit(t *testing.T) {
+	line := "[17-12-26 15:21:14.086] v1|vehicle_zombie_hit|testkiller|152|-28."
+	event, ok := ParseLine(FamilyNecroLog, line, time.UTC)
+	if !ok || event.Kind != KindVehicleZombieHit || event.Name != "testkiller" ||
+		event.Fields["zombie_id"] != "152" || event.Fields["vehicle_id"] != "-28" {
+		t.Fatalf("normal mode hit: %+v, ok=%v", event, ok)
+	}
+	if _, ok := ParseLine(FamilyNecroLog, "[17-12-26 15:21:14.086] v1|vehicle_zombie_hit|testkiller|99999|0.", time.UTC); ok {
+		t.Fatal("out-of-range zombie ID accepted")
+	}
+}

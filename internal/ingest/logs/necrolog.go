@@ -25,6 +25,9 @@ func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 		return Event{Kind: telemetry.KindWeather, At: at, Line: line,
 			Fields: map[string]string{"weather": values}}, true
 	}
+	if strings.HasPrefix(body, "v1|vehicle_zombie_hit|") {
+		return parseObservedVehicleHit(body, line, at)
+	}
 	parts := zombieKillsLine.FindStringSubmatch(body)
 	if parts == nil {
 		return parseLearning(body, line, at)

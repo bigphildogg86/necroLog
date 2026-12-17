@@ -2,6 +2,7 @@ package logs
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,4 +24,22 @@ func parseVehicleZombieHit(line string, loc *time.Location) (Event, bool) {
 		return Event{}, false
 	}
 	return Event{Kind: KindVehicleZombieHit, At: at, Name: match[1]}, true
+}
+
+var observedVehicleHit = regexp.MustCompile(`^v1\|vehicle_zombie_hit\|([^|\x00-\x1f\x7f]{1,64})\|(-?[0-9]{1,5})\|(-?[0-9]{1,5})\.$`)
+
+func parseObservedVehicleHit(body, line string, at time.Time) (Event, bool) {
+	match := observedVehicleHit.FindStringSubmatch(body)
+	if match == nil {
+		return Event{}, false
+	}
+	for _, id := range match[2:] {
+		if _, err := strconv.ParseInt(id, 10, 16); err != nil {
+			return Event{}, false
+		}
+	}
+	return Event{
+		Kind: KindVehicleZombieHit, At: at, Name: match[1], Line: line,
+		Fields: map[string]string{"zombie_id": match[2], "vehicle_id": match[3]},
+	}, true
 }
