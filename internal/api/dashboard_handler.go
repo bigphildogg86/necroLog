@@ -253,32 +253,40 @@ func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit, offset := page(r)
-
-	rows, err := h.q.ListPlayersForWorld(r.Context(), sqlitedb.ListPlayersForWorldParams{
-		RequestedWorldID: worldID, Limit: limit, Offset: offset,
-	})
+	query, ok := readTableQuery(w, r, map[string][]string{
+		"survivor": {"display_name COLLATE NOCASE", "character COLLATE NOCASE"},
+		"status":   {"status_label COLLATE NOCASE"}, "playtime": {"total_playtime_ms"},
+		"sessions": {"session_count"}, "deaths": {"death_count"}, "last-seen": {"last_seen_at"},
+	}, "online DESC, last_seen_at DESC, id ASC", "id ASC")
+	if !ok {
+		return
+	}
+	records := `WITH records AS (
+		SELECT p.*, CASE WHEN :historical THEN 'Historical' WHEN p.online=1 THEN 'online' ELSE 'offline' END AS status_label,
+			` + repository.CharacterNameExpression("p.world_id", "p.id", ":now", ":now") + ` AS character
+		FROM tracked_players p WHERE p.world_id=:world
+	)`
+	args := []any{sql.Named("world", worldID), sql.Named("historical", worldID != h.activeWorldID), sql.Named("now", time.Now().UnixMilli())}
+	items := make([]map[string]any, 0)
+	total, err := query.read(r.Context(), h.db, records,
+		searchableSurvivor("display_name")+`||' '||status_label||' '||session_count||' '||death_count||' '||
+			total_playtime_ms||' '||COALESCE(datetime(last_seen_at/1000,'unixepoch'),'')`,
+		`world_id,id,display_name,steam_id,first_seen_at,last_seen_at,total_playtime_ms,session_count,death_count,online,
+			COALESCE(character,'')`, args, func(rows *sql.Rows) error {
+			var p sqlitedb.Player
+			var character string
+			if err := rows.Scan(&p.WorldID, &p.ID, &p.DisplayName, &p.SteamID, &p.FirstSeenAt, &p.LastSeenAt,
+				&p.TotalPlaytimeMs, &p.SessionCount, &p.DeathCount, &p.Online, &character); err != nil {
+				return err
+			}
+			item := playerJSON(p, guestRequest(r))
+			item["character_name"] = character
+			items = append(items, item)
+			return nil
+		})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	total, err := h.q.CountPlayersForWorld(r.Context(), worldID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	items := make([]map[string]any, 0, len(rows))
-	now := time.Now().UnixMilli()
-	for _, p := range rows {
-		character, err := repository.CharacterName(r.Context(), h.db, worldID, p.ID, now, now)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not load character names")
-			return
-		}
-		item := playerJSON(p, guestRequest(r))
-		item["character_name"] = character
-		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
@@ -463,36 +471,50 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 		h.singleDeath(w, r, worldID, only)
 		return
 	}
-	limit, offset := page(r)
-
-	rows, err := h.q.ListDeathsForWorld(r.Context(), sqlitedb.ListDeathsForWorldParams{
-		RequestedWorldID: worldID, Limit: limit, Offset: offset,
-	})
+	query, ok := readTableQuery(w, r, map[string][]string{
+		"survivor": {"display_name COLLATE NOCASE", "character COLLATE NOCASE"},
+		"cause":    {"cause_label COLLATE NOCASE"}, "survived": {"hours_alive"},
+		"location": {"map_x", "map_y"}, "died": {"died_at"},
+	}, "died_at DESC, id DESC", "id DESC")
+	if !ok {
+		return
+	}
+	records := `WITH records AS (
+		SELECT d.id,d.player_id,d.died_at,d.is_pvp,d.cause,d.hours_alive,d.x,d.y,d.zombie_kills,p.display_name,
+			CASE WHEN d.x IS NOT NULL AND d.y IS NOT NULL THEN ROUND(d.x) END AS map_x,
+			CASE WHEN d.x IS NOT NULL AND d.y IS NOT NULL THEN ROUND(d.y) END AS map_y,
+			CASE WHEN d.is_pvp=1 THEN 'PvP' ELSE 'Zombie' END AS cause_label, o.title, o.body,
+			` + repository.DeathCharacterNameExpression("d.world_id", "d.player_id", "d.died_at", ":tolerance") + ` AS character
+		FROM tracked_deaths d JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
+		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id AND o.status='generated'
+		WHERE d.world_id=:world
+	)`
+	args := []any{sql.Named("world", worldID), sql.Named("tolerance", ingest.DeathMergeWindow.Milliseconds())}
+	items := make([]map[string]any, 0)
+	total, err := query.read(r.Context(), h.db, records,
+		searchableSurvivor("display_name")+`||' '||cause_label||' '||COALESCE(title,'')||' '||COALESCE(body,'')||' '||
+			COALESCE(hours_alive,'')||' '||COALESCE(zombie_kills,'')||' '||
+			CASE WHEN map_x IS NOT NULL THEN printf('%d, %d',map_x,map_y) ELSE '' END||' '||COALESCE(datetime(died_at/1000,'unixepoch'),'')`,
+		`id,player_id,died_at,is_pvp,cause,hours_alive,x,y,zombie_kills,display_name,title,body,COALESCE(character,'')`,
+		args, func(rows *sql.Rows) error {
+			var id, diedAt, pvp int64
+			var player, account, cause, character string
+			var hours, x, y sql.NullFloat64
+			var kills sql.NullInt64
+			var title, body sql.NullString
+			if err := rows.Scan(&id, &player, &diedAt, &pvp, &cause, &hours, &x, &y, &kills, &account, &title, &body, &character); err != nil {
+				return err
+			}
+			item := deathJSON(id, diedAt, pvp, cause, hours, x, y, kills, title, body)
+			item["player_id"], item["display_name"], item["character_name"] = player, account, character
+			items = append(items, item)
+			return nil
+		})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	total, err := h.q.CountDeathsForWorld(r.Context(), worldID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 
-	items := make([]map[string]any, 0, len(rows))
-	for _, d := range rows {
-		item := deathJSON(
-			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills,
-			d.ObituaryTitle, d.Obituary)
-		item["player_id"] = d.PlayerID
-		item["display_name"] = d.DisplayName
-		name, err := repository.DeathCharacterName(r.Context(), h.db, worldID, d.PlayerID, d.DiedAt, ingest.DeathMergeWindow.Milliseconds())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not load character names")
-			return
-		}
-		item["character_name"] = name
-		items = append(items, item)
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 

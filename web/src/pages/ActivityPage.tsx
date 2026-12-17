@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { necrologApi } from '@/api/necrolog'
-import { useFetch } from '@/hooks/useFetch'
+import DataTable, { TablePagination, type TableColumn } from '@/components/DataTable'
+import { useTablePage } from '@/hooks/useTablePage'
 import { useWorldView } from '@/hooks/useWorldView'
 import { formatTime } from '@/lib/format'
 import { survivorName } from '@/lib/survivorName'
+import type { EventRow } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
 
 const PAGE_SIZE = 50
@@ -25,17 +27,22 @@ const eventLabels: Record<string, string> = {
   'character.created': 'Character created',
 }
 
+const columns: TableColumn<Omit<EventRow, 'payload'>>[] = [
+  { id: 'when', label: 'When', value: (e) => e.ts, className: styles.muted, cell: (e) => formatTime(e.ts) },
+  { id: 'kind', label: 'Kind', value: (e) => eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ') },
+  { id: 'survivor', label: 'Survivor', value: (e) => e.actor ? survivorName(e.actor, e.character_name) : undefined },
+  { id: 'source', label: 'Source', value: (e) => e.source, className: styles.muted },
+]
+
 export default function ActivityPage() {
   const { worldId } = useWorldView()
-  const [offset, setOffset] = useState(0)
   const [kind, setKind] = useState('')
-  const { data, loading, error } = useFetch(
-    () => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, worldId),
-    [offset, kind, worldId],
+  const { data, loading, error, offset, setOffset, controls } = useTablePage(
+    (offset, query, signal) => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, worldId, query, signal),
+    JSON.stringify([worldId, kind]),
   )
 
   const total = data?.total ?? 0
-  const shown = offset + (data?.items.length ?? 0)
 
   return (
     <div className={`${styles.page} ${styles.compact}`}>
@@ -60,51 +67,10 @@ export default function ActivityPage() {
 
       {error && <div className={styles.error}>{error}</div>}
 
-      <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Kind</th>
-              <th>Survivor</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.items.map((e) => (
-              <tr key={e.id}>
-                <td className={styles.muted}>{formatTime(e.ts)}</td>
-                <td>{eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ')}</td>
-                <td>{e.actor ? survivorName(e.actor, e.character_name) : '—'}</td>
-                <td className={styles.muted}>{e.source}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!loading && total === 0 && (
-          <div className={styles.empty}>No events yet.</div>
-        )}
-      </div>
-
-      {total > PAGE_SIZE && (
-        <div className={styles.pageHeader}>
-          <button
-            className={`${styles.button} ${styles.buttonGhost}`}
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-          >
-            ← Previous
-          </button>
-          <span className={styles.subtitle}>{offset + 1}–{shown} of {total}</span>
-          <button
-            className={`${styles.button} ${styles.buttonGhost}`}
-            disabled={shown >= total}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            Next →
-          </button>
-        </div>
-      )}
+      <DataTable label="activity" rows={data?.items} rowKey={(e) => e.id} columns={columns}
+        remote={controls} loading={loading} empty="No events yet." />
+      <TablePagination limit={PAGE_SIZE} offset={offset} count={data?.items.length ?? 0}
+        total={total} loading={loading} onChange={setOffset} />
     </div>
   )
 }

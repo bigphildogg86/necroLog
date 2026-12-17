@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { opsApi } from '@/api/ops'
 import { necrologApi } from '@/api/necrolog'
+import DataTable, { type TableColumn } from '@/components/DataTable'
 import NotificationTester from '@/components/NotificationTester'
 import OllamaSettings from '@/components/OllamaSettings'
 import PersonaEditor from '@/components/PersonaEditor'
@@ -27,36 +28,17 @@ function formatJobTime(iso?: string): string {
   return d.toLocaleString()
 }
 
-function JobRow({ job, onRun }: { job: JobStatus; onRun: (name: string) => void }) {
-  return (
-    <tr>
-      <td>{job.name}</td>
-      <td>
-        {job.running ? (
-          <span className={`${styles.badge} ${styles.badgeInfo}`}>running</span>
-        ) : job.last_error ? (
-          <span className={`${styles.badge} ${styles.badgeError}`}>failed</span>
-        ) : job.last_started ? (
-          <span className={`${styles.badge} ${styles.badgeSuccess}`}>ok</span>
-        ) : (
-          <span className={styles.badge}>idle</span>
-        )}
-      </td>
-      <td className={styles.muted}>{job.interval ?? 'manual only'}</td>
-      <td className={styles.muted}>{formatJobTime(job.last_started)}</td>
-      <td className={styles.num}>{formatDuration(job.last_duration_ms)}</td>
-      <td className={styles.muted}>{job.last_error ?? '—'}</td>
-      <td>
-        <button
-          className={`${styles.button} ${styles.buttonGhost}`}
-          disabled={job.running}
-          onClick={() => onRun(job.name)}
-        >
-          Run now
-        </button>
-      </td>
-    </tr>
-  )
+function jobStatus(job: JobStatus) {
+  return job.running ? 'running' : job.last_error ? 'failed' : formatJobTime(job.last_started) !== 'never' ? 'ok' : 'idle'
+}
+
+const jobBadge = { running: styles.badgeInfo, failed: styles.badgeError, ok: styles.badgeSuccess, idle: '' }
+const secondsPerUnit: Record<string, number> = { h: 3600, m: 60, s: 1, ms: 1e-3, µs: 1e-6, ns: 1e-9 }
+
+function intervalSeconds(interval?: string) {
+  if (!interval) return undefined
+  return Array.from(interval.matchAll(/(\d+(?:\.\d+)?)(ms|µs|ns|h|m|s)/g))
+    .reduce((seconds, [, value, unit]) => seconds + Number(value) * secondsPerUnit[unit], 0)
 }
 
 export default function AdminPage() {
@@ -82,6 +64,22 @@ export default function AdminPage() {
       if (name === 'archive-import') reloadWorlds()
     }
   }
+
+  const columns: TableColumn<JobStatus>[] = [
+    { id: 'name', label: 'Job', value: (job) => job.name },
+    { id: 'status', label: 'Status', value: jobStatus, cell: (job) =>
+      <span className={`${styles.badge} ${jobBadge[jobStatus(job)]}`}>{jobStatus(job)}</span> },
+    { id: 'interval', label: 'Interval', value: (job) => intervalSeconds(job.interval), className: styles.muted,
+      cell: (job) => job.interval ?? 'manual only', search: (job) => job.interval ?? 'manual only' },
+    { id: 'started', label: 'Last run', value: (job) =>
+      formatJobTime(job.last_started) === 'never' ? undefined : Date.parse(job.last_started!),
+      className: styles.muted, cell: (job) => formatJobTime(job.last_started), search: (job) => formatJobTime(job.last_started) },
+    { id: 'duration', label: 'Duration', value: (job) => job.last_duration_ms, className: styles.num,
+      cell: (job) => formatDuration(job.last_duration_ms), search: (job) => formatDuration(job.last_duration_ms) },
+    { id: 'error', label: 'Last error', value: (job) => job.last_error, className: styles.muted },
+    { id: 'actions', label: 'Actions', cell: (job) => <button type="button"
+      className={`${styles.button} ${styles.buttonGhost}`} disabled={job.running} onClick={() => run(job.name)}>Run now</button> },
+  ]
 
   return (
     <div className={`${styles.page} ${styles.compact}`}>
@@ -109,29 +107,8 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Job</th>
-              <th>Status</th>
-              <th>Interval</th>
-              <th>Last run</th>
-              <th>Duration</th>
-              <th>Last error</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {jobs?.map((job) => <JobRow key={job.name} job={job} onRun={run} />)}
-          </tbody>
-        </table>
-        {!loading && jobs?.length === 0 && (
-          <div className={styles.empty}>
-            No background jobs registered. Set RCON_HOST and FTP_HOST to enable ingest.
-          </div>
-        )}
-      </div>
+      <DataTable label="background jobs" rows={jobs} rowKey={(job) => job.name}
+        columns={columns} loading={loading} empty="No background jobs registered." />
 
       <PersonaEditor onChange={() => setPersonaVersion((v) => v + 1)} />
       <OllamaSettings />
@@ -139,41 +116,16 @@ export default function AdminPage() {
 
       <div>
         <h2 className={styles.pageTitle}>Recent ingest runs</h2>
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Source</th>
-                <th>Status</th>
-                <th>Events</th>
-                <th>Started</th>
-                <th>Error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs?.map((run) => (
-                <tr key={run.id}>
-                  <td>{run.source}</td>
-                  <td>
-                    <span className={
-                      run.status === 'ok'
-                        ? `${styles.badge} ${styles.badgeSuccess}`
-                        : run.status === 'error'
-                          ? `${styles.badge} ${styles.badgeError}`
-                          : `${styles.badge} ${styles.badgeInfo}`
-                    }>
-                      {run.status}
-                    </span>
-                  </td>
-                  <td className={styles.num}>{run.events_ingested}</td>
-                  <td className={styles.muted}>{formatTime(run.started_at)}</td>
-                  <td className={styles.muted}>{run.error ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {runs?.length === 0 && <div className={styles.empty}>No ingest runs yet.</div>}
-        </div>
+        <DataTable label="recent ingest runs" rows={runs} rowKey={(run) => run.id} empty="No ingest runs yet." columns={[
+          { id: 'source', label: 'Source', value: (run) => run.source },
+          { id: 'status', label: 'Status', value: (run) => run.status, cell: (run) =>
+            <span className={`${styles.badge} ${run.status === 'ok' ? styles.badgeSuccess :
+              run.status === 'error' ? styles.badgeError : styles.badgeInfo}`}>{run.status}</span> },
+          { id: 'events', label: 'Events', value: (run) => run.events_ingested, className: styles.num },
+          { id: 'started', label: 'Started', value: (run) => run.started_at, className: styles.muted,
+            cell: (run) => formatTime(run.started_at), search: (run) => formatTime(run.started_at) },
+          { id: 'error', label: 'Error', value: (run) => run.error, className: styles.muted },
+        ]} />
       </div>
     </div>
   )

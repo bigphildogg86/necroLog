@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"net/http"
 
 	"github.com/Dmetrikx/necrolog/internal/ingest"
@@ -14,7 +15,6 @@ type activityRow struct {
 	Actor     string `json:"actor"`
 	Source    string `json:"source"`
 	Character string `json:"character_name,omitempty"`
-	playerID  string
 }
 
 // Activity shows canonical death records alongside the other recorded events.
@@ -24,60 +24,49 @@ func (h *DashboardHandler) Activity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit, offset := page(r)
+	query, ok := readTableQuery(w, r, map[string][]string{
+		"when": {"ts"}, "kind": {"kind_label COLLATE NOCASE"},
+		"survivor": {"actor COLLATE NOCASE", "character COLLATE NOCASE"}, "source": {"source COLLATE NOCASE"},
+	}, "ts DESC, id DESC", "id DESC")
+	if !ok {
+		return
+	}
 	kind := r.URL.Query().Get("kind")
-	rows, err := h.db.QueryContext(r.Context(), `
+	records := `
 		WITH activity AS (
 			SELECT e.id, e.ts, e.kind, COALESCE(NULLIF(p.display_name,''),e.actor) AS actor, e.source, e.actor AS player_id
 			FROM tracked_events e LEFT JOIN tracked_players p ON p.world_id=e.world_id AND p.id=e.actor
-			WHERE e.world_id=?1 AND e.kind NOT IN ('player.died','survivor.injuries') AND (?2='' OR e.kind=?2)
+			WHERE e.world_id=:world AND e.kind NOT IN ('player.died','survivor.injuries') AND (:kind='' OR e.kind=:kind)
 			UNION ALL
 			SELECT -d.id, d.died_at, 'player.died', COALESCE(NULLIF(p.display_name,''),d.player_id), 'logs', d.player_id
 			FROM tracked_deaths d LEFT JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
-			WHERE d.world_id=?1 AND ?2 IN ('','player.died')
-		), page AS (
-			SELECT * FROM activity ORDER BY ts DESC, id DESC LIMIT ?3 OFFSET ?4
-		), counts AS (
-			SELECT COUNT(*) AS total FROM activity
-		)
-		SELECT COALESCE(id,0), COALESCE(ts,0), COALESCE(kind,''), COALESCE(actor,''), COALESCE(source,''), COALESCE(player_id,''), total
-		FROM counts LEFT JOIN page ON 1=1 ORDER BY ts DESC, id DESC`, world, kind, limit, offset)
+			WHERE d.world_id=:world AND :kind IN ('','player.died')
+		), records AS (
+			SELECT a.*, CASE a.kind
+				WHEN 'player.connected' THEN 'Connected' WHEN 'player.disconnected' THEN 'Disconnected'
+				WHEN 'player.died' THEN 'Death' WHEN 'skill.snapshot' THEN 'Skill snapshot'
+				WHEN 'character.created' THEN 'Character created'
+				ELSE replace(replace(a.kind,'.',' '),'_',' ') END AS kind_label,
+			CASE WHEN a.player_id='' THEN NULL WHEN a.kind='player.died' THEN
+				` + repository.DeathCharacterNameExpression(":world", "a.player_id", "a.ts", ":tolerance") + `
+			ELSE ` + repository.CharacterNameExpression(":world", "a.player_id", "a.ts", "a.ts") + ` END AS character
+			FROM activity a
+		)`
+	args := []any{sql.Named("world", world), sql.Named("kind", kind), sql.Named("tolerance", ingest.DeathMergeWindow.Milliseconds())}
+	items := []activityRow{}
+	total, err := query.read(r.Context(), h.db, records,
+		searchableSurvivor("actor")+`||' '||kind_label||' '||kind||' '||source||' '||COALESCE(datetime(ts/1000,'unixepoch'),'')`,
+		`id,ts,kind,actor,source,COALESCE(character,'')`, args, func(rows *sql.Rows) error {
+			var row activityRow
+			if err := rows.Scan(&row.ID, &row.Time, &row.Kind, &row.Actor, &row.Source, &row.Character); err != nil {
+				return err
+			}
+			items = append(items, row)
+			return nil
+		})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	defer rows.Close()
-	items := []activityRow{}
-	var total int64
-	for rows.Next() {
-		var row activityRow
-		if err := rows.Scan(&row.ID, &row.Time, &row.Kind, &row.Actor, &row.Source, &row.playerID, &total); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if row.ID != 0 {
-			items = append(items, row)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	rows.Close()
-	for i := range items {
-		row := &items[i]
-		if row.playerID == "" {
-			continue
-		}
-		if row.Kind == "player.died" {
-			row.Character, err = repository.DeathCharacterName(r.Context(), h.db, world, row.playerID, row.Time, ingest.DeathMergeWindow.Milliseconds())
-		} else {
-			row.Character, err = repository.CharacterName(r.Context(), h.db, world, row.playerID, row.Time, row.Time)
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not load character names")
-			return
-		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }

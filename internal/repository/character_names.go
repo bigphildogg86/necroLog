@@ -27,45 +27,55 @@ func CharacterNameForDisplay(ctx context.Context, q CharacterQueryer, world, pla
 // A range crossing a recorded life boundary is displayed at account level.
 func CharacterName(ctx context.Context, q CharacterQueryer, world, actor string, start, end int64) (string, error) {
 	var name sql.NullString
-	err := q.QueryRowContext(ctx, `
-		SELECT (
-			SELECT NULLIF(TRIM(json_extract(
-				CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.character_name')), '')
-			FROM events e
-			WHERE e.world_id=?1 AND e.actor=?2 AND e.kind='player.zombie_kill_snapshot' AND e.ts<=?4
-			  AND NOT EXISTS (
-				  SELECT 1 FROM deaths d WHERE d.world_id=e.world_id AND d.player_id=e.actor
-				    AND d.died_at BETWEEN MIN(e.ts, ?3) AND ?4
-			  )
-			  AND NOT EXISTS (
-				  SELECT 1 FROM events c WHERE c.world_id=e.world_id AND c.actor=e.actor
-				    AND c.kind='character.created' AND c.ts > MIN(e.ts, ?3) AND c.ts <= ?4
-			  )
-			ORDER BY e.ts DESC, e.id DESC LIMIT 1
-		)`, world, actor, start, end).Scan(&name)
+	err := q.QueryRowContext(ctx, "SELECT "+CharacterNameExpression("?1", "?2", "?3", "?4"), world, actor, start, end).Scan(&name)
 	return name.String, err
+}
+
+// CharacterNameExpression resolves a name for a row of a larger SQL query.
+// Its arguments must be fixed SQL expressions or parameter placeholders.
+func CharacterNameExpression(world, actor, start, end string) string {
+	return strings.NewReplacer("$world", world, "$actor", actor, "$start", start, "$end", end).Replace(`(
+			SELECT NULLIF(TRIM(json_extract(
+				CASE WHEN json_valid(sample.payload) THEN sample.payload ELSE '{}' END, '$.character_name')), '')
+			FROM events sample
+			WHERE sample.world_id=$world AND sample.actor=$actor AND sample.kind='player.zombie_kill_snapshot' AND sample.ts<=$end
+			  AND NOT EXISTS (
+				  SELECT 1 FROM deaths prior WHERE prior.world_id=sample.world_id AND prior.player_id=sample.actor
+				    AND prior.died_at BETWEEN MIN(sample.ts, $start) AND $end
+			  )
+			  AND NOT EXISTS (
+				  SELECT 1 FROM events creation WHERE creation.world_id=sample.world_id AND creation.actor=sample.actor
+				    AND creation.kind='character.created' AND creation.ts > MIN(sample.ts, $start) AND creation.ts <= $end
+			  )
+			ORDER BY sample.ts DESC, sample.id DESC LIMIT 1
+		)`)
 }
 
 // DeathCharacterName matches the final named sample to its canonical death.
 func DeathCharacterName(ctx context.Context, q CharacterQueryer, world, actor string, diedAt, tolerance int64) (string, error) {
 	var name sql.NullString
-	err := q.QueryRowContext(ctx, `
-		SELECT (
-			SELECT TRIM(json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END, '$.character_name'))
-			FROM events e
-			WHERE e.world_id=?1 AND e.actor=?2 AND e.kind='player.died' AND e.source='logs'
-			  AND e.ts BETWEEN ?3-?4 AND ?3+?4
-			  AND NULLIF(TRIM(json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END, '$.character_name')), '') IS NOT NULL
-			  AND NOT EXISTS (
-				  SELECT 1 FROM deaths d WHERE d.world_id=e.world_id AND d.player_id=e.actor
-				    AND d.died_at <> ?3 AND d.died_at BETWEEN e.ts-?4 AND e.ts+?4
-				    AND ABS(d.died_at-e.ts) <= ABS(?3-e.ts)
-			  )
-			ORDER BY ABS(e.ts-?3), e.id DESC LIMIT 1
-		)`, world, actor, diedAt, tolerance).Scan(&name)
+	err := q.QueryRowContext(ctx, "SELECT "+DeathCharacterNameExpression("?1", "?2", "?3", "?4"), world, actor, diedAt, tolerance).Scan(&name)
 	return name.String, err
 }
 
+// DeathCharacterNameExpression is the canonical-death lookup for a SQL row.
+// Its arguments must be fixed SQL expressions or parameter placeholders.
+func DeathCharacterNameExpression(world, actor, at, tolerance string) string {
+	return strings.NewReplacer("$world", world, "$actor", actor, "$at", at, "$tolerance", tolerance).Replace(`(
+		SELECT name FROM (
+			SELECT NULLIF(TRIM(json_extract(CASE WHEN json_valid(sample.payload) THEN sample.payload ELSE '{}' END, '$.character_name')), '') AS name,
+				ABS(sample.ts-$at) AS distance, sample.id AS sample_id
+			FROM events sample
+			WHERE sample.world_id=$world AND sample.actor=$actor AND sample.kind='player.died' AND sample.source='logs'
+			  AND sample.ts BETWEEN $at-$tolerance AND $at+$tolerance
+			  AND NOT EXISTS (
+				  SELECT 1 FROM deaths other WHERE other.world_id=sample.world_id AND other.player_id=sample.actor
+				    AND other.died_at <> $at AND other.died_at BETWEEN sample.ts-$tolerance AND sample.ts+$tolerance
+				    AND ABS(other.died_at-sample.ts) <= ABS($at-sample.ts)
+			  )
+		) WHERE name IS NOT NULL ORDER BY distance, sample_id DESC LIMIT 1
+	)`)
+}
 func SurvivorName(player, character string) string {
 	player, character = strings.TrimSpace(player), strings.TrimSpace(character)
 	if player == "" {

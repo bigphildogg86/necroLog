@@ -6,10 +6,12 @@ import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
 import UptimeStrip from '@/components/UptimeStrip'
 import WorldMetrics from '@/components/WorldMetrics'
+import DataTable from '@/components/DataTable'
+import { deathCause, deathDate, deathSurvived } from '@/components/DeathTableColumns'
 import { DashboardMovement } from './MovementPage'
-import { formatDuration, formatNumber, formatRelative, formatSurvival } from '@/lib/format'
+import { formatDuration, formatNumber, formatRelative } from '@/lib/format'
 import { survivorName } from '@/lib/survivorName'
-import type { Death, MetricsRange, ServerStatus } from '@/types/necrolog'
+import type { MetricsRange, ServerStatus } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
 import dashboard from './DashboardPage.module.css'
 
@@ -31,29 +33,6 @@ function StatusTile({ status }: { status: ServerStatus | null }) {
         {status?.checked_at ? `Checked ${formatRelative(status.checked_at)}` : 'No poll yet'}
       </span>
     </div>
-  )
-}
-
-function DeathRow({ death, worldId }: { death: Death; worldId?: string }) {
-  return (
-    <tr>
-      <td>
-        {death.player_id ? (
-          <Link to={worldLink(`/players/${encodeURIComponent(death.player_id)}`, worldId)}>{survivorName(death.display_name, death.character_name)}</Link>
-        ) : (
-          survivorName(death.display_name, death.character_name)
-        )}
-      </td>
-      <td>
-        {death.is_pvp ? (
-          <span className={`${styles.badge} ${styles.badgeError}`}>PvP</span>
-        ) : (
-          <span className={styles.badge}>Zombie</span>
-        )}
-      </td>
-      <td className={styles.num}>{formatSurvival(death.hours_alive)}</td>
-      <td className={styles.muted}>{formatRelative(death.died_at)}</td>
-    </tr>
   )
 }
 
@@ -186,38 +165,19 @@ export default function DashboardPage() {
             </label>
           </div>
         </div>
-        <div className={styles.tableWrap}>
-          {killLeaders.length === 0 ? (
-            <div className={styles.empty}>No zombie kill counts have been recorded in this world yet.</div>
-          ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Player</th>
-                  <th scope="col">Account lifetime</th>
-                  <th scope="col">Best single life</th>
-                  <th scope="col">Current life kills</th>
-                </tr>
-              </thead>
-              <tbody>
-                {killLeaders.map((player) => (
-                  <tr key={player.player_id}>
-                    <td>
-                      <Link to={worldLink(`/players/${encodeURIComponent(player.player_id)}`, worldId)}>
-                        {survivorName(player.display_name, player.current_character)}
-                      </Link>
-                    </td>
-                    <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
-                    <td className={styles.num}>{formatNumber(player.best_life_kills)}</td>
-                    <td className={styles.num}>
-                      {formatNumber(player.current_kills)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <DataTable label="zombie kill leaderboard" rows={killLeaders} rowKey={(p) => p.player_id}
+          empty="No zombie kill counts have been recorded in this world yet." columns={[
+            { id: 'player', label: 'Player', value: (p) => survivorName(p.display_name, p.current_character),
+              cell: (p) => <Link to={worldLink(`/players/${encodeURIComponent(p.player_id)}`, worldId)}>
+                {survivorName(p.display_name, p.current_character)}
+              </Link> },
+            { id: 'lifetime', label: 'Account lifetime', value: (p) => p.zombie_kills, className: styles.num,
+              cell: (p) => formatNumber(p.zombie_kills) },
+            { id: 'best', label: 'Best single life', value: (p) => p.best_life_kills, className: styles.num,
+              cell: (p) => formatNumber(p.best_life_kills) },
+            { id: 'current', label: 'Current life kills', value: (p) => p.current_kills, className: styles.num,
+              cell: (p) => formatNumber(p.current_kills) },
+          ]} />
       </section>}
 
       <div>
@@ -225,25 +185,15 @@ export default function DashboardPage() {
           <h2 className={styles.pageTitle}>Recent deaths</h2>
           <Link to={worldLink('/obituaries', worldId)} className={styles.subtitle}>View all →</Link>
         </div>
-        <div className={styles.tableWrap}>
-          {deaths?.items.length === 0 ? (
-            <div className={styles.empty}>No deaths recorded yet.</div>
-          ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Survivor</th>
-                  <th>Cause</th>
-                  <th>Survived</th>
-                  <th>When</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deaths?.items.map((d) => <DeathRow key={d.id} death={d} worldId={worldId} />)}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <DataTable label="recent deaths" rows={deaths?.items} rowKey={(d) => d.id} empty="No deaths recorded yet."
+          columns={[
+            { id: 'survivor', label: 'Survivor', value: (d) => survivorName(d.display_name, d.character_name),
+              cell: (d) => d.player_id
+                ? <Link to={worldLink(`/players/${encodeURIComponent(d.player_id)}`, worldId)}>{survivorName(d.display_name, d.character_name)}</Link>
+                : survivorName(d.display_name, d.character_name) },
+            deathCause, deathSurvived,
+            { ...deathDate, label: 'When', cell: (d) => formatRelative(d.died_at) },
+          ]} />
       </div>
     </div>
   )

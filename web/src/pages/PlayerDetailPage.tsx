@@ -1,4 +1,6 @@
 import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelemetry'
+import DataTable from '@/components/DataTable'
+import { deathCause, deathDate, deathLocation, deathSurvived } from '@/components/DeathTableColumns'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
@@ -157,83 +159,35 @@ export default function PlayerDetailPage() {
 
       <div>
         <h2 className={styles.pageTitle}>Deaths</h2>
-        <div className={styles.tableWrap}>
-          {deaths.length === 0 ? (
-            <div className={styles.empty}>Still alive.</div>
-          ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Died</th>
-                  <th>Cause</th>
-                  <th>Survived</th>
-                  <th>Zombie kills</th>
-                  <th>Location</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deaths.map((d) => (
-                  <tr key={d.id}>
-                    <td className={styles.muted}>
-                      <div><strong>{survivorName(player.display_name, d.character_name)}</strong></div>
-                      {formatTime(d.died_at)}
-                      {/* Prose belongs under the row, not squeezed into a
-                          column of its own. */}
-                      {d.obituary_title && (
-                        <p className={styles.proseTitle}>{d.obituary_title}</p>
-                      )}
-                      {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
-                    </td>
-                    <td>
-                      {d.is_pvp ? (
-                        <span className={`${styles.badge} ${styles.badgeError}`}>PvP</span>
-                      ) : (
-                        <span className={styles.badge}>Zombie</span>
-                      )}
-                    </td>
-                    <td className={styles.num}>{formatSurvival(d.hours_alive)}</td>
-                    <td className={styles.num}>{d.zombie_kills?.toLocaleString() ?? "—"}</td>
-                    <td className={styles.muted}>
-                      {d.x !== undefined ? `${Math.round(d.x)}, ${Math.round(d.y!)}` : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <DataTable label="survivor deaths" rows={deaths} rowKey={(d) => d.id} empty="No deaths recorded." columns={[
+          { ...deathDate, search: (d) => [formatTime(d.died_at), survivorName(player.display_name, d.character_name),
+            d.obituary_title, d.obituary].join(' '),
+            cell: (d) => <>
+              <div><strong>{survivorName(player.display_name, d.character_name)}</strong></div>
+              {formatTime(d.died_at)}
+              {d.obituary_title && <p className={styles.proseTitle}>{d.obituary_title}</p>}
+              {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
+            </> },
+          deathCause, deathSurvived,
+          { id: 'kills', label: 'Zombie kills', value: (d) => d.zombie_kills, className: styles.num,
+            cell: (d) => d.zombie_kills?.toLocaleString() ?? '—' },
+          deathLocation,
+        ]} />
       </div>
 
       <div>
         <h2 className={styles.pageTitle}>Sessions</h2>
-        <div className={styles.tableWrap}>
-          {sessions.length === 0 ? (
-            <div className={styles.empty}>No sessions recorded.</div>
-          ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Started</th>
-                  <th>Ended</th>
-                  <th>Duration</th>
-                  <th>End</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sessions.map((s, i) => (
-                  <tr key={i}>
-                    <td className={styles.muted}>{formatTime(s.started_at)}</td>
-                    <td className={styles.muted}>
-                      {s.ended_at ? formatTime(s.ended_at) : 'in progress'}
-                    </td>
-                    <td className={styles.num}>{formatDuration(s.duration_ms)}</td>
-                    <td className={styles.muted}>{s.end_reason || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <DataTable label="sessions" rows={sessions} rowKey={(s) => `${s.started_at}:${s.ended_at}`}
+          empty="No sessions recorded." columns={[
+            { id: 'started', label: 'Started', value: (s) => s.started_at, className: styles.muted,
+              cell: (s) => formatTime(s.started_at), search: (s) => formatTime(s.started_at) },
+            { id: 'ended', label: 'Ended', value: (s) => s.ended_at, className: styles.muted,
+              cell: (s) => s.ended_at ? formatTime(s.ended_at) : 'in progress',
+              search: (s) => s.ended_at ? formatTime(s.ended_at) : 'in progress' },
+            { id: 'duration', label: 'Duration', value: (s) => s.duration_ms, className: styles.num,
+              cell: (s) => formatDuration(s.duration_ms), search: (s) => formatDuration(s.duration_ms) },
+            { id: 'reason', label: 'End', value: (s) => s.end_reason || undefined, className: styles.muted },
+          ]} />
       </div>
     </div>
   )

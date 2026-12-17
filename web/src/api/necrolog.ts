@@ -1,5 +1,6 @@
 import { api } from './client'
 import { worldSearch } from '@/lib/worlds'
+import { tableParams, type TableQuery } from '@/lib/tableQuery'
 import type {
   Death, EventRow, IngestRun, Page, Player, PlayerDetail,
   MapLabel, MetricsRange, MetricsSnapshot, Movement, RecapPreview, ReportKind, SavedReport, ServerPing, ServerStatus, Stats, World, WorldTelemetry,
@@ -30,8 +31,8 @@ export const necrologApi = {
   metricsHistory: (period: MetricsRange, world?: string) =>
     api.get<MetricsSnapshot>(`/server/metrics/history${query(world, { range: period })}`),
 
-  players: (limit = 50, offset = 0, world?: string) =>
-    api.get<Page<Player>>(`/players${query(world, pageParams(limit, offset))}`),
+  players: (limit = 50, offset = 0, world?: string, table?: TableQuery, signal?: AbortSignal) =>
+    api.get<Page<Player>>(`/players${query(world, { ...pageParams(limit, offset), ...tableParams(table) })}`, signal),
   player: (id: string, world?: string, life?: string) =>
     api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world, life ? { life } : undefined)}`),
   movementSurvivors: (world: string | undefined, period: MetricsRange, end: number | undefined, signal: AbortSignal) =>
@@ -44,10 +45,12 @@ export const necrologApi = {
       range: period, ...(end !== undefined ? { end: String(end) } : {}),
     })}`, signal),
 
-  deaths: (limit = 50, offset = 0, world?: string, death?: string) =>
-    api.get<Page<Death>>(`/deaths${query(world, death ? { death } : pageParams(limit, offset))}`),
-  activity: (limit = 50, offset = 0, kind?: string, world?: string) =>
-    api.get<Page<Omit<EventRow, 'payload'>>>(`/activity${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
+  deaths: (limit = 50, offset = 0, world?: string, death?: string, table?: TableQuery, signal?: AbortSignal) =>
+    api.get<Page<Death>>(`/deaths${query(world, death ? { death } : { ...pageParams(limit, offset), ...tableParams(table) })}`, signal),
+  activity: (limit = 50, offset = 0, kind?: string, world?: string, table?: TableQuery, signal?: AbortSignal) =>
+    api.get<Page<Omit<EventRow, 'payload'>>>(`/activity${query(world, {
+      ...pageParams(limit, offset), ...(kind ? { kind } : {}), ...tableParams(table),
+    })}`, signal),
 
   ingestRuns: () => api.get<IngestRun[]>('/ingest/runs'),
 }
