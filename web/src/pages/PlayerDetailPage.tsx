@@ -43,7 +43,7 @@ export default function PlayerDetailPage() {
   if (error) return <div className={styles.page}>{back}<div className={styles.error}>{error}</div></div>
   if (!data) return null
 
-  const { player, sessions, skills, deaths, learning } = data
+  const { player, sessions, skills, deaths, learning, zombie_kills: killRecord } = data
 
   return (
     <div className={styles.page}>
@@ -93,6 +93,15 @@ export default function PlayerDetailPage() {
         </div>
       </div>
 
+      {killRecord && <section aria-labelledby="survivor-kills">
+        <h2 id="survivor-kills" className={styles.pageTitle}>Zombie kills</h2>
+        <div className={styles.card}>
+          <p>{killRecord.zombie_kills.toLocaleString()} account lifetime in this world</p>
+          <p>{killRecord.best_life_kills.toLocaleString()} best single life</p>
+          {killRecord.current_kills !== undefined && <p>{killRecord.current_kills.toLocaleString()} current character</p>}
+        </div>
+      </section>}
+
       {learning && <section aria-labelledby="learning-and-media">
         <h2 id="learning-and-media" className={styles.pageTitle}>Learning &amp; Media</h2>
         <div className={styles.card}>
@@ -121,6 +130,7 @@ export default function PlayerDetailPage() {
                   <th>Died</th>
                   <th>Cause</th>
                   <th>Survived</th>
+                  <th>Zombie kills</th>
                   <th>Location</th>
                 </tr>
               </thead>
@@ -144,6 +154,7 @@ export default function PlayerDetailPage() {
                       )}
                     </td>
                     <td className={styles.num}>{formatSurvival(d.hours_alive)}</td>
+                    <td className={styles.num}>{d.zombie_kills?.toLocaleString() ?? "—"}</td>
                     <td className={styles.muted}>
                       {d.x !== undefined ? `${Math.round(d.x)}, ${Math.round(d.y!)}` : '—'}
                     </td>

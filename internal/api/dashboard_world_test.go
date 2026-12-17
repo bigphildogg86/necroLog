@@ -134,12 +134,12 @@ func TestDashboardStatsRanksRecordedKillsWithinEachWorld(t *testing.T) {
 		want  []zombieKillLeader
 	}{
 		{"rosewood", []zombieKillLeader{
-			{PlayerID: "same", DisplayName: "Alice", ZombieKills: 12, RecordedDeaths: 2},
-			{PlayerID: "other", DisplayName: "Drew", ZombieKills: 8, RecordedDeaths: 1},
+			{PlayerID: "same", DisplayName: "Alice", ZombieKills: 12, RecordedDeaths: 2, BestLifeKills: 7},
+			{PlayerID: "other", DisplayName: "Drew", ZombieKills: 8, RecordedDeaths: 1, BestLifeKills: 8},
 			{PlayerID: "zero", DisplayName: "Bob", ZombieKills: 0, RecordedDeaths: 1},
 		}},
 		{"muldraugh", []zombieKillLeader{
-			{PlayerID: "same", DisplayName: "Different Alice", ZombieKills: 50, RecordedDeaths: 1},
+			{PlayerID: "same", DisplayName: "Different Alice", ZombieKills: 50, RecordedDeaths: 1, BestLifeKills: 50},
 		}},
 		{"riverside", []zombieKillLeader{}},
 	} {
@@ -157,6 +157,17 @@ func TestDashboardStatsRanksRecordedKillsWithinEachWorld(t *testing.T) {
 			}
 			if body.Leaders == nil || !slices.Equal(body.Leaders, tc.want) {
 				t.Fatalf("leaders = %+v, want %+v", body.Leaders, tc.want)
+			}
+			if tc.world == "rosewood" {
+				var rankings struct {
+					Best []zombieKillLeader `json:"zombie_kill_best_lives"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &rankings); err != nil {
+					t.Fatal(err)
+				}
+				if len(rankings.Best) != 3 || rankings.Best[0].PlayerID != "other" || rankings.Best[0].BestLifeKills != 8 {
+					t.Fatalf("single-life ranking = %+v", rankings.Best)
+				}
 			}
 		})
 	}

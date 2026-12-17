@@ -79,19 +79,25 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	leaders, err := h.zombieKillLeaders(r.Context(), worldID)
+	leaders, err := h.zombieKillRecords(r.Context(), worldID, "", false)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load zombie kill totals")
 		return
 	}
+	bestLives, err := h.zombieKillRecords(r.Context(), worldID, "", true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load single-life kill records")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"world_id":            worldID,
-		"zombie_kill_leaders": leaders,
-		"total_players":       stats.TotalPlayers,
-		"online_players":      stats.OnlinePlayers,
-		"total_deaths":        stats.TotalDeaths,
-		"total_sessions":      stats.TotalSessions,
-		"total_playtime_ms":   stats.TotalPlaytimeMs,
+		"world_id":               worldID,
+		"zombie_kill_leaders":    leaders,
+		"zombie_kill_best_lives": bestLives,
+		"total_players":          stats.TotalPlayers,
+		"online_players":         stats.OnlinePlayers,
+		"total_deaths":           stats.TotalDeaths,
+		"total_sessions":         stats.TotalSessions,
+		"total_playtime_ms":      stats.TotalPlaytimeMs,
 	})
 }
 
@@ -101,30 +107,32 @@ type zombieKillLeader struct {
 	ZombieKills    int64  `json:"zombie_kills"`
 	RecordedDeaths int64  `json:"recorded_deaths"`
 	CurrentKills   *int64 `json:"current_kills,omitempty"`
+	BestLifeKills  int64  `json:"best_life_kills"`
 }
 
-func (h *DashboardHandler) zombieKillLeaders(ctx context.Context, worldID string) ([]zombieKillLeader, error) {
+func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playerID string, rankByLife bool) ([]zombieKillLeader, error) {
 	rows, err := h.db.QueryContext(ctx, `
 		WITH completed AS (
 			SELECT player_id, MAX(died_at) AS last_death, SUM(zombie_kills) AS kills,
-				COUNT(zombie_kills) AS recorded_deaths
-			FROM deaths WHERE world_id = ?1 GROUP BY player_id
+				COUNT(zombie_kills) AS recorded_deaths, MAX(zombie_kills) AS best_life
+			FROM deaths WHERE world_id = ?1 AND (?2 = '' OR player_id = ?2) GROUP BY player_id
 		), snapshots AS (
 			SELECT e.actor, CAST(json_extract(e.payload, '$.zombie_kills') AS INTEGER) AS kills,
 				ROW_NUMBER() OVER (PARTITION BY e.actor ORDER BY e.ts DESC, e.id DESC) AS recency
 			FROM events e
 			LEFT JOIN completed c ON c.player_id = e.actor
-			WHERE e.world_id = ?1 AND e.kind = 'player.zombie_kill_snapshot'
+			WHERE e.world_id = ?1 AND e.kind = 'player.zombie_kill_snapshot' AND (?2 = '' OR e.actor = ?2)
 				AND (c.last_death IS NULL OR e.ts > c.last_death)
 		)
 		SELECT p.id, p.display_name, COALESCE(c.kills, 0) + COALESCE(s.kills, 0) AS total,
-			COALESCE(c.recorded_deaths, 0), s.kills
+			COALESCE(c.recorded_deaths, 0), s.kills,
+			MAX(COALESCE(c.best_life, 0), COALESCE(s.kills, 0)) AS best_life
 		FROM players p
 		LEFT JOIN completed c ON c.player_id = p.id
 		LEFT JOIN snapshots s ON s.actor = p.id AND s.recency = 1
-		WHERE p.world_id = ?1 AND (c.recorded_deaths > 0 OR s.kills IS NOT NULL)
-		ORDER BY total DESC, p.display_name COLLATE NOCASE, p.id
-		LIMIT 10`, worldID)
+		WHERE p.world_id = ?1 AND (?2 = '' OR p.id = ?2) AND (c.recorded_deaths > 0 OR s.kills IS NOT NULL)
+		ORDER BY CASE WHEN ?3 THEN best_life ELSE total END DESC, p.display_name COLLATE NOCASE, p.id
+		LIMIT 10`, worldID, playerID, rankByLife)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +141,7 @@ func (h *DashboardHandler) zombieKillLeaders(ctx context.Context, worldID string
 	leaders := make([]zombieKillLeader, 0, 10)
 	for rows.Next() {
 		var leader zombieKillLeader
-		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths, &leader.CurrentKills); err != nil {
+		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths, &leader.CurrentKills, &leader.BestLifeKills); err != nil {
 			return nil, err
 		}
 		leaders = append(leaders, leader)
@@ -326,12 +334,22 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load learning activity")
 		return
 	}
+	killRecords, err := h.zombieKillRecords(ctx, worldID, id, false)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load zombie kills for survivor")
+		return
+	}
+	var killRecord *zombieKillLeader
+	if len(killRecords) > 0 {
+		killRecord = &killRecords[0]
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"player":   playerJSON(p, guestRequest(r)),
-		"sessions": sessionItems,
-		"skills":   skillItems,
-		"deaths":   deathItems,
-		"learning": activity,
+		"zombie_kills": killRecord,
+		"player":       playerJSON(p, guestRequest(r)),
+		"sessions":     sessionItems,
+		"skills":       skillItems,
+		"deaths":       deathItems,
+		"learning":     activity,
 	})
 }
 

@@ -80,7 +80,10 @@ export default function DashboardPage() {
   const { worldId, active, historical, worldTelemetry } = useWorldView()
   const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
   const { data: stats, error: statsError } = useFetch((signal) => necrologApi.stats(worldId, signal), [worldId], 60_000)
-  const killLeaders = stats?.world_id === (worldId ?? active?.id) ? stats?.zombie_kill_leaders : undefined
+  const [killRanking, setKillRanking] = useState<'lifetime' | 'single-life'>('lifetime')
+  const killLeaders = stats?.world_id === (worldId ?? active?.id)
+    ? (killRanking === 'single-life' ? stats?.zombie_kill_best_lives : stats?.zombie_kill_leaders)
+    : undefined
   const { data: status, error: statusError } = useFetch(
     () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
     [historical, worldId],
@@ -173,7 +176,14 @@ export default function DashboardPage() {
         <div className={styles.pageHeader}>
           <div>
             <h2 className={styles.pageTitle} id="zombie-kill-leaderboard">Zombie kill leaderboard</h2>
-            <p className={styles.subtitle}>Top 10 players by total kills across current and past characters.</p>
+            <p className={styles.subtitle}>Top 10 players in this world by recorded kills.</p>
+            <label>
+              Rank by{' '}
+              <select value={killRanking} onChange={(event) => setKillRanking(event.target.value === 'single-life' ? 'single-life' : 'lifetime')}>
+                <option value="lifetime">Account lifetime</option>
+                <option value="single-life">Best single life</option>
+              </select>
+            </label>
           </div>
         </div>
         <div className={styles.tableWrap}>
@@ -184,7 +194,8 @@ export default function DashboardPage() {
               <thead>
                 <tr>
                   <th scope="col">Player</th>
-                  <th scope="col">Zombie kills</th>
+                  <th scope="col">Account lifetime</th>
+                  <th scope="col">Best single life</th>
                   <th scope="col">Current character</th>
                 </tr>
               </thead>
@@ -197,6 +208,7 @@ export default function DashboardPage() {
                       </Link>
                     </td>
                     <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
+                    <td className={styles.num}>{formatNumber(player.best_life_kills)}</td>
                     <td className={styles.num}>{formatNumber(player.current_kills)}</td>
                   </tr>
                 ))}

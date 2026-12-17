@@ -15,6 +15,7 @@ export interface Stats {
   total_sessions: number
   total_playtime_ms: number
   zombie_kill_leaders?: ZombieKillLeader[]
+  zombie_kill_best_lives?: ZombieKillLeader[]
 }
 
 export interface ZombieKillLeader {
@@ -23,6 +24,7 @@ export interface ZombieKillLeader {
   zombie_kills: number
   recorded_deaths: number
   current_kills?: number
+  best_life_kills: number
 }
 
 export interface OnlinePlayer {
@@ -105,6 +107,7 @@ export interface LearningActivity {
 }
 
 export interface PlayerDetail {
+  zombie_kills?: ZombieKillLeader | null
   learning?: {
     activity: LearningActivity
     books?: { type: string; title: string; page: number; length: number }[]
