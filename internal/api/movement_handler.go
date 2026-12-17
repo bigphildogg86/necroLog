@@ -115,6 +115,15 @@ func (h *MovementHandler) MapTile(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, tile)
 }
 
+func (h *MovementHandler) MapBasemap(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	writeJSON(w, http.StatusOK, h.pyramid.ForWorld(world))
+}
+
 func (h *MovementHandler) MapLabels(w http.ResponseWriter, r *http.Request) {
 	world, ok := h.dashboard.requestedWorld(w, r)
 	if !ok {

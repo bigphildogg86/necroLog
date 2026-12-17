@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -27,7 +28,16 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 			VALUES (4,'survivor.injuries','sam','{"bites":"1","scratches":"2","bleeding":"3"}','logs','private-injury')`,
 		`INSERT INTO server_pings(world_id,ts,online,player_count,error) VALUES ('default',1,0,0,'private-upstream-error')`,
 		`INSERT INTO reports(world_id,kind,period_end,period_start,facts_json,prompt_version,system_prompt,max_tokens,provider,model,status,body)
-		  VALUES ('default','session-recap',3,2,'private-report-facts',1,'private-system-prompt',10,'ollama','test','ready','Shared recap')`,
+		  VALUES ('default','session-recap',3,2,'{
+		   "private_injury_observations":["private-report-facts"],
+		   "combat_encounters":[
+		     {"player":"Sam (Tess)","first_recorded_hit":"2026-12-15T03:00:01Z","last_recorded_hit":"2026-12-15T03:00:09Z","recorded_hits":3,"x":100,"y":200},
+		     {"player":"Dev","recorded_hits":2},
+		     {"player":"Jo","recorded_hits":1},
+		     {"player":"Fourth","recorded_hits":1}
+		   ],
+		   "combat_encounter_coverage_partial":true
+		  }',1,'private-system-prompt',10,'ollama','test','ready','Shared recap')`,
 	} {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -70,6 +80,22 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 		if strings.Contains(rec.Body.String(), private) || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
 			t.Fatalf("guest response for %s contains private or cacheable data", path)
 		}
+	}
+	history := request(router, "GET", "/api/reports/history", "", http.StatusOK)
+	var reports []struct {
+		Encounters []report.Encounter `json:"combat_encounters"`
+		Partial    bool               `json:"combat_encounter_coverage_partial"`
+	}
+	if err := json.Unmarshal(history.Body.Bytes(), &reports); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 1 || len(reports[0].Encounters) != 3 || !reports[0].Partial {
+		t.Fatalf("unexpected recap encounter cards: %+v", reports)
+	}
+	first := reports[0].Encounters[0]
+	if first.Player != "Sam (Tess)" || first.Hits != 3 || first.X != 100 || first.Y != 200 ||
+		first.Start.IsZero() || first.End.Sub(first.Start).Seconds() != 8 {
+		t.Fatalf("incorrect public encounter: %+v", first)
 	}
 	for _, path := range []string{"/api/players/sam?life=current", "/api/activity", "/api/activity?kind=survivor.injuries"} {
 		if rec := request(router, "GET", path, "", http.StatusOK); strings.Contains(rec.Body.String(), "injur") {

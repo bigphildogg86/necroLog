@@ -231,9 +231,19 @@ export interface MapLabel {
   angle?: number
 }
 
+export interface RecapEncounter {
+  player: string
+  first_recorded_hit: string
+  last_recorded_hit: string
+  recorded_hits: number
+  x: number
+  y: number
+  z?: number
+}
+
 export interface RecapPreview {
   skill_gains?: { player: string; skill: string; at: string; level: number; previous_level?: number }[]
-  combat_encounters?: { player: string; first_recorded_hit: string; last_recorded_hit: string; recorded_hits: number; x: number; y: number; z?: number }[]
+  combat_encounters?: RecapEncounter[]
   combat_encounter_coverage_partial?: boolean
   survivor_activity?: SurvivorObservation[]
   private_injury_observations?: InjuryObservation[]
@@ -266,6 +276,8 @@ export interface RecapPreview {
 export type ReportKind = 'session-recap' | 'survivor-journal' | 'newspaper' | 'weekly-report' | 'daily-obituaries'
 
 export interface SavedReport {
+  combat_encounters?: RecapEncounter[]
+  combat_encounter_coverage_partial?: boolean
   kind: ReportKind
   start: number
   end: number

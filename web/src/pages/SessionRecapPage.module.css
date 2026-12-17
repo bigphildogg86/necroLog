@@ -20,6 +20,24 @@
 
 .routes span { display: block; }
 
+.encounters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  list-style: none;
+}
+
+.encounter {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 740px) {
   .preview { grid-template-columns: minmax(0, 1fr); }
 }

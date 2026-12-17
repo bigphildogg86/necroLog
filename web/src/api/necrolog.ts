@@ -2,7 +2,7 @@ import { api } from './client'
 import { worldSearch } from '@/lib/worlds'
 import { tableParams, type TableQuery } from '@/lib/tableQuery'
 import type {
-  Death, EventRow, IngestRun, Page, Player, PlayerDetail,
+  Basemap, Death, EventRow, IngestRun, Page, Player, PlayerDetail,
   MapLabel, MetricsRange, MetricsSnapshot, Movement, RecapPreview, ReportKind, SavedReport, ServerPing, ServerStatus, Stats, World, WorldTelemetry,
 } from '@/types/necrolog'
 
@@ -39,6 +39,7 @@ export const necrologApi = {
     api.get<{ id: string; name: string; character_name?: string }[]>(`/map/survivors${query(world, {
       range: period, ...(end !== undefined ? { end: String(end) } : {}),
     })}`, signal),
+  mapBasemap: (world: string, signal: AbortSignal) => api.get<Basemap | null>(`/map/basemap${query(world)}`, signal),
   mapLabels: (world: string, signal: AbortSignal) => api.get<MapLabel[]>(`/map/labels${query(world)}`, signal),
   movement: (id: string, period: MetricsRange, world?: string, end?: number, signal?: AbortSignal) =>
     api.get<Movement>(`/players/${encodeURIComponent(id)}/movement${query(world, {

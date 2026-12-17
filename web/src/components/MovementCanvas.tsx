@@ -30,7 +30,7 @@ export default function MovementCanvas({ trails, points, selected, livePoints, b
   livePoints: SurvivorPoint[];
   basemap?: Basemap; worldId: string;
   fog: boolean; setFog: (value: boolean) => void;
-  onSelect: (point: SurvivorPoint) => void
+  onSelect?: (point: SurvivorPoint) => void
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -197,7 +197,7 @@ export default function MovementCanvas({ trails, points, selected, livePoints, b
   function endDrag(event: PointerEvent<HTMLCanvasElement>) {
     const start = drag.current
     drag.current = undefined
-    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+    if (!onSelect || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
     const rect = event.currentTarget.getBoundingClientRect()
     let nearest: SurvivorPoint | undefined
     let distance = 12

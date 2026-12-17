@@ -3,8 +3,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
+import { Link } from 'react-router-dom'
+import { worldSearch } from '@/lib/worlds'
 import { survivorName } from '@/lib/survivorName'
-import type { RecapPreview, ReportKind } from '@/types/necrolog'
+import type { RecapEncounter, RecapPreview, ReportKind } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './SessionRecapPage.module.css'
 
@@ -15,13 +17,48 @@ const reportNames: Record<ReportKind, string> = {
 }
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+const encounterTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+
 function todayLocal() {
   const today = new Date()
   return [today.getFullYear(), today.getMonth() + 1, today.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-')
 }
 
-function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolean }) {
+function EncounterCards({ encounters, partial, mapEnabled, worldId }: {
+  encounters?: RecapEncounter[]
+  partial?: boolean
+  mapEnabled: boolean
+  worldId: string
+}) {
+  if (!encounters?.length) return null
+  return <div className={shared.stack}>
+    <h3>Recorded zombie encounters</h3>
+    <ul className={styles.encounters}>
+      {encounters.slice(0, 3).map(({ player, first_recorded_hit: start, last_recorded_hit: end, recorded_hits: hits, x, y }, i) => {
+        const first = new Date(start)
+        const last = new Date(end)
+        if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return null
+        const firstLabel = encounterTime.format(first)
+        const lastLabel = encounterTime.format(last)
+        return <li key={`${player}:${start}:${i}`} className={styles.encounter}>
+          <strong>{player}</strong>
+          <span className={shared.hint}>
+            <time dateTime={start}>{firstLabel}</time>
+            {firstLabel !== lastLabel && <> – <time dateTime={end}>{lastLabel}</time></>}
+          </span>
+          <span>{hits.toLocaleString()} recorded {hits === 1 ? 'hit' : 'hits'}</span>
+          {mapEnabled && <Link to={`/movement?${worldSearch(worldId, {
+            encounter_world: worldId, x: String(x), y: String(y),
+          })}`} aria-label={`View encounter on map for ${player} at ${firstLabel}`}>View on map</Link>}
+        </li>
+      })}
+    </ul>
+    {partial && <p className={shared.hint}>Encounter coverage is partial for this window.</p>}
+  </div>
+}
+
+function SavedReports({ worldId, canAdmin, mapEnabled }: { worldId: string; canAdmin: boolean; mapEnabled: boolean }) {
   const { data: saved, error, loading, reload } = useFetch(
     (signal) => necrologApi.savedReports(worldId, signal), [worldId],
   )
@@ -40,19 +77,22 @@ function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolea
       <p className={shared.hint}>{record.kind === 'daily-obituaries' ? 'Recorded obituaries' :
         record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
       <p className={shared.prose}>{record.body}</p>
+      {record.kind === 'session-recap' && <EncounterCards encounters={record.combat_encounters}
+        partial={record.combat_encounter_coverage_partial} mapEnabled={mapEnabled} worldId={worldId} />}
       {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>}
     </details>)}
   </section>
 }
 
 export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
-  const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
+  const { worldId, active, worlds, recapPreview, movementMap, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
   const [kind, setKind] = useState<ReportKind>('session-recap')
   const dailyObituaries = kind === 'daily-obituaries'
   const [start, setStart] = useState(todayLocal)
   const [through, setThrough] = useState('')
-  const [result, setResult] = useState<RecapPreview>()
+  const [previewResult, setResult] = useState<RecapPreview & { worldId: string }>()
+  const result = previewResult?.worldId === world?.id ? previewResult : undefined
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController>()
@@ -69,9 +109,10 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
     request.current = controller
     setLoading(true)
     try {
-      setResult(await necrologApi.recapPreview(world.id, kind, {
+      const report = await necrologApi.recapPreview(world.id, kind, {
         start_date: start, through_date: dailyObituaries ? undefined : through || undefined, time_zone: timezone,
-      }, controller.signal))
+      }, controller.signal)
+      setResult({ ...report, worldId: world.id })
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load recap preview.')
     } finally {
@@ -149,14 +190,8 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
                 ? gain.previous_level + ' → ' + gain.level : 'level ' + gain.level}
             </li>)}</ul>
         </div>}
-        {!!result.combat_encounters?.length && <div>
-          <h3>Recorded zombie encounters</h3>
-          <ul>{result.combat_encounters.map((encounter, index) =>
-            <li key={encounter.player + ':' + index}>
-              <strong>{encounter.player}</strong> · {encounter.recorded_hits} recorded hits near ({encounter.x}, {encounter.y})
-            </li>)}</ul>
-          {result.combat_encounter_coverage_partial && <p className={shared.hint}>Encounter coverage is partial for this window.</p>}
-        </div>}
+        <EncounterCards encounters={result.combat_encounters} partial={result.combat_encounter_coverage_partial}
+          mapEnabled={movementMap} worldId={result.worldId} />
         <SurvivorObservations records={result.survivor_activity} />
         <InjuryHistory records={result.private_injury_observations} />
         {result.movement && <div className={shared.stack}>
@@ -225,7 +260,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
       {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
     </header>
     {!recapPreview && !loadingWorld && <p className={shared.empty}>Reports are disabled.</p>}
-    {recapPreview && world && <SavedReports key={world.id} worldId={world.id} canAdmin={canAdmin} />}
+    {recapPreview && world && <SavedReports key={world.id} worldId={world.id} canAdmin={canAdmin} mapEnabled={movementMap} />}
     {canAdmin && recapPreview && world && <details className={shared.card}>
       <summary>Generate a report preview</summary>
       {preview}

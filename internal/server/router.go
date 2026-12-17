@@ -84,6 +84,7 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/map/tiles/{level}/{x}/{y}", d.Movement.MapTile)
 				r.Get("/map/survivors", d.Movement.Survivors)
 				r.Get("/map/labels", d.Movement.MapLabels)
+				r.Get("/map/basemap", d.Movement.MapBasemap)
 			}
 			if d.Recap != nil {
 				r.Get("/reports/history", d.Recap.Recent)

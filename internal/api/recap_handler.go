@@ -225,10 +225,29 @@ func (h *RecapHandler) Recent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load reports")
 		return
 	}
-	if guestRequest(r) {
-		for i := range records {
-			records[i].Facts = ""
-		}
+	type savedReport struct {
+		report.Record
+		Encounters []report.Encounter `json:"combat_encounters,omitempty"`
+		Partial    bool               `json:"combat_encounter_coverage_partial,omitempty"`
 	}
-	writeJSON(w, http.StatusOK, records)
+	results := make([]savedReport, 0, len(records))
+	guest := guestRequest(r)
+	for _, record := range records {
+		result := savedReport{Record: record}
+		if record.Kind == report.SessionRecap {
+			var evidence struct {
+				Encounters []report.Encounter `json:"combat_encounters"`
+				Partial    bool               `json:"combat_encounter_coverage_partial"`
+			}
+			if json.Unmarshal([]byte(record.Facts), &evidence) == nil {
+				result.Encounters = evidence.Encounters[:min(3, len(evidence.Encounters))]
+				result.Partial = evidence.Partial
+			}
+		}
+		if guest {
+			result.Facts = ""
+		}
+		results = append(results, result)
+	}
+	writeJSON(w, http.StatusOK, results)
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import MovementCanvas from '@/components/MovementCanvas'
 import { useFetch } from '@/hooks/useFetch'
@@ -225,14 +225,41 @@ function MovementControls({ worldId }: { worldId?: string }) {
   </>
 }
 
+function EncounterLocation({ worldId, x, y }: { worldId: string; x: number; y: number }) {
+  const [fog, setFog] = useState(true)
+  const { data: basemap, error } = useFetch((signal) => necrologApi.mapBasemap(worldId, signal), [worldId])
+  const map = useMemo(() => {
+    const survivor = { id: 'encounter', name: 'Encounter location', color: '#f5ab5a' }
+    const marker = { x, y, at: 0, kind: 'player.zombie_attack', survivor }
+    return { marker, points: [marker], trails: [{ logs: [marker], tracks: [], survivor }] }
+  }, [x, y])
+  return <section className={shared.stack} aria-label="Encounter location">
+    <div className={styles.mapHeader}>
+      <span>Recorded encounter · X {coordinate.format(x)} · Y {coordinate.format(y)}</span>
+      <Link to={worldLink('/movement', worldId)}>Explore survivor trails</Link>
+    </div>
+    {error && <p className={shared.hint}>Map tiles are unavailable. Showing the encounter on the world tile grid.</p>}
+    <MovementCanvas trails={map.trails} points={map.points} selected={map.marker} livePoints={[]}
+      basemap={basemap ?? undefined} worldId={worldId} fog={fog} setFog={setFog} />
+  </section>
+}
+
 export default function MovementPage() {
-  const { worldId, movementMap, loading } = useWorldView()
+  const { worldId, active, movementMap, loading } = useWorldView()
+  const [params] = useSearchParams()
+  const focusWorld = params.get('encounter_world')
+  const x = Number(params.get('x') || NaN)
+  const y = Number(params.get('y') || NaN)
+  const showEncounter = focusWorld && focusWorld === (worldId ?? active?.id) &&
+    Math.abs(x) <= 1_000_000 && Math.abs(y) <= 1_000_000
   return <div className={shared.page}>
     <header>
       <h1 className={shared.pageTitle}>Movement map</h1>
       <p className={shared.subtitle}>Explore recorded survivor locations in the selected world.</p>
     </header>
-    {movementMap ? <MovementControls worldId={worldId} /> : !loading &&
+    {movementMap ? showEncounter
+      ? <EncounterLocation key={`${focusWorld}:${x}:${y}`} worldId={focusWorld} x={x} y={y} />
+      : <MovementControls worldId={worldId} /> : !loading &&
       <p className={shared.empty}>The movement map is disabled. <Link to={worldLink('/', worldId)}>Back to dashboard</Link></p>}
   </div>
 }
