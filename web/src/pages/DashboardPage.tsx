@@ -62,7 +62,7 @@ function WorldTelemetryCard({ worldId }: { worldId?: string }) {
     <h2 className={styles.sectionTitle}>World time and weather</h2>
     {error && <p className={styles.error}>Could not load world telemetry.</p>}
     {data?.status === 'missing' && <p className={styles.muted}>No sample is available for this world.</p>}
-    {data?.status === 'invalid' && <p className={styles.warning}>The telemetry file is invalid.</p>}
+    {data?.status === 'invalid' && <p className={styles.warning}>The world telemetry reading is invalid.</p>}
     {sample && <>
       <p className={styles.hint}>{data?.status === 'stale' ? 'Stale sample' : 'Last sample'} · {new Date(sample.observed_at).toLocaleString()}</p>
       <div className={styles.actions}>

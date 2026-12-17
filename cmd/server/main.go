@@ -248,6 +248,9 @@ func main() {
 		}
 		defer worldTelemetry.Close()
 	}
+	if cfg.TelemetryFromLogs {
+		worldTelemetry = telemetry.WithLog(worldTelemetry, db, cfg.TelemetryMaxAge)
+	}
 	var reportMovement report.MovementSource
 	if cfg.ReportMovement && metrics != nil {
 		reportMovement = metrics

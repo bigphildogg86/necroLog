@@ -192,6 +192,7 @@ export interface MapLabel {
 }
 
 export interface RecapPreview {
+  world_telemetry?: WorldTelemetry['sample']
   learning_highlights?: LearningActivity[]
   facts_json: string
   status: 'ready' | 'empty' | 'unavailable'

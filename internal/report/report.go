@@ -77,6 +77,7 @@ Use only the recorded evidence. Omit unknown details, including causes of death,
 and what players did between events. A connection is not evidence of how long someone played.
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
 When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
+World weather is one sampled observation. Keep the in-game clock separate from real time and do not describe the weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 Reading counts are newly observed pages. TV exposure is estimated in-game time near playing media, without evidence of attention or a specific show.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
@@ -143,10 +144,7 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 		return Facts{}, err
 	}
 	if s.telemetry != nil {
-		reading := s.telemetry.Read(world, end)
-		if reading.Status == "ready" && !reading.Sample.ObservedAt.Before(start) && reading.Sample.ObservedAt.Before(end) {
-			facts.Telemetry = reading.Sample
-		}
+		facts.Telemetry = s.telemetry.ReadWindow(ctx, world, start, end)
 	}
 	if kind == SessionRecap && s.movement != nil {
 		facts.Movement = s.collectMovement(ctx, facts)
@@ -155,7 +153,7 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 }
 
 func (f Facts) HasActivity() bool {
-	return len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.Connections > 0 || f.Disconnections > 0 ||
+	return f.Telemetry != nil || len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.Connections > 0 || f.Disconnections > 0 ||
 		(f.Movement != nil && f.Movement.SurvivorsWithRoutes > 0)
 }
 
@@ -219,6 +217,12 @@ func (f Facts) Summary() string {
 	}
 	if creations = max(creations, f.Creations); creations > 0 {
 		details = append(details, fmt.Sprintf("Characters created: %d.", creations))
+	}
+	if len(details) == 0 && f.Telemetry != nil {
+		if f.Telemetry.GameTime != "" {
+			return fmt.Sprintf("The in-game clock read %s at the recorded world sample.", f.Telemetry.GameTime)
+		}
+		return "A world weather sample was recorded during this window."
 	}
 	if len(details) == 0 {
 		return fmt.Sprintf("The logs record %d connections and %d disconnections.", f.Connections, f.Disconnections)

@@ -9,9 +9,11 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
+	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
 
 type recapPreview struct {
+	Weather    *telemetry.Sample        `json:"world_telemetry,omitempty"`
 	Learning   []learning.Activity      `json:"learning_highlights,omitempty"`
 	Facts      string                   `json:"facts_json"`
 	Status     string                   `json:"status"`
@@ -147,7 +149,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning}
+	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning, Weather: evidence.Telemetry}
 	if kind == report.SessionRecap {
 		preview.DeathCount = evidence.Deaths
 		for _, event := range evidence.Events {

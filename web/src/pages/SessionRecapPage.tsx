@@ -152,6 +152,19 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           </ul>}
           {result.movement.partial_coverage && <p className={shared.hint}>Movement coverage is partial for this window.</p>}
         </div>}
+        {result.world_telemetry && <div>
+          <h3>Recorded world conditions</h3>
+          <p>
+            {[
+              result.world_telemetry.game_time && `Game time ${result.world_telemetry.game_time}`,
+              result.world_telemetry.temperature_c !== undefined && `${result.world_telemetry.temperature_c} °C`,
+              result.world_telemetry.rain !== undefined && `Rain ${Math.round(result.world_telemetry.rain * 100)}%`,
+              result.world_telemetry.fog !== undefined && `Fog ${Math.round(result.world_telemetry.fog * 100)}%`,
+              result.world_telemetry.snow !== undefined && `Snow ${Math.round(result.world_telemetry.snow * 100)}%`,
+            ].filter(Boolean).join(' · ')}
+          </p>
+          <p className={shared.hint}>Sampled {new Date(result.world_telemetry.observed_at).toLocaleString()}</p>
+        </div>}
         {!!result.learning_highlights?.length && <div>
           <h3>Learning &amp; Media</h3>
           <ul>

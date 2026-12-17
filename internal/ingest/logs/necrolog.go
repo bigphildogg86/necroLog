@@ -3,7 +3,10 @@ package logs
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
 
 // Zomboid's writeLog appends a period to the supplied message.
@@ -13,6 +16,14 @@ func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 	at, body, ok := parseTimestamp(line, loc)
 	if !ok {
 		return Event{}, false
+	}
+	if weather, ok := strings.CutPrefix(body, "v1|world_weather|"); ok {
+		values, terminated := strings.CutSuffix(weather, ".")
+		if _, valid := telemetry.ParseWeather(strings.Split(values, "|")); !terminated || !valid {
+			return Event{}, false
+		}
+		return Event{Kind: telemetry.KindWeather, At: at, Line: line,
+			Fields: map[string]string{"weather": values}}, true
 	}
 	parts := zombieKillsLine.FindStringSubmatch(body)
 	if parts == nil {

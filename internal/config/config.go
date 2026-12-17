@@ -37,6 +37,7 @@ type Config struct {
 	DailyObituaryDiscord bool
 	DailyObituaryZone    *time.Location
 	TelemetryRoot        string
+	TelemetryFromLogs    bool
 	TelemetryMaxAge      time.Duration
 	Basemap              Basemap
 	RCON                 RCON
@@ -358,11 +359,12 @@ func Load() (*Config, error) {
 			ID:   str("PZ_WORLD_ID", "default"),
 			Name: str("PZ_WORLD_NAME", "Default World"),
 		},
-		MovementMap:     boolean("PZ_MOVEMENT_MAP_ENABLED", false),
-		ReportMovement:  boolean("PZ_REPORT_MOVEMENT_ENABLED", false),
-		RecapPreview:    boolean("PZ_SESSION_RECAP_PREVIEW_ENABLED", false),
-		TelemetryRoot:   str("PZ_WORLD_TELEMETRY_ROOT", ""),
-		TelemetryMaxAge: dur("PZ_WORLD_TELEMETRY_MAX_AGE", 5*time.Minute),
+		MovementMap:       boolean("PZ_MOVEMENT_MAP_ENABLED", false),
+		ReportMovement:    boolean("PZ_REPORT_MOVEMENT_ENABLED", false),
+		RecapPreview:      boolean("PZ_SESSION_RECAP_PREVIEW_ENABLED", false),
+		TelemetryRoot:     str("PZ_WORLD_TELEMETRY_ROOT", ""),
+		TelemetryFromLogs: boolean("PZ_WORLD_TELEMETRY_FROM_LOGS", false),
+		TelemetryMaxAge:   dur("PZ_WORLD_TELEMETRY_MAX_AGE", 5*time.Minute),
 		Basemap: Basemap{
 			Pyramid: str("PZ_BASEMAP_PYRAMID", ""),
 			Worlds:  splitCSV(str("PZ_BASEMAP_WORLDS", "")),
@@ -484,7 +486,7 @@ func Load() (*Config, error) {
 		opts := report.Options{
 			Kind: kind, Interval: dur(prefix+"_INTERVAL", 0), Lookback: dur(prefix+"_LOOKBACK", lookback),
 			Persona: str(prefix+"_PERSONA", ""), Model: str(prefix+"_MODEL", ""), MaxTokens: num(prefix+"_MAX_TOKENS", 0),
-			Discord: boolean(prefix+"_DISCORD", false),
+			Discord:      boolean(prefix+"_DISCORD", false),
 			CalendarZone: reportZone, CalendarDelay: dur(prefix+"_SCHEDULE_DELAY", 0),
 		}
 		firstEnd := str(prefix+"_FIRST_PERIOD_END", "")
@@ -541,7 +543,8 @@ func (c *Config) validate() []error {
 		errs = append(errs, errors.New("DASHBOARD_GUEST_VIEW requires DASHBOARD_PASSWORD for admin access"))
 	}
 
-	if c.TelemetryRoot != "" && (!filepath.IsAbs(c.TelemetryRoot) || c.TelemetryMaxAge <= 0) {
+	if (c.TelemetryRoot != "" && !filepath.IsAbs(c.TelemetryRoot)) ||
+		((c.TelemetryRoot != "" || c.TelemetryFromLogs) && c.TelemetryMaxAge <= 0) {
 		errs = append(errs, errors.New("world telemetry requires an absolute root and positive max age"))
 	}
 

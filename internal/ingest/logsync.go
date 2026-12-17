@@ -17,6 +17,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
+	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
 
 // LogSyncer pulls new log lines and applies them to the projections.
@@ -208,7 +209,7 @@ func (s *Store) applyLogLines(
 func (p logProjection) applyEvent(
 	ctx context.Context, q *sqlitedb.Queries, e logs.Event, filename, ref string,
 ) (int, error) {
-	if e.Name == "" {
+	if e.Name == "" && e.Kind != telemetry.KindWeather {
 		return 0, nil
 	}
 	id := PlayerID(e.Name)
@@ -217,6 +218,9 @@ func (p logProjection) applyEvent(
 	case logs.KindZombieAttack:
 		// Rotated and staged copies may have different byte offsets.
 		ref = fmt.Sprintf("zombie-attack:%x", sha256.Sum256([]byte(e.Line)))
+	case telemetry.KindWeather:
+		id = ""
+		ref = fmt.Sprintf("weather:%x", sha256.Sum256([]byte(e.Line)))
 	case learning.KindReading, learning.KindTV:
 		ref = fmt.Sprintf("learning:%x", sha256.Sum256([]byte(e.Line)))
 	}
@@ -236,8 +240,8 @@ func (p logProjection) applyEvent(
 	if !isNew {
 		return 0, nil // already applied on an earlier run
 	}
-	if e.Kind == logs.KindZombieAttack {
-		return 1, nil // Only a combat observation. Leave player/session projections alone.
+	if e.Kind == logs.KindZombieAttack || e.Kind == telemetry.KindWeather {
+		return 1, nil // Observations do not change player or session state.
 	}
 
 	if err := q.UpsertPlayer(ctx, sqlitedb.UpsertPlayerParams{

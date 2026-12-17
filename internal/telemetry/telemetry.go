@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +33,7 @@ type Reading struct {
 
 type Source struct {
 	root   *os.Root
+	db     *sql.DB
 	maxAge time.Duration
 }
 

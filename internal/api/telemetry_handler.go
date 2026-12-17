@@ -20,6 +20,6 @@ func (h *TelemetryHandler) Get(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	world, ok := h.dashboard.requestedWorld(w, r)
 	if ok {
-		writeJSON(w, http.StatusOK, h.source.Read(world, time.Now()))
+		writeJSON(w, http.StatusOK, h.source.ReadContext(r.Context(), world, time.Now()))
 	}
 }

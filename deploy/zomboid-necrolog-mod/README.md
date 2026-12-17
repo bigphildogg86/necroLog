@@ -25,6 +25,13 @@ On the private server, read part of a paginated skill book and check for
 survivor profile and a recap covering the readings. Both kinds of telemetry
 arrive through the same read-only log sync.
 
+The world collector writes an in-game clock and global outdoor weather sample
+every real minute while the server ticks. With Log Sync configured, set
+`PZ_WORLD_TELEMETRY_FROM_LOGS=true` in necroLog to show the latest fresh
+reading on the dashboard and the last recorded sample within a recap window.
+Rain, fog, and snow are intensity values in the range 0–1. The world is
+assigned by the existing log ingestion world configuration.
+
 For a private test, copy `Contents/mods/NecroLogTelemetry` into the
 `Zomboid/mods` directory on the game server and on the test client. On
 Windows this is normally `%USERPROFILE%\Zomboid\mods`. Enable the
