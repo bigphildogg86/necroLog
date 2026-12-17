@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Dmetrikx/necrolog/internal/repository"
@@ -102,6 +103,62 @@ func TestDashboardDeathsKeepsWorldScopedJoins(t *testing.T) {
 	item := response.Items[0]
 	if item["display_name"] != "Muldraugh Bob" || item["obituary"] != "Muldraugh obituary" {
 		t.Fatalf("cross-world joined item = %#v", item)
+	}
+}
+
+func TestDashboardStatsRanksRecordedKillsWithinEachWorld(t *testing.T) {
+	db := harnessDB(t)
+	if err := repository.ConfigureWorld(context.Background(), db, "rosewood", "Rosewood"); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []string{
+		`INSERT INTO worlds (id, name) VALUES ('muldraugh', 'Muldraugh'), ('riverside', 'Riverside')`,
+		`INSERT INTO players (world_id, id, display_name, first_seen_at, last_seen_at) VALUES
+			('rosewood', 'same', 'Alice', 1, 5), ('rosewood', 'zero', 'Bob', 1, 5),
+			('rosewood', 'missing', 'Charlie', 1, 5), ('rosewood', 'other', 'Drew', 1, 5),
+			('muldraugh', 'same', 'Different Alice', 1, 5)`,
+		`INSERT INTO deaths (world_id, player_id, died_at, zombie_kills) VALUES
+			('rosewood', 'same', 2, 7), ('rosewood', 'same', 3, 5),
+			('rosewood', 'same', 4, NULL), ('rosewood', 'zero', 3, 0),
+			('rosewood', 'missing', 3, NULL), ('rosewood', 'other', 2, 8),
+			('muldraugh', 'same', 2, 50)`,
+	} {
+		if _, err := db.Exec(fixture); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := NewDashboardHandler(db, "rosewood")
+	for _, tc := range []struct {
+		world string
+		want  []zombieKillLeader
+	}{
+		{"rosewood", []zombieKillLeader{
+			{PlayerID: "same", DisplayName: "Alice", ZombieKills: 12, RecordedDeaths: 2},
+			{PlayerID: "other", DisplayName: "Drew", ZombieKills: 8, RecordedDeaths: 1},
+			{PlayerID: "zero", DisplayName: "Bob", ZombieKills: 0, RecordedDeaths: 1},
+		}},
+		{"muldraugh", []zombieKillLeader{
+			{PlayerID: "same", DisplayName: "Different Alice", ZombieKills: 50, RecordedDeaths: 1},
+		}},
+		{"riverside", []zombieKillLeader{}},
+	} {
+		t.Run(tc.world, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.Stats(rec, httptest.NewRequest(http.MethodGet, "/api/stats?world="+tc.world, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+			}
+			var body struct {
+				Leaders []zombieKillLeader `json:"zombie_kill_leaders"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Leaders == nil || !slices.Equal(body.Leaders, tc.want) {
+				t.Fatalf("leaders = %+v, want %+v", body.Leaders, tc.want)
+			}
+		})
 	}
 }
 

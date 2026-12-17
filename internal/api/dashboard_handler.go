@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -78,13 +79,52 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	leaders, err := h.zombieKillLeaders(r.Context(), worldID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load zombie kill totals")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"total_players":     stats.TotalPlayers,
-		"online_players":    stats.OnlinePlayers,
-		"total_deaths":      stats.TotalDeaths,
-		"total_sessions":    stats.TotalSessions,
-		"total_playtime_ms": stats.TotalPlaytimeMs,
+		"world_id":            worldID,
+		"zombie_kill_leaders": leaders,
+		"total_players":       stats.TotalPlayers,
+		"online_players":      stats.OnlinePlayers,
+		"total_deaths":        stats.TotalDeaths,
+		"total_sessions":      stats.TotalSessions,
+		"total_playtime_ms":   stats.TotalPlaytimeMs,
 	})
+}
+
+type zombieKillLeader struct {
+	PlayerID       string `json:"player_id"`
+	DisplayName    string `json:"display_name"`
+	ZombieKills    int64  `json:"zombie_kills"`
+	RecordedDeaths int64  `json:"recorded_deaths"`
+}
+
+func (h *DashboardHandler) zombieKillLeaders(ctx context.Context, worldID string) ([]zombieKillLeader, error) {
+	rows, err := h.db.QueryContext(ctx, `
+		SELECT d.player_id, p.display_name, SUM(d.zombie_kills), COUNT(*)
+		FROM deaths d
+		JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
+		WHERE d.world_id = ? AND d.zombie_kills IS NOT NULL
+		GROUP BY d.player_id, p.display_name
+		ORDER BY SUM(d.zombie_kills) DESC, p.display_name COLLATE NOCASE, d.player_id
+		LIMIT 10`, worldID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	leaders := make([]zombieKillLeader, 0, 10)
+	for rows.Next() {
+		var leader zombieKillLeader
+		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths); err != nil {
+			return nil, err
+		}
+		leaders = append(leaders, leader)
+	}
+	return leaders, rows.Err()
 }
 
 // ServerStatus reports whether the server is up and who is on it.

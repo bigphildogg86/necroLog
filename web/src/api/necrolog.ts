@@ -22,7 +22,7 @@ export const necrologApi = {
   savedReports: (world: string, signal: AbortSignal) => api.get<SavedReport[]>(`/reports/history${query(world)}`, signal),
   worldTelemetry: (world: string | undefined, signal: AbortSignal) =>
     api.get<WorldTelemetry>(`/server/world-telemetry${query(world)}`, signal),
-  stats: (world?: string) => api.get<Stats>(`/stats${query(world)}`),
+  stats: (world?: string, signal?: AbortSignal) => api.get<Stats>(`/stats${query(world)}`, signal),
   serverStatus: (world?: string, signal?: AbortSignal) => api.get<ServerStatus>(`/server/status${query(world)}`, signal),
   serverHistory: (hours = 24, world?: string) =>
     api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`),

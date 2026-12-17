@@ -8,11 +8,20 @@ export interface World {
 }
 
 export interface Stats {
+  world_id?: string
   total_players: number
   online_players: number
   total_deaths: number
   total_sessions: number
   total_playtime_ms: number
+  zombie_kill_leaders?: ZombieKillLeader[]
+}
+
+export interface ZombieKillLeader {
+  player_id: string
+  display_name: string
+  zombie_kills: number
+  recorded_deaths: number
 }
 
 export interface OnlinePlayer {

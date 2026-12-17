@@ -77,9 +77,10 @@ function WorldTelemetryCard({ worldId }: { worldId?: string }) {
 }
 
 export default function DashboardPage() {
-  const { worldId, historical, worldTelemetry } = useWorldView()
+  const { worldId, active, historical, worldTelemetry } = useWorldView()
   const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
-  const { data: stats, error: statsError } = useFetch(() => necrologApi.stats(worldId), [worldId])
+  const { data: stats, error: statsError } = useFetch((signal) => necrologApi.stats(worldId, signal), [worldId], 60_000)
+  const killLeaders = stats?.world_id === (worldId ?? active?.id) ? stats?.zombie_kill_leaders : undefined
   const { data: status, error: statusError } = useFetch(
     () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
     [historical, worldId],
@@ -167,6 +168,43 @@ export default function DashboardPage() {
           )}
         </div>
       </div>}
+
+      {killLeaders && <section aria-labelledby="zombie-kill-leaderboard">
+        <div className={styles.pageHeader}>
+          <div>
+            <h2 className={styles.pageTitle} id="zombie-kill-leaderboard">Zombie kill leaderboard</h2>
+            <p className={styles.subtitle}>Top 10 players by total kills recorded at character death.</p>
+          </div>
+        </div>
+        <div className={styles.tableWrap}>
+          {killLeaders.length === 0 ? (
+            <div className={styles.empty}>No zombie kill counts have been recorded in this world yet.</div>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Player</th>
+                  <th scope="col">Zombie kills</th>
+                  <th scope="col">Deaths with a count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {killLeaders.map((player) => (
+                  <tr key={player.player_id}>
+                    <td>
+                      <Link to={worldLink(`/players/${encodeURIComponent(player.player_id)}`, worldId)}>
+                        {player.display_name}
+                      </Link>
+                    </td>
+                    <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
+                    <td className={styles.num}>{formatNumber(player.recorded_deaths)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>}
 
       <div>
         <div className={styles.pageHeader}>
