@@ -1,9 +1,10 @@
 import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelemetry'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { necrologApi } from '@/api/necrolog'
+import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { survivorName } from '@/lib/survivorName'
-import type { RecapPreview, ReportKind, SavedReport } from '@/types/necrolog'
+import type { RecapPreview, ReportKind } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './SessionRecapPage.module.css'
 
@@ -20,6 +21,30 @@ function todayLocal() {
     .map((part) => String(part).padStart(2, '0')).join('-')
 }
 
+function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolean }) {
+  const { data: saved, error, loading, reload } = useFetch(
+    (signal) => necrologApi.savedReports(worldId, signal), [worldId],
+  )
+
+  return <section className={`${shared.card} ${shared.stack}`} aria-label="Saved reports">
+    <div className={shared.actions}>
+      <button type="button" className={`${shared.button} ${shared.buttonGhost}`} onClick={reload} disabled={loading}>
+        Refresh saved reports
+      </button>
+      {loading && <p className={shared.muted} role="status">{saved ? 'Refreshing saved reports…' : 'Loading saved reports…'}</p>}
+    </div>
+    {error && <p className={shared.error} role="alert">{error}</p>}
+    {!loading && !error && saved?.length === 0 && <p className={shared.muted}>No saved reports for this world.</p>}
+    {saved?.map((record) => <details key={`${record.kind}:${record.end}`}>
+      <summary>{reportNames[record.kind]} · {timestamp.format(record.start)} to {timestamp.format(record.end)}</summary>
+      <p className={shared.hint}>{record.kind === 'daily-obituaries' ? 'Recorded obituaries' :
+        record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
+      <p className={shared.prose}>{record.body}</p>
+      {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>}
+    </details>)}
+  </section>
+}
+
 export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
   const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
@@ -30,14 +55,9 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
   const [result, setResult] = useState<RecapPreview>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [saved, setSaved] = useState<SavedReport[]>()
-  const [savedError, setSavedError] = useState('')
-  const [loadingSaved, setLoadingSaved] = useState(false)
   const request = useRef<AbortController>()
-  const savedRequest = useRef<AbortController>()
   useEffect(() => () => {
     request.current?.abort()
-    savedRequest.current?.abort()
   }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -60,29 +80,8 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
     }
   }
 
-  async function loadSaved() {
-    if (!world || savedRequest.current) return
-    const controller = new AbortController()
-    savedRequest.current = controller
-    setSavedError('')
-    setLoadingSaved(true)
-    try {
-      setSaved(await necrologApi.savedReports(world.id, controller.signal))
-    } catch (err) {
-      if (!controller.signal.aborted) setSavedError(err instanceof Error ? err.message : 'Could not load saved reports.')
-    } finally {
-      savedRequest.current = undefined
-      if (!controller.signal.aborted) setLoadingSaved(false)
-    }
-  }
-
-  return <div className={`${shared.page} ${shared.reading}`}>
-    <header>
-      <h1 className={shared.pageTitle}>{canAdmin ? `${reportNames[kind]} preview` : 'Saved reports'}</h1>
-      {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
-    </header>
-    {!recapPreview && !loadingWorld && <p className={shared.empty}>Reports are disabled.</p>}
-    {canAdmin && recapPreview && world && <form className={`${shared.card} ${shared.stack}`} onSubmit={submit}>
+  const preview = <div className={`${shared.stack} ${styles.previewTools}`}>
+    <form className={shared.stack} onSubmit={submit}>
       <div className={shared.formGrid}>
         <label className={shared.field}>
           <span className={shared.label}>Report type</span>
@@ -113,7 +112,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
         </button>
         <span className={shared.hint}>{dailyObituaries ? `Full calendar day in ${timezone}` : `Full calendar days in ${timezone} · Up to 31 days`}</span>
       </div>
-    </form>}
+    </form>
     {loading && <p role="status">{dailyObituaries ? 'Loading recorded obituaries…' : 'Generating report…'}</p>}
     {error && <p className={shared.error} role="alert">{error}</p>}
     {result && <div className={styles.preview}>
@@ -218,22 +217,18 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
         <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{result.facts_json}</pre>
       </section>
     </div>}
-    {recapPreview && world && <section className={`${shared.card} ${shared.stack}`} aria-label="Saved reports">
-      <div className={shared.actions}>
-        {canAdmin && <h2 className={shared.sectionTitle}>Saved reports</h2>}
-        <button type="button" className={`${shared.button} ${shared.buttonGhost}`} onClick={loadSaved} disabled={loadingSaved}>
-          {saved ? 'Refresh saved reports' : 'Load saved reports'}
-        </button>
-      </div>
-      {savedError && <p className={shared.error} role="alert">{savedError}</p>}
-      {saved?.length === 0 && <p className={shared.muted}>No saved reports for this world.</p>}
-      {saved?.map((record) => <details key={`${record.kind}:${record.end}`}>
-        <summary>{reportNames[record.kind]} · {timestamp.format(record.start)} to {timestamp.format(record.end)}</summary>
-        <p className={shared.hint}>{record.kind === 'daily-obituaries' ? 'Recorded obituaries' :
-          record.status === 'facts-only' ? 'Recorded highlights' : record.model}</p>
-        <p className={shared.prose}>{record.body}</p>
-        {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>}
-      </details>)}
-    </section>}
+  </div>
+
+  return <div className={`${shared.page} ${shared.reading}`}>
+    <header>
+      <h1 className={shared.pageTitle}>Saved reports</h1>
+      {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
+    </header>
+    {!recapPreview && !loadingWorld && <p className={shared.empty}>Reports are disabled.</p>}
+    {recapPreview && world && <SavedReports key={world.id} worldId={world.id} canAdmin={canAdmin} />}
+    {canAdmin && recapPreview && world && <details className={shared.card}>
+      <summary>Generate a report preview</summary>
+      {preview}
+    </details>}
   </div>
 }

@@ -23,3 +23,6 @@
 @media (max-width: 740px) {
   .preview { grid-template-columns: minmax(0, 1fr); }
 }
+.previewTools {
+  margin-top: 12px;
+}
