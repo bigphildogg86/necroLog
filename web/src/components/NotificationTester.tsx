@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { necrologApi } from '@/api/necrolog'
 import { testApi } from '@/api/obituary'
 import { useFetch } from '@/hooks/useFetch'
+import { survivorName } from '@/lib/survivorName'
 import type { TestObituaryResult, TestTarget } from '@/types/obituary'
 import styles from '@/styles/shared.module.css'
 
@@ -125,7 +126,7 @@ export default function NotificationTester({ personaVersion }: { personaVersion?
             >
               {players?.items.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.display_name}
+                  {survivorName(p.display_name, p.character_name)}
                 </option>
               ))}
             </select>

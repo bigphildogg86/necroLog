@@ -65,7 +65,7 @@ func TestKillHighlightsUseBoundedIncreasesAndOneFinalTallyPerLife(t *testing.T) 
 	if facts.ZombieKills != 15 || !slices.Equal(facts.KillHighlights, want) {
 		t.Fatalf("kills = %d, highlights = %+v, want %+v", facts.ZombieKills, facts.KillHighlights, want)
 	}
-	if !strings.Contains(facts.Summary(), "Bill (Sam) accounted for 7") {
+	if !strings.Contains(facts.Summary(), "Sam (Bill) accounted for 7") {
 		t.Fatalf("missing named fallback highlight: %s", facts.Summary())
 	}
 }
@@ -114,7 +114,7 @@ func TestRoadkillsRequireImpactAndEnclosingDriverSamples(t *testing.T) {
 	if facts.ZombieKills != 5 || len(facts.KillHighlights) != 1 || facts.KillHighlights[0].LikelyRoadkills != 2 {
 		t.Fatalf("total = %d, highlights = %+v", facts.ZombieKills, facts.KillHighlights)
 	}
-	if !strings.Contains(facts.Summary(), "Bill (Sam) had 2 likely roadkills") {
+	if !strings.Contains(facts.Summary(), "Sam (Bill) had 2 likely roadkills") {
 		t.Fatalf("missing roadkills in fallback: %s", facts.Summary())
 	}
 	total, err := PlayerRoadkills(context.Background(), db, "default", "sam", 1000, 13000)

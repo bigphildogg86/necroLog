@@ -5,6 +5,7 @@ import { testApi } from '@/api/obituary'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
+import { survivorName } from '@/lib/survivorName'
 import { formatSurvival, formatTime } from '@/lib/format'
 import styles from '@/styles/shared.module.css'
 
@@ -36,7 +37,7 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.reading}`}>
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>{death ? 'Obituary' : 'Obituaries'}</h1>
@@ -66,9 +67,9 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
               <tr key={d.id}>
                 <td>
                   {d.player_id ? (
-                    <Link to={worldLink(`/players/${encodeURIComponent(d.player_id)}`, worldId)}>{d.display_name}</Link>
+                    <Link to={worldLink(`/players/${encodeURIComponent(d.player_id)}`, worldId)}>{survivorName(d.display_name, d.character_name)}</Link>
                   ) : (
-                    d.display_name
+                    survivorName(d.display_name, d.character_name)
                   )}
                   {/* The written obituary sits under the name rather than in a
                       column of its own: it is prose, and a table cell would

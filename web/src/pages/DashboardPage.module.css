@@ -1,0 +1,28 @@
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.overviewWithoutMap { max-width: 48rem; }
+
+.clock {
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+  font-size: clamp(2.4rem, 6vw, 3.4rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.date { margin-top: 6px; font-weight: 650; }
+.weather { color: var(--color-text-muted); font-size: 0.85rem; }
+.weather strong { color: var(--color-text); }
+
+.onlineList { list-style: none; overflow-wrap: anywhere; }
+.onlineList li { display: grid; padding-block: 6px; }
+.onlineList li + li { border-top: 1px solid var(--color-border); }
+
+@media (max-width: 900px) {
+  .overview { grid-template-columns: 1fr; }
+}

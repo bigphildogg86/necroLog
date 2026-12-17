@@ -9,6 +9,7 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 	"github.com/Dmetrikx/necrolog/internal/survivor"
 	"github.com/Dmetrikx/necrolog/internal/telemetry"
 )
@@ -166,6 +167,16 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 			h.logger.Error("load private injury observations", "err", err)
 			writeError(w, http.StatusInternalServerError, "could not load private injury observations")
 			return
+		}
+		for i := range preview.Injuries {
+			entry := &preview.Injuries[i]
+			at := entry.At.UnixMilli()
+			name, err := repository.CharacterNameForDisplay(r.Context(), h.dashboard.db, world, entry.Player, at, at)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "could not load injury observation names")
+				return
+			}
+			entry.Player = repository.SurvivorName(entry.Player, name)
 		}
 	}
 	if kind == report.SessionRecap {

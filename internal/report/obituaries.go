@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Dmetrikx/necrolog/internal/ingest"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 const obituaryDigestLimit = 10
@@ -34,7 +37,7 @@ type ObituaryDigest struct {
 func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end time.Time, includeArchive bool) (ObituaryDigest, error) {
 	digest := ObituaryDigest{World: world, Start: start.UTC(), End: end.UTC(), Entries: []DigestEntry{}}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT d.id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.zombie_kills,d.is_pvp,
+		SELECT d.id,d.player_id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.zombie_kills,d.is_pvp,
 		       CASE WHEN o.status='generated' THEN o.body ELSE '' END, COUNT(*) OVER ()
 		FROM tracked_deaths d
 		JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id
@@ -45,12 +48,14 @@ func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end t
 		return ObituaryDigest{}, err
 	}
 	defer rows.Close()
+	var actors []string
 	for rows.Next() {
 		var entry DigestEntry
+		var actor string
 		var timestamp int64
 		var hours sql.NullFloat64
 		var zombieKills sql.NullInt64
-		if err := rows.Scan(&entry.DeathID, &entry.Player, &timestamp, &hours, &zombieKills, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
+		if err := rows.Scan(&entry.DeathID, &actor, &entry.Player, &timestamp, &hours, &zombieKills, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
 			return ObituaryDigest{}, err
 		}
 		if zombieKills.Valid {
@@ -60,8 +65,21 @@ func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end t
 		entry.Hours = bounded(hours, 0, 100_000)
 		entry.Text = strings.TrimSpace(entry.Text)
 		digest.Entries = append(digest.Entries, entry)
+		actors = append(actors, actor)
 	}
-	return digest, rows.Err()
+	if err := rows.Err(); err != nil {
+		return ObituaryDigest{}, err
+	}
+	rows.Close()
+	for i := range digest.Entries {
+		entry := &digest.Entries[i]
+		character, err := repository.DeathCharacterName(ctx, s.db, world, actors[i], entry.At.UnixMilli(), ingest.DeathMergeWindow.Milliseconds())
+		if err != nil {
+			return ObituaryDigest{}, err
+		}
+		entry.Player = repository.SurvivorName(entry.Player, character)
+	}
+	return digest, nil
 }
 
 func (d ObituaryDigest) Text() string {

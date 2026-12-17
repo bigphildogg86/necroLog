@@ -96,7 +96,7 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 			) AS kind_rank, COUNT(*) OVER () AS candidate_count
 			FROM per_survivor
 		)
-		SELECT h.ts, h.kind, substr(COALESCE(NULLIF(p.display_name,''),h.actor,''),1,80),
+		SELECT h.ts, h.kind, substr(COALESCE(NULLIF(p.display_name,''),h.actor,''),1,80), h.actor,
 		       h.payload,h.hours,h.x,h.y,h.z,h.pvp,h.candidate_count
 		FROM ranked h LEFT JOIN tracked_players p ON p.world_id=?1 AND p.id=h.actor
 		WHERE h.kind_rank <= CASE h.kind WHEN 'player.died' THEN ?4 WHEN 'skill.snapshot' THEN ?5 ELSE ?6 END
@@ -113,7 +113,7 @@ func (f *Facts) collectHighlights(ctx context.Context, tx *sql.Tx) error {
 		var payload string
 		var hours, x, y, z sql.NullFloat64
 		var pvp bool
-		if err := rows.Scan(&ts, &event.Kind, &event.Player, &payload, &hours, &x, &y, &z, &pvp, &candidates); err != nil {
+		if err := rows.Scan(&ts, &event.Kind, &event.Player, &event.actor, &payload, &hours, &x, &y, &z, &pvp, &candidates); err != nil {
 			return err
 		}
 		event.At = time.UnixMilli(ts).UTC()

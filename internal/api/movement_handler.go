@@ -42,14 +42,19 @@ type movementResponse struct {
 }
 
 type movementSurvivor struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Character string `json:"character_name,omitempty"`
 }
 
 // Survivors takes one world-scoped snapshot, so a live poll cannot reorder
 // roster pages while the browser is loading the entire comparison.
 func (h *MovementHandler) Survivors(w http.ResponseWriter, r *http.Request) {
 	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	start, end, ok := movementWindow(w, r)
 	if !ok {
 		return
 	}
@@ -72,6 +77,15 @@ func (h *MovementHandler) Survivors(w http.ResponseWriter, r *http.Request) {
 	if err := rows.Err(); err != nil {
 		writeError(w, http.StatusInternalServerError, "Survivor list is temporarily unavailable.")
 		return
+	}
+	rows.Close()
+	for i := range survivors {
+		s := &survivors[i]
+		s.Character, err = repository.CharacterName(r.Context(), h.db, world, s.ID, start.UnixMilli(), end.UnixMilli())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Survivor names are temporarily unavailable.")
+			return
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, survivors)
@@ -115,11 +129,7 @@ func (h *MovementHandler) MapLabels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, labels)
 }
 
-func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
-	world, ok := h.dashboard.requestedWorld(w, r)
-	if !ok {
-		return
-	}
+func movementWindow(w http.ResponseWriter, r *http.Request) (time.Time, time.Time, bool) {
 	duration := time.Hour
 	params := r.URL.Query()
 	switch params.Get("range") {
@@ -130,18 +140,29 @@ func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
 		duration = 7 * 24 * time.Hour
 	default:
 		writeError(w, http.StatusBadRequest, "range must be 1h, 24h, or 7d")
-		return
+		return time.Time{}, time.Time{}, false
 	}
 	end := time.Now().Truncate(time.Millisecond)
 	if raw := params.Get("end"); raw != "" {
 		at, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || at < duration.Milliseconds() || at > end.UnixMilli() {
 			writeError(w, http.StatusBadRequest, "end must be a past Unix timestamp in milliseconds")
-			return
+			return time.Time{}, time.Time{}, false
 		}
 		end = time.UnixMilli(at)
 	}
-	start := end.Add(-duration)
+	return end.Add(-duration), end, true
+}
+
+func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	start, end, ok := movementWindow(w, r)
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	player, err := h.dashboard.q.GetPlayerForWorld(ctx, sqlitedb.GetPlayerForWorldParams{
 		RequestedWorldID: world, ID: chi.URLParam(r, "id"),

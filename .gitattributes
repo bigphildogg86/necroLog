@@ -1,0 +1,2 @@
+# The server verifies the exact bytes of applied migrations.
+internal/repository/migrations/*.sql text eol=lf

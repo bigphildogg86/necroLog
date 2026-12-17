@@ -34,8 +34,10 @@ export const necrologApi = {
     api.get<Page<Player>>(`/players${query(world, pageParams(limit, offset))}`),
   player: (id: string, world?: string, life?: string) =>
     api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world, life ? { life } : undefined)}`),
-  movementSurvivors: (world?: string, signal?: AbortSignal) =>
-    api.get<{ id: string; name: string }[]>(`/map/survivors${query(world)}`, signal),
+  movementSurvivors: (world: string | undefined, period: MetricsRange, end: number | undefined, signal: AbortSignal) =>
+    api.get<{ id: string; name: string; character_name?: string }[]>(`/map/survivors${query(world, {
+      range: period, ...(end !== undefined ? { end: String(end) } : {}),
+    })}`, signal),
   mapLabels: (world: string, signal: AbortSignal) => api.get<MapLabel[]>(`/map/labels${query(world)}`, signal),
   movement: (id: string, period: MetricsRange, world?: string, end?: number, signal?: AbortSignal) =>
     api.get<Movement>(`/players/${encodeURIComponent(id)}/movement${query(world, {
@@ -45,7 +47,7 @@ export const necrologApi = {
   deaths: (limit = 50, offset = 0, world?: string, death?: string) =>
     api.get<Page<Death>>(`/deaths${query(world, death ? { death } : pageParams(limit, offset))}`),
   activity: (limit = 50, offset = 0, kind?: string, world?: string) =>
-    api.get<Page<Pick<EventRow, 'id' | 'ts' | 'kind' | 'actor' | 'source'>>>(`/activity${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
+    api.get<Page<Omit<EventRow, 'payload'>>>(`/activity${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
 
   ingestRuns: () => api.get<IngestRun[]>('/ingest/runs'),
 }

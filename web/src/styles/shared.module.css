@@ -15,8 +15,29 @@
 }
 
 .pageTitle {
-  font-size: 1.4rem;
+  font-size: 1.3rem;
   font-weight: 700;
+}
+
+h1.pageTitle {
+  font-size: clamp(1.9rem, 4vw, 2.7rem);
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+
+.reading :is(h1, .prose, .proseTitle) {
+  font-family: var(--font-editorial);
+}
+
+.reading .prose {
+  font-size: 1.06rem;
+  line-height: 1.65;
+  max-width: 70ch;
+}
+
+.compact .table :is(th, td) {
+  padding: 7px 12px;
 }
 
 .subtitle {
@@ -141,7 +162,7 @@
 
 .button {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-primary);
   border: none;
   border-radius: var(--radius);
   padding: 8px 16px;
@@ -283,11 +304,11 @@
 
 .buttonDanger {
   background: var(--color-danger);
-  color: #fff;
+  color: #211011;
 }
 
 .buttonDanger:hover:not(:disabled) {
-  background: #dc2626;
+  background: #ffacac;
 }
 
 .warning {

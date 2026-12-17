@@ -2,6 +2,7 @@ import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelem
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { necrologApi } from '@/api/necrolog'
 import { useWorldView } from '@/hooks/useWorldView'
+import { survivorName } from '@/lib/survivorName'
 import type { RecapPreview, ReportKind, SavedReport } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './SessionRecapPage.module.css'
@@ -75,7 +76,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
     }
   }
 
-  return <div className={shared.page}>
+  return <div className={`${shared.page} ${shared.reading}`}>
     <header>
       <h1 className={shared.pageTitle}>{canAdmin ? `${reportNames[kind]} preview` : 'Saved reports'}</h1>
       {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
@@ -133,7 +134,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
             {result.death_highlights.map((death, index) => {
               const hours = death.death_details?.recorded_hours_survived
               return <li key={`${death.player ?? ''}-${death.at}-${index}`}>
-                <strong>{death.player ?? 'Unknown survivor'}</strong>
+                <strong>{survivorName(death.player, death.character_name)}</strong>
                 {hours !== undefined && <> · {hours.toLocaleString()} hours survived</>}
               </li>
             })}
@@ -191,8 +192,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           <p>At least {result.zombie_kills_observed_in_window?.toLocaleString()} observed across recorded lives.</p>
           <ul>
             {result.zombie_kills_by_character.map((entry, index) => <li key={`${entry.player}:${index}`}>
-              <strong>{entry.character_name && entry.character_name !== entry.player
-                ? `${entry.character_name} (${entry.player})` : entry.player}</strong>
+              <strong>{survivorName(entry.player, entry.character_name)}</strong>
               {' · '}{entry.kills_observed_in_window.toLocaleString()}
               {!!entry.likely_roadkills && <> · {entry.likely_roadkills.toLocaleString()} likely roadkill{entry.likely_roadkills === 1 ? '' : 's'} included</>}
             </li>)}

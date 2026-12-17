@@ -4,6 +4,7 @@ import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
+import { survivorName } from '@/lib/survivorName'
 import { formatDuration, formatRelative } from '@/lib/format'
 import styles from '@/styles/shared.module.css'
 
@@ -47,7 +48,7 @@ export default function PlayersPage() {
           <tbody>
             {data?.items.map((p) => (
               <tr key={p.id}>
-                <td><Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{p.display_name}</Link></td>
+                <td><Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{survivorName(p.display_name, p.character_name)}</Link></td>
                 <td>
                   {historical ? (
                     <span className={styles.badge}>Historical</span>

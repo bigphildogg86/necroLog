@@ -10,8 +10,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Dmetrikx/necrolog/internal/ingest"
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
@@ -192,10 +194,17 @@ func (h *DashboardHandler) ServerStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	online := make([]map[string]any, 0, len(players))
+	now := time.Now().UnixMilli()
 	for _, p := range players {
+		character, err := repository.CharacterName(ctx, h.db, worldID, p.ID, now, now)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character names")
+			return
+		}
 		online = append(online, map[string]any{
 			"id":                p.ID,
 			"display_name":      p.DisplayName,
+			"character_name":    character,
 			"death_count":       p.DeathCount,
 			"total_playtime_ms": p.TotalPlaytimeMs,
 		})
@@ -260,8 +269,16 @@ func (h *DashboardHandler) Players(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]map[string]any, 0, len(rows))
+	now := time.Now().UnixMilli()
 	for _, p := range rows {
-		items = append(items, playerJSON(p, guestRequest(r)))
+		character, err := repository.CharacterName(r.Context(), h.db, worldID, p.ID, now, now)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character names")
+			return
+		}
+		item := playerJSON(p, guestRequest(r))
+		item["character_name"] = character
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
@@ -326,16 +343,18 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		skillItems = append(skillItems, map[string]any{"perk": s.Perk, "level": s.Level})
 	}
 
-	characters, err := h.deathCharacterNames(ctx, worldID, id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not load character names")
-		return
-	}
 	deathItems := make([]map[string]any, 0, len(deaths))
+	characters := make(map[int64]string, len(deaths))
 	for _, d := range deaths {
 		item := deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills, d.ObituaryTitle, d.Obituary)
-		if name := characters[d.ID]; name != "" {
+		name, err := repository.DeathCharacterName(ctx, h.db, worldID, id, d.DiedAt, ingest.DeathMergeWindow.Milliseconds())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character names")
+			return
+		}
+		if name != "" {
 			item["character_name"] = name
+			characters[d.ID] = name
 		}
 		deathItems = append(deathItems, item)
 	}
@@ -360,6 +379,12 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var selectedLife *characterLife
+	now := time.Now().UnixMilli()
+	character, err := repository.CharacterName(ctx, h.db, worldID, id, now, now)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load character name")
+		return
+	}
 	if selected := r.URL.Query().Get("life"); selected != "" {
 		current := selected == "current"
 		end := currentLifeEnd
@@ -401,14 +426,26 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		lifeCharacter := character
+		if deathID != nil {
+			lifeCharacter = characters[*deathID]
+		}
+		for i := range life.Telemetry {
+			life.Telemetry[i].Player = repository.SurvivorName(life.Telemetry[i].Player, lifeCharacter)
+		}
+		for i := range life.Injuries {
+			life.Injuries[i].Player = repository.SurvivorName(life.Injuries[i].Player, lifeCharacter)
+		}
 		life.DeathID, life.HoursAlive, life.Kills = deathID, hours, kills
 		selectedLife = &life
 	}
+	player := playerJSON(p, guestRequest(r))
+	player["character_name"] = character
 	writeJSON(w, http.StatusOK, map[string]any{
 		"life":             selectedLife,
 		"zombie_kills":     killRecord,
 		"likely_roadkills": roadkills,
-		"player":           playerJSON(p, guestRequest(r)),
+		"player":           player,
 		"sessions":         sessionItems,
 		"skills":           skillItems,
 		"deaths":           deathItems,
@@ -448,6 +485,12 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 			d.ObituaryTitle, d.Obituary)
 		item["player_id"] = d.PlayerID
 		item["display_name"] = d.DisplayName
+		name, err := repository.DeathCharacterName(r.Context(), h.db, worldID, d.PlayerID, d.DiedAt, ingest.DeathMergeWindow.Milliseconds())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character names")
+			return
+		}
+		item["character_name"] = name
 		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
@@ -479,6 +522,12 @@ func (h *DashboardHandler) singleDeath(w http.ResponseWriter, r *http.Request, w
 	}
 	item := deathJSON(id, diedAt, pvp, cause, hours, x, y, zombieKills, title, obituary)
 	item["player_id"], item["display_name"] = playerID, name
+	character, err := repository.DeathCharacterName(r.Context(), h.db, world, playerID, diedAt, ingest.DeathMergeWindow.Milliseconds())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load character name")
+		return
+	}
+	item["character_name"] = character
 	writeJSON(w, http.StatusOK, map[string]any{"items": []map[string]any{item}, "total": 1})
 }
 

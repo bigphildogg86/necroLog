@@ -11,6 +11,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/ingest"
 	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/notify"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 )
 
@@ -159,6 +160,11 @@ func (j *Job) activePersona(ctx context.Context) (Persona, bool, error) {
 
 // announce writes up one death, or falls back to the plain embed.
 func (j *Job) announce(ctx context.Context, d Death, persona Persona, hasPersona bool) error {
+	character, err := repository.DeathCharacterName(ctx, j.db, d.WorldID, d.PlayerID, d.DiedAt.UnixMilli(), ingest.DeathMergeWindow.Milliseconds())
+	if err != nil {
+		return err
+	}
+	d.DisplayName = repository.SurvivorName(d.DisplayName, character)
 	if !j.gen.Enabled() || !hasPersona {
 		// The feature is off. This is the path an operator with no API key
 		// takes on every death, and it must behave exactly as necroLog did

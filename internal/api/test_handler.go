@@ -17,6 +17,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	"github.com/Dmetrikx/necrolog/internal/notify/discord"
 	"github.com/Dmetrikx/necrolog/internal/obituary"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 )
 
@@ -177,6 +178,13 @@ func (h *TestHandler) Obituary(w http.ResponseWriter, r *http.Request) {
 		DiedAt:      time.Now(),
 		HoursAlive:  req.HoursAlive,
 	}
+	at := death.DiedAt.UnixMilli()
+	character, err := repository.CharacterName(ctx, h.db, player.WorldID, player.ID, at, at)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load character name")
+		return
+	}
+	death.DisplayName = repository.SurvivorName(death.DisplayName, character)
 	if req.IsPvP != nil {
 		death.IsPvP = *req.IsPvP
 	}

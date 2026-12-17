@@ -5,17 +5,21 @@
 }
 
 :root {
-  --color-bg: #0f1117;
-  --color-surface: #1a1d27;
-  --color-border: #2a2d3a;
-  --color-text: #e8eaf0;
-  --color-text-muted: #8b8fa8;
-  --color-primary: #6366f1;
-  --color-primary-hover: #4f52d6;
-  --color-danger: #ef4444;
-  --radius: 8px;
+  color-scheme: dark;
+  --color-bg: #141b19;
+  --color-surface: #1c2622;
+  --color-raised: #26332e;
+  --color-border: #405048;
+  --color-text: #eef3ed;
+  --color-text-muted: #adc0b4;
+  --color-primary: #bfe493;
+  --color-primary-hover: #d2f2aa;
+  --color-on-primary: #202e14;
+  --color-danger: #fb8383;
+  --radius: 7px;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  --font-editorial: Georgia, 'Times New Roman', serif;
 }
 
 body {

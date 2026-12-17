@@ -3,12 +3,12 @@ package report
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/ingest"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 const killHighlights = 12
@@ -21,10 +21,7 @@ type KillHighlight struct {
 }
 
 func (h KillHighlight) survivor() string {
-	if h.Character == "" || h.Character == h.Player {
-		return h.Player
-	}
-	return fmt.Sprintf("%s (%s)", h.Character, h.Player)
+	return repository.SurvivorName(h.Player, h.Character)
 }
 
 type killLife struct {

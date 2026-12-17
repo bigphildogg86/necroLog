@@ -93,6 +93,15 @@
 
 .canvasWrap { position: relative; }
 
+.preview .canvas { height: clamp(225px, 32vw, 330px); }
+.previewLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  list-style: none;
+  padding: 8px 2px 0;
+}
+
 .canvas {
   display: block;
   border: 1px solid #33434c;

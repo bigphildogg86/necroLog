@@ -7,6 +7,7 @@ import { useWorldView } from '@/hooks/useWorldView'
 import { colorSurvivors, FOG_RADIUS_TILES, liveMovementPoints, loadSurvivorMovements,
   type MapSurvivor, type SurvivorMovement, type SurvivorTrail } from '@/lib/movement'
 import { worldLink } from '@/lib/worlds'
+import { survivorName } from '@/lib/survivorName'
 import type { MetricsRange, ServerStatus } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './MovementPage.module.css'
@@ -22,8 +23,8 @@ function localDay(date: Date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
-function MovementView({ movements, status, fog, setFog }: {
-  movements: SurvivorMovement[]; status?: ServerStatus; fog: boolean; setFog: (value: boolean) => void
+function MovementView({ movements, status, fog, setFog, preview = false }: {
+  movements: SurvivorMovement[]; status?: ServerStatus; fog: boolean; setFog: (value: boolean) => void; preview?: boolean
 }) {
   const trails = useMemo<SurvivorTrail[]>(() => movements.map(({ survivor, data }) => ({
     tracks: data.telemetry.tracks.map((track) => track.map((point) => ({ ...point, survivor }))),
@@ -43,12 +44,12 @@ function MovementView({ movements, status, fog, setFog }: {
     {movements.some(({ data }) => data.metrics === 'unavailable') &&
       <p className={shared.error}>Some Prometheus trails are unavailable. Log observations are still shown.</p>}
     {!current ? <div className={styles.noData}>No positions were recorded for the selected survivors in this interval.</div> :
-      <div className={styles.workspace}>
+      <div className={preview ? styles.preview : styles.workspace}>
         <div>
           <MovementCanvas trails={trails} points={points} selected={current} livePoints={livePoints}
             basemap={base.basemap} worldId={base.world_id} fog={fog} setFog={setFog}
             onSelect={(point) => setPosition(points.indexOf(point))} />
-          <div className={styles.replay}>
+          {!preview && <div className={styles.replay}>
             <label htmlFor="movement-timeline">Replay observations</label>
             <input id="movement-timeline" type="range" min="0" max={points.length - 1} value={index}
               disabled={points.length < 2} aria-valuetext={dateTime.format(current.at)}
@@ -57,9 +58,14 @@ function MovementView({ movements, status, fog, setFog }: {
               <span>{dateTime.format(points[0].at)}</span>
               <span>{dateTime.format(points[points.length - 1].at)}</span>
             </div>
-          </div>
+          </div>}
         </div>
-        <aside className={styles.inspector} aria-label="Selected observation">
+        {preview ? <ul className={styles.previewLegend} aria-label="Survivor trail colors">
+          {movements.filter(({ data }) => data.telemetry.samples || data.log_positions.length).map(({ survivor }) =>
+            <li key={survivor.id} className={styles.survivor}>
+              <i style={{ backgroundColor: survivor.color }} />{survivor.name}
+            </li>)}
+        </ul> : <aside className={styles.inspector} aria-label="Selected observation">
           <h2>Selected observation</h2>
           <span className={styles.survivor}><i style={{backgroundColor: current.survivor.color}} />{current.survivor.name}</span>
           <span className={styles.source}>{current.kind ? eventLabels[current.kind] ?? current.kind : 'Prometheus position'}</span>
@@ -81,9 +87,39 @@ function MovementView({ movements, status, fog, setFog }: {
           {movements.some(({ data }) => data.telemetry.samples > data.telemetry.tracks.reduce((n, t) => n + t.length, 0)) &&
             <p className={styles.note}>Trails are sampled for display.</p>}
           {movements.some(({ data }) => data.log_limit) && <p className={styles.note}>Showing up to 600 recent log observations per survivor.</p>}
-        </aside>
+        </aside>}
       </div>}
   </>
+}
+
+const previewPeriod: MetricsRange = '24h'
+const previewSize = 5
+const nameSurvivor = ({ id, name, character_name }: { id: string; name: string; character_name?: string }) =>
+  ({ id, name: survivorName(name, character_name) })
+
+export function DashboardMovement({ world, status }: { world?: string; status?: ServerStatus }) {
+  const [fog, setFog] = useState(true)
+  const { data: roster, error: rosterError, loading: rosterLoading } =
+    useFetch((signal) => necrologApi.movementSurvivors(world, previewPeriod, undefined, signal), [world])
+  const survivors = useMemo(() => {
+    const recent = new Set(roster?.slice(0, previewSize).map(({ id }) => id))
+    return colorSurvivors((roster ?? []).map(nameSurvivor)).filter(({ id }) => recent.has(id))
+  }, [roster])
+  const { data, error, loading } = useFetch((signal) => loadSurvivorMovements(
+    survivors, (id) => necrologApi.movement(id, previewPeriod, world, undefined, signal), signal,
+  ), [survivors, world], survivors.length ? 60_000 : undefined)
+  return <section className={shared.stack} aria-labelledby="dashboard-movement">
+    <header className={shared.pageHeader}>
+      <h2 className={shared.sectionTitle} id="dashboard-movement">Survivor movement</h2>
+      <Link to={worldLink('/movement', world)}>Open movement map →</Link>
+    </header>
+    {(rosterError || error) && <p className={shared.error}>{rosterError || error}</p>}
+    {data?.movements.length ? <MovementView movements={data.movements} status={status} fog={fog} setFog={setFog} preview />
+      : <p className={shared.empty} role="status">{rosterLoading || loading ? 'Loading movement…'
+        : data?.failed ? 'Movement observations could not be loaded.' : 'No movement observations to preview.'}</p>}
+    {!!data?.failed && !!data.movements.length && <p className={shared.hint}>Some paths could not be loaded.</p>}
+    <p className={shared.hint}>Past 24 hours · up to {previewSize} recently seen survivors</p>
+  </section>
 }
 
 type MovementWindow = {
@@ -119,16 +155,21 @@ function MovementControls({ worldId }: { worldId?: string }) {
   const [fog, setFog] = useState(true)
   const [period, setPeriod] = useState<MetricsRange>('24h')
   const [day, setDay] = useState('')
-  const { data: roster, loading, error } = useFetch((signal) => necrologApi.movementSurvivors(worldId, signal), [worldId])
-  const coloredRoster = useMemo(() => colorSurvivors(roster ?? []), [roster])
+  const today = localDay(new Date())
+  const end = day && day < today ? new Date(`${day}T23:59:59.999`).getTime() : undefined
+  const rangeKey = JSON.stringify([worldId, period, end])
+  const { data, loading, error } = useFetch(
+    async (signal) => ({ key: rangeKey, roster: await necrologApi.movementSurvivors(worldId, period, end, signal) }),
+    [rangeKey],
+  )
+  const roster = data?.key === rangeKey ? data.roster : undefined
+  const coloredRoster = useMemo(() => colorSurvivors((roster ?? []).map(nameSurvivor)), [roster])
   const survivors = useMemo(() => selection ? coloredRoster.filter(({ id }) => selection.has(id)) : coloredRoster,
     [coloredRoster, selection])
   const all = !!roster?.length && survivors.length === roster.length
   const selectionLabel = all ? 'All survivors'
     : survivors.length === 1 ? survivors[0].name
     : survivors.length > 1 ? `${survivors.length} selected` : 'Select survivors'
-  const today = localDay(new Date())
-  const end = day && day < today ? new Date(`${day}T23:59:59.999`).getTime() : undefined
 
   return <>
     <form className={styles.filters} onSubmit={(event) => event.preventDefault()}>
@@ -151,15 +192,15 @@ function MovementControls({ worldId }: { worldId?: string }) {
                 onChange={(event) => setSelection(event.target.checked ? undefined : new Set())} />
               All survivors
             </label>
-            {roster.map(({ id, name }) => <label key={id}>
-              <input type="checkbox" checked={selection?.has(id) ?? true}
+            {roster.map((person) => <label key={person.id}>
+              <input type="checkbox" checked={selection?.has(person.id) ?? true}
                 onChange={(event) => {
                   const next = new Set(selection ?? roster.map((survivor) => survivor.id))
-                  if (event.target.checked) next.add(id)
-                  else next.delete(id)
+                  if (event.target.checked) next.add(person.id)
+                  else next.delete(person.id)
                   setSelection(next)
                 }} />
-              {name}
+              {survivorName(person.name, person.character_name)}
             </label>)}
           </div>
         </details>

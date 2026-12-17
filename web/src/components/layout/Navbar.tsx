@@ -23,26 +23,11 @@ export default function Navbar({ onLogout }: Props) {
   const showPlaceholder = !worlds.some((world) => world.id === selected)
 
   return (
-    <header className={styles.header}>
-      <nav className={styles.nav}>
+    <>
+      <header className={styles.header}>
         <Link to={worldLink('/', worldId)} className={styles.brand}>
           necroLog
         </Link>
-        <div className={styles.links}>
-          {LINKS.filter((link) => (link.to !== '/movement' || movementMap) &&
-            (link.to !== '/reports/session-recap' || recapPreview)).map((link) => (
-            <NavLink
-              key={link.to}
-              to={worldLink(link.to, worldId)}
-              end={link.end}
-              className={({ isActive }) =>
-                isActive ? `${styles.link} ${styles.active}` : styles.link
-              }
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </div>
         <div className={styles.controls}>
           <label className={styles.worldPicker}>
             <span>World</span>
@@ -66,7 +51,16 @@ export default function Navbar({ onLogout }: Props) {
             </button>
           )}
         </div>
+      </header>
+      <nav className={styles.links} aria-label="Site navigation">
+        {LINKS.filter((link) => (link.to !== '/movement' || movementMap) &&
+          (link.to !== '/reports/session-recap' || recapPreview)).map((link) => (
+          <NavLink key={link.to} to={worldLink(link.to, worldId)} end={link.end}
+            className={({ isActive }) => isActive ? `${styles.link} ${styles.active}` : styles.link}>
+            {link.label}
+          </NavLink>
+        ))}
       </nav>
-    </header>
+    </>
   )
 }

@@ -84,7 +84,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.compact}`}>
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>System</h1>

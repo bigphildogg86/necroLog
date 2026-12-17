@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"testing"
+
+	"github.com/Dmetrikx/necrolog/internal/ingest"
+	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 func TestCharacterNamesFollowLivesWithinOneWorld(t *testing.T) {
@@ -26,16 +29,11 @@ func TestCharacterNamesFollowLivesWithinOneWorld(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	names, err := h.deathCharacterNames(ctx, "default", "sam")
-	if err != nil || len(names) != 1 {
-		t.Fatalf("names = %v, err = %v", names, err)
-	}
-	var firstDeath int64
-	if err := db.QueryRow("SELECT id FROM deaths WHERE died_at=20000").Scan(&firstDeath); err != nil {
-		t.Fatal(err)
-	}
-	if names[firstDeath] != "First Survivor" {
-		t.Fatalf("incorrect past life names: %v", names)
+	for death, want := range map[int64]string{20000: "First Survivor", 40000: ""} {
+		name, err := repository.DeathCharacterName(ctx, db, "default", "sam", death, ingest.DeathMergeWindow.Milliseconds())
+		if err != nil || name != want {
+			t.Fatalf("wrong character for death %d: %q, %v", death, name, err)
+		}
 	}
 	records, err := h.zombieKillRecords(ctx, "default", "sam", false)
 	if err != nil || len(records) != 1 || records[0].CurrentCharacter != "New Survivor" || records[0].ZombieKills != 12 {

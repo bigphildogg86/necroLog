@@ -6,9 +6,12 @@ import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
 import UptimeStrip from '@/components/UptimeStrip'
 import WorldMetrics from '@/components/WorldMetrics'
+import { DashboardMovement } from './MovementPage'
 import { formatDuration, formatNumber, formatRelative, formatSurvival } from '@/lib/format'
+import { survivorName } from '@/lib/survivorName'
 import type { Death, MetricsRange, ServerStatus } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
+import dashboard from './DashboardPage.module.css'
 
 function StatusTile({ status }: { status: ServerStatus | null }) {
   // Three states, not two. Before the first poll we don't know, and showing
@@ -36,9 +39,9 @@ function DeathRow({ death, worldId }: { death: Death; worldId?: string }) {
     <tr>
       <td>
         {death.player_id ? (
-          <Link to={worldLink(`/players/${encodeURIComponent(death.player_id)}`, worldId)}>{death.display_name}</Link>
+          <Link to={worldLink(`/players/${encodeURIComponent(death.player_id)}`, worldId)}>{survivorName(death.display_name, death.character_name)}</Link>
         ) : (
-          death.display_name
+          survivorName(death.display_name, death.character_name)
         )}
       </td>
       <td>
@@ -58,30 +61,35 @@ function WorldTelemetryCard({ worldId }: { worldId?: string }) {
   const { data, error } = useFetch((signal) => necrologApi.worldTelemetry(worldId, signal), [worldId], 30_000)
   const sample = data?.sample
   const percentage = (n: number) => new Intl.NumberFormat(undefined, { style: 'percent' }).format(n)
+  const date = sample?.game_date && new Date(`${sample.game_date}T00:00:00Z`)
+  const gameDate = date && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' }).format(date)
+    : sample?.game_date
   return <section className={`${styles.card} ${styles.stack}`} aria-label="World time and weather">
-    <h2 className={styles.sectionTitle}>World time and weather</h2>
+    <h2 className={styles.sectionTitle}>In-game date &amp; time</h2>
     {error && <p className={styles.error}>Could not load world telemetry.</p>}
     {data?.status === 'missing' && <p className={styles.muted}>No sample is available for this world.</p>}
     {data?.status === 'invalid' && <p className={styles.warning}>The world telemetry reading is invalid.</p>}
     {sample && <>
-      <p className={styles.hint}>{data?.status === 'stale' ? 'Stale sample' : 'Last sample'} · {new Date(sample.observed_at).toLocaleString()}</p>
-      <div className={styles.actions}>
-        {(sample.game_date || sample.game_time) && <span>
-          In-game {[sample.game_date, sample.game_time].filter(Boolean).join(' at ')}
-        </span>}
-        {sample.days_since_apocalypse !== undefined &&
-          <span>{sample.days_since_apocalypse.toLocaleString()} days since the apocalypse began</span>}
-        {sample.temperature_c !== undefined && <span>{sample.temperature_c} °C</span>}
+      <div>
+        {sample.game_time && <div className={dashboard.clock}>{sample.game_time}</div>}
+        {gameDate && <p className={dashboard.date}>{gameDate}</p>}
+      </div>
+      <div className={`${styles.actions} ${dashboard.weather}`}>
+        {sample.temperature_c !== undefined && <strong>{sample.temperature_c} °C</strong>}
         {sample.rain !== undefined && <span>Rain {percentage(sample.rain)}</span>}
         {sample.fog !== undefined && <span>Fog {percentage(sample.fog)}</span>}
         {sample.snow !== undefined && <span>Snow {percentage(sample.snow)}</span>}
       </div>
+      {sample.days_since_apocalypse !== undefined &&
+        <p>{sample.days_since_apocalypse.toLocaleString()} days since the apocalypse began</p>}
+      <p className={styles.hint}>{data?.status === 'stale' ? 'Stale sample' : 'Last sample'} · {new Date(sample.observed_at).toLocaleString()}</p>
     </>}
   </section>
 }
 
 export default function DashboardPage() {
-  const { worldId, active, historical, worldTelemetry } = useWorldView()
+  const { worldId, active, worlds, historical, worldTelemetry, movementMap } = useWorldView()
   const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
   const { data: stats, error: statsError } = useFetch((signal) => necrologApi.stats(worldId, signal), [worldId], 60_000)
   const [killRanking, setKillRanking] = useState<'lifetime' | 'single-life'>('lifetime')
@@ -98,17 +106,38 @@ export default function DashboardPage() {
 
   const online = status?.online ? status.players ?? [] : []
   const error = statsError || (!historical && statusError) || historyError || deathsError
+  const worldName = worlds.find((world) => world.id === worldId)?.name ?? active?.name ?? 'necroLog'
 
   return (
     <div className={styles.page}>
       <div className={styles.pageHeader}>
         <div>
-          <h1 className={styles.pageTitle}>necroLog</h1>
-          <p className={styles.subtitle}>Project Zomboid server dashboard</p>
+          <h1 className={styles.pageTitle}>{worldName}</h1>
+          <p className={styles.subtitle}>{historical ? 'Historical world overview' : 'Project Zomboid server overview'}</p>
         </div>
       </div>
 
       {error && <div className={styles.error}>{error}</div>}
+
+      {(movementMap || worldTelemetry || !historical) && <div className={movementMap ? dashboard.overview : dashboard.overviewWithoutMap}>
+        {movementMap && <DashboardMovement world={worldId} status={status ?? undefined} />}
+        {(worldTelemetry || !historical) && <div className={styles.stack}>
+          {worldTelemetry && <WorldTelemetryCard worldId={worldId} />}
+          {!historical && <section className={`${styles.card} ${styles.stack}`}>
+            <header className={styles.pageHeader}>
+              <h2 className={styles.sectionTitle}>Online now</h2>
+              <Link to={worldLink('/players', worldId)}>Survivors →</Link>
+            </header>
+            {online.length ? <ul className={dashboard.onlineList}>
+              {online.map((p) => <li key={p.id}>
+                <Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{survivorName(p.display_name, p.character_name)}</Link>
+                <small className={styles.muted}>{formatDuration(p.total_playtime_ms)} played · {formatNumber(p.death_count)} deaths</small>
+              </li>)}
+            </ul> : <p className={styles.muted}>{!status?.known ? 'Live player status is unavailable.'
+              : status.online ? 'Nobody is connected.' : 'Server is unreachable.'}</p>}
+          </section>}
+        </div>}
+      </div>}
 
       <div className={styles.statGrid}>
         {!historical && (
@@ -142,39 +171,6 @@ export default function DashboardPage() {
 
       <WorldMetrics key={worldId === undefined ? 'default' : `world:${worldId}`} worldId={worldId}
         period={metricsPeriod} setPeriod={setMetricsPeriod} />
-      {worldTelemetry && <WorldTelemetryCard worldId={worldId} />}
-
-      {!historical && <div>
-        <h2 className={styles.pageTitle}>Online now</h2>
-        <div className={styles.tableWrap}>
-          {online.length === 0 ? (
-            <div className={styles.empty}>
-              {!status?.known
-                ? 'Live player status is unavailable.'
-                : status.online ? 'Nobody is connected.' : 'Server is unreachable.'}
-            </div>
-          ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Survivor</th>
-                  <th>Deaths</th>
-                  <th>Playtime</th>
-                </tr>
-              </thead>
-              <tbody>
-                {online.map((p) => (
-                  <tr key={p.id}>
-                    <td><Link to={worldLink(`/players/${encodeURIComponent(p.id)}`, worldId)}>{p.display_name}</Link></td>
-                    <td className={styles.num}>{p.death_count}</td>
-                    <td className={styles.num}>{formatDuration(p.total_playtime_ms)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>}
 
       {killLeaders && <section aria-labelledby="zombie-kill-leaderboard">
         <div className={styles.pageHeader}>
@@ -200,7 +196,7 @@ export default function DashboardPage() {
                   <th scope="col">Player</th>
                   <th scope="col">Account lifetime</th>
                   <th scope="col">Best single life</th>
-                  <th scope="col">Current character</th>
+                  <th scope="col">Current life kills</th>
                 </tr>
               </thead>
               <tbody>
@@ -208,13 +204,13 @@ export default function DashboardPage() {
                   <tr key={player.player_id}>
                     <td>
                       <Link to={worldLink(`/players/${encodeURIComponent(player.player_id)}`, worldId)}>
-                        {player.display_name}
+                        {survivorName(player.display_name, player.current_character)}
                       </Link>
                     </td>
                     <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
                     <td className={styles.num}>{formatNumber(player.best_life_kills)}</td>
                     <td className={styles.num}>
-                      {player.current_character ? `${player.current_character} · ${formatNumber(player.current_kills)}` : formatNumber(player.current_kills)}
+                      {formatNumber(player.current_kills)}
                     </td>
                   </tr>
                 ))}

@@ -5,6 +5,7 @@ import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
+import { survivorName } from '@/lib/survivorName'
 import { formatDate, formatDuration, formatSurvival, formatTime } from '@/lib/format'
 import type { Skill } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
@@ -56,13 +57,15 @@ export default function PlayerDetailPage() {
   }
   const skills = life ? life.skills : data.skills
   const learning = life ? life.learning : data.learning
+  const selectedCharacter = life?.death_id === undefined
+    ? player.character_name : deaths.find((death) => death.id === life.death_id)?.character_name
 
   return (
     <div className={styles.page}>
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>
-            {killRecord?.current_character ? `${killRecord.current_character} (${player.display_name})` : player.display_name}{' '}
+            {survivorName(player.display_name, selectedCharacter)}{' '}
             {!historical && player.online && (
               <span className={`${styles.badge} ${styles.badgeSuccess}`}>online</span>
             )}
@@ -95,9 +98,9 @@ export default function PlayerDetailPage() {
           Stats for{' '}
           <select value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value })}>
             <option value="">Account overview</option>
-            <option value="current">{killRecord?.current_character ?? 'Current life'}</option>
+            <option value="current">{survivorName(player.display_name, player.character_name)} · current life</option>
             {deaths.map((death) => <option key={death.id} value={death.id}>
-              {death.character_name ?? 'Unnamed life'} · died {formatTime(death.died_at)}
+              {survivorName(player.display_name, death.character_name)} · died {formatTime(death.died_at)}
             </option>)}
           </select>
         </label>
@@ -172,7 +175,7 @@ export default function PlayerDetailPage() {
                 {deaths.map((d) => (
                   <tr key={d.id}>
                     <td className={styles.muted}>
-                      {d.character_name && <div><strong>{d.character_name}</strong></div>}
+                      <div><strong>{survivorName(player.display_name, d.character_name)}</strong></div>
                       {formatTime(d.died_at)}
                       {/* Prose belongs under the row, not squeezed into a
                           column of its own. */}

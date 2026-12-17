@@ -50,11 +50,13 @@ func (k Kind) Title() string {
 func (k Kind) NotificationKind() string { return "report." + string(k) }
 
 type Event struct {
-	At     time.Time `json:"at"`
-	Kind   string    `json:"event"`
-	Player string    `json:"player,omitempty"`
-	Skills []Skill   `json:"recorded_skills,omitempty"`
-	Death  *Death    `json:"death_details,omitempty"`
+	At        time.Time `json:"at"`
+	Kind      string    `json:"event"`
+	Player    string    `json:"player,omitempty"`
+	Character string    `json:"character_name,omitempty"`
+	Skills    []Skill   `json:"recorded_skills,omitempty"`
+	Death     *Death    `json:"death_details,omitempty"`
+	actor     string
 }
 
 type Facts struct {
@@ -87,9 +89,9 @@ and what players did between events. A connection is not evidence of how long so
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
 If zombie_kills_by_character is present, mention at least one named kill highlight with its exact recorded count.
 If an entry has likely_roadkills, describe those kills as likely roadkills and as part of its observed kill count. Never add likely roadkills to the total or count impact packets as kills or distinct zombies.
-Format a character and account together as Character Name (player). Use the account alone when the character name is absent.
+Always format a survivor as player (Character Name) when both are recorded. When a factual label already uses that format, reproduce it. Use the player account alone when the character name is absent.
 Use zombie_kills_observed_in_window for the group total. Each entry describes a separate life. These are minimum observed kills within the selected window, never lifetime totals or evidence that nobody else got kills.
-When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
+When deaths are among the highlights, name at least one. For every death you describe, keep the recorded player, character and death details together. Prefer recorded survival hours to coordinates when available.
 World conditions are one sampled observation. The game date and days since the apocalypse use the in-game calendar and elapsed days. Keep them separate from real dates and survivor ages. Do not describe weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
@@ -179,6 +181,9 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 	if kind == SessionRecap && s.movement != nil {
 		facts.Movement = s.collectMovement(ctx, facts)
 	}
+	if err := facts.qualifyPlayers(ctx, s.db); err != nil {
+		return Facts{}, err
+	}
 	return facts, nil
 }
 
@@ -252,9 +257,9 @@ func (f Facts) Summary() string {
 		if featuredDeath != nil {
 			death := featuredDeath.Death
 			if death.Hours != nil {
-				details = append(details, fmt.Sprintf("%s died with %g recorded survival hours.", featuredDeath.Player, *death.Hours))
+				details = append(details, fmt.Sprintf("%s died with %g recorded survival hours.", featuredDeath.survivor(), *death.Hours))
 			} else if death.X != nil && death.Y != nil {
-				details = append(details, fmt.Sprintf("%s died at tile coordinates %g, %g.", featuredDeath.Player, *death.X, *death.Y))
+				details = append(details, fmt.Sprintf("%s died at tile coordinates %g, %g.", featuredDeath.survivor(), *death.X, *death.Y))
 			}
 		}
 	}
@@ -267,7 +272,7 @@ func (f Facts) Summary() string {
 		}
 	} else if featuredSkill != nil {
 		skill := featuredSkill.Skills[0]
-		details = append(details, fmt.Sprintf("%s had a recorded %s level of %d.", featuredSkill.Player, skill.Name, skill.Level))
+		details = append(details, fmt.Sprintf("%s had a recorded %s level of %d.", featuredSkill.survivor(), skill.Name, skill.Level))
 	}
 	if creations = max(creations, f.Creations); creations > 0 {
 		details = append(details, fmt.Sprintf("Characters created: %d.", creations))

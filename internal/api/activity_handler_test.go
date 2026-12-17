@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
 func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
@@ -15,11 +17,11 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 		  ('archive','sam','Sam',0,0),('default','sam','Other Sam',0,0)`,
 		`INSERT INTO deaths(world_id,player_id,died_at,historical) VALUES
 		  ('archive','sam',1000,1),('archive','sam',3000,0),('default','sam',3000,0)`,
-		`INSERT INTO events(world_id,ts,kind,actor,source,source_ref) VALUES
-		  ('archive',1000,'player.died','sam','logs','perk'),
-		  ('archive',1900,'player.died','sam','logs','user'),
-		  ('archive',2000,'player.connected','sam','logs','join'),
-		  ('archive',3000,'player.died','sam','logs','second')`,
+		`INSERT INTO events(world_id,ts,kind,actor,source,source_ref,payload) VALUES
+		  ('archive',1000,'player.died','sam','logs','perk','{"character_name":"First Survivor"}'),
+		  ('archive',1900,'player.died','sam','logs','user','{}'),
+		  ('archive',2000,'player.connected','sam','logs','join','{}'),
+		  ('archive',3000,'player.died','sam','logs','second','{"character_name":"Second Survivor"}')`,
 	} {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -44,6 +46,9 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 	if total != 3 || len(all) != 3 || all[0].Time != 3000 || all[1].Kind != "player.connected" || all[2].Time != 1000 || all[2].Actor != "Sam" {
 		t.Fatalf("unexpected mixed activity: %v (total %d)", all, total)
 	}
+	if all[0].Character != "Second Survivor" || all[1].Character != "" || all[2].Character != "First Survivor" {
+		t.Fatalf("unexpected character attribution: %v", all)
+	}
 	deaths, total := read(base + "&kind=player.died&limit=1&offset=1")
 	if total != 2 || len(deaths) != 1 || deaths[0] != all[2] || all[0].ID == all[2].ID {
 		t.Fatalf("unexpected paginated deaths: %v (total %d)", deaths, total)
@@ -53,7 +58,51 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 		t.Fatalf("unexpected final page: %v (total %d)", empty, total)
 	}
 	other, total := read("/activity?kind=player.died")
-	if total != 1 || len(other) != 1 || other[0].Actor != "Other Sam" {
+	if total != 1 || len(other) != 1 || other[0].Actor != "Other Sam" || other[0].Character != "" {
 		t.Fatalf("unexpected default-world activity: %v (total %d)", other, total)
+	}
+}
+
+func TestCharacterNameHonorsWorldAndLifeBoundaries(t *testing.T) {
+	db := harnessDB(t)
+	_, err := db.Exec(`
+		INSERT INTO worlds(id,name) VALUES ('archive','Archive');
+		INSERT INTO players(world_id,id,display_name,first_seen_at,last_seen_at) VALUES
+		  ('archive','sam','Sam',0,0),('default','sam','Sam',0,0);
+		INSERT INTO deaths(world_id,player_id,died_at) VALUES ('archive','sam',3000);
+		INSERT INTO events(world_id,ts,kind,actor,source,source_ref,payload) VALUES
+		  ('archive',2000,'player.zombie_kill_snapshot','sam','logs','life1','{"character_name":"First Survivor"}'),
+		  ('archive',4000,'character.created','sam','logs','new','{}'),
+		  ('archive',5000,'player.zombie_kill_snapshot','sam','logs','life2','{"character_name":"Second Survivor"}'),
+		  ('default',5000,'player.zombie_kill_snapshot','sam','logs','other','{"character_name":"Other World"}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		world      string
+		start, end int64
+		want       string
+	}{
+		{"archive", 2100, 2900, "First Survivor"},
+		{"archive", 3500, 3900, ""},
+		{"archive", 4000, 6000, "Second Survivor"},
+		{"archive", 2000, 6000, ""},
+		{"default", 4000, 6000, "Other World"},
+	} {
+		got, err := repository.CharacterName(t.Context(), db, tc.world, "sam", tc.start, tc.end)
+		if err != nil || got != tc.want {
+			t.Fatalf("%+v: got %q, %v", tc, got, err)
+		}
+	}
+	_, err = db.Exec(`
+		INSERT INTO deaths(world_id,player_id,died_at) VALUES ('archive','sam',7000);
+		INSERT INTO events(world_id,ts,kind,actor,source,source_ref,payload) VALUES
+		  ('archive',3000,'player.died','sam','logs','named-death','{"character_name":"First Survivor"}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := repository.DeathCharacterName(t.Context(), db, "archive", "sam", 7000, 5000)
+	if err != nil || name != "" {
+		t.Fatalf("unnamed death inherited the previous life: %q, %v", name, err)
 	}
 }

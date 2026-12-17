@@ -31,6 +31,7 @@ export interface ZombieKillLeader {
 export interface OnlinePlayer {
   id: string
   display_name: string
+  character_name?: string
   death_count: number
   total_playtime_ms: number
 }
@@ -55,6 +56,7 @@ export interface ServerPing {
 export interface Player {
   id: string
   display_name: string
+  character_name?: string
   steam_id?: string
   first_seen_at: Millis
   last_seen_at: Millis
@@ -157,6 +159,7 @@ export interface EventRow {
   ts: Millis
   kind: string
   actor: string
+  character_name?: string
   payload: string
   source: string
 }
@@ -246,6 +249,7 @@ export interface RecapPreview {
   death_highlights?: {
     at: string
     player?: string
+    character_name?: string
     death_details?: { recorded_hours_survived?: number }
   }[]
   movement?: {

@@ -3,6 +3,7 @@ import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { formatTime } from '@/lib/format'
+import { survivorName } from '@/lib/survivorName'
 import styles from '@/styles/shared.module.css'
 
 const PAGE_SIZE = 50
@@ -15,6 +16,14 @@ const KINDS = [
   { value: 'skill.snapshot', label: 'Skills' },
   { value: 'character.created', label: 'New characters' },
 ]
+
+const eventLabels: Record<string, string> = {
+  'player.connected': 'Connected',
+  'player.disconnected': 'Disconnected',
+  'player.died': 'Death',
+  'skill.snapshot': 'Skill snapshot',
+  'character.created': 'Character created',
+}
 
 export default function ActivityPage() {
   const { worldId } = useWorldView()
@@ -29,18 +38,18 @@ export default function ActivityPage() {
   const shown = offset + (data?.items.length ?? 0)
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.compact}`}>
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>Activity</h1>
           <p className={styles.subtitle}>Recorded events for the selected world</p>
         </div>
-        <div>
+        <div className={styles.actions} aria-label="Event filters" role="group">
           {KINDS.map((k) => (
             <button
               key={k.value}
               className={`${styles.button} ${kind === k.value ? '' : styles.buttonGhost}`}
-              style={{ marginLeft: 6 }}
+              aria-pressed={kind === k.value}
               onClick={() => { setKind(k.value); setOffset(0) }}
             >
               {k.label}
@@ -65,8 +74,8 @@ export default function ActivityPage() {
             {data?.items.map((e) => (
               <tr key={e.id}>
                 <td className={styles.muted}>{formatTime(e.ts)}</td>
-                <td>{e.kind}</td>
-                <td>{e.actor || '—'}</td>
+                <td>{eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ')}</td>
+                <td>{e.actor ? survivorName(e.actor, e.character_name) : '—'}</td>
                 <td className={styles.muted}>{e.source}</td>
               </tr>
             ))}
