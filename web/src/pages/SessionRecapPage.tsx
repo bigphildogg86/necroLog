@@ -152,6 +152,17 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           </ul>}
           {result.movement.partial_coverage && <p className={shared.hint}>Movement coverage is partial for this window.</p>}
         </div>}
+        {!!result.learning_highlights?.length && <div>
+          <h3>Learning &amp; Media</h3>
+          <ul>
+            {result.learning_highlights.map((entry, index) => <li key={`${entry.player}:${index}`}>
+              <strong>{entry.player}</strong>
+              {!!entry.pages_read && <> · {entry.pages_read.toLocaleString()} pages read</>}
+              {!!entry.books_finished && <> · {entry.books_finished.toLocaleString()} books finished</>}
+              {!!entry.tv_exposure_game_seconds && <> · About {(entry.tv_exposure_game_seconds / 60).toLocaleString(undefined, { maximumFractionDigits: 1 })} in-game minutes near a playing TV</>}
+            </li>)}
+          </ul>
+        </div>}
       </section>
       <section className={`${shared.card} ${shared.stack}`} aria-label="Recap facts">
         <h2 className={shared.sectionTitle}>

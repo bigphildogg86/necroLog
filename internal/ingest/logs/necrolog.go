@@ -16,7 +16,7 @@ func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 	}
 	parts := zombieKillsLine.FindStringSubmatch(body)
 	if parts == nil {
-		return Event{}, false
+		return parseLearning(body, line, at)
 	}
 	if _, err := strconv.ParseUint(parts[2], 10, 31); err != nil {
 		return Event{}, false

@@ -43,7 +43,7 @@ export default function PlayerDetailPage() {
   if (error) return <div className={styles.page}>{back}<div className={styles.error}>{error}</div></div>
   if (!data) return null
 
-  const { player, sessions, skills, deaths } = data
+  const { player, sessions, skills, deaths, learning } = data
 
   return (
     <div className={styles.page}>
@@ -92,6 +92,22 @@ export default function PlayerDetailPage() {
           )}
         </div>
       </div>
+
+      {learning && <section aria-labelledby="learning-and-media">
+        <h2 id="learning-and-media" className={styles.pageTitle}>Learning &amp; Media</h2>
+        <div className={styles.card}>
+          {learning.activity.pages_read !== undefined &&
+            <p>{learning.activity.pages_read.toLocaleString()} pages read · {learning.activity.books_finished ?? 0} books finished</p>}
+          {learning.activity.tv_exposure_game_seconds !== undefined && <p title="Estimated elapsed game time within the same room as a playing VHS">
+            About {(learning.activity.tv_exposure_game_seconds / 60).toLocaleString(undefined, { maximumFractionDigits: 1 })} in-game minutes near a playing TV
+          </p>}
+          {learning.books && <ul>
+            {learning.books.map((book) => <li key={book.type}>
+              {book.title} · Last recorded progress {book.page.toLocaleString()} / {book.length.toLocaleString()} pages
+            </li>)}
+          </ul>}
+        </div>
+      </section>}
 
       <div>
         <h2 className={styles.pageTitle}>Deaths</h2>

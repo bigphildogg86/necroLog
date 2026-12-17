@@ -87,7 +87,18 @@ export interface Death {
   obituary_title?: string
 }
 
+export interface LearningActivity {
+  player: string
+  pages_read?: number
+  books_finished?: number
+  tv_exposure_game_seconds?: number
+}
+
 export interface PlayerDetail {
+  learning?: {
+    activity: LearningActivity
+    books?: { type: string; title: string; page: number; length: number }[]
+  }
   player: Player
   sessions: Session[]
   skills: Skill[]
@@ -171,6 +182,7 @@ export interface MapLabel {
 }
 
 export interface RecapPreview {
+  learning_highlights?: LearningActivity[]
   facts_json: string
   status: 'ready' | 'empty' | 'unavailable'
   recap?: string

@@ -6,6 +6,22 @@ leaves the save untouched. necroLog merges the reading with the native death
 logs in the same world and includes it in obituary facts, the website, and
 daily digests. A recorded zero is shown. Missing readings are omitted.
 
+The Build 42.23 reading hook records increases in the game's per-character
+page counter for paginated books. Survivor profiles show recorded pages,
+completions, and the latest observed progress by book. Recaps use the
+selected world's observations within the requested time range.
+
+VHS exposure is an estimate in game time. The mod samples awake survivors
+every five real seconds and counts an interval when both samples find the
+same audible, playing VHS television in the same room within three tiles.
+Broadcast TV and confirmed attention are outside this metric.
+
+On the private server, read part of a paginated skill book and check for
+`v1|book_pages` rows. Start a VHS near the test character and wait for
+`v1|tv_exposure` rows, then leave the room and confirm they stop. Check the
+survivor profile and a recap covering the readings. Both kinds of telemetry
+arrive through the same read-only log sync.
+
 For a private test, copy `Contents/mods/NecroLogTelemetry` into the
 `Zomboid/mods` directory on the game server and on the test client. On
 Windows this is normally `%USERPROFILE%\Zomboid\mods`. Enable the

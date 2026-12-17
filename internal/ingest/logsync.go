@@ -14,6 +14,7 @@ import (
 
 	"github.com/Dmetrikx/necrolog/internal/ingest/files"
 	"github.com/Dmetrikx/necrolog/internal/ingest/logs"
+	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/notify"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 )
@@ -212,9 +213,12 @@ func (p logProjection) applyEvent(
 	}
 	id := PlayerID(e.Name)
 	atMs := e.At.UnixMilli()
-	if e.Kind == logs.KindZombieAttack {
+	switch e.Kind {
+	case logs.KindZombieAttack:
 		// Rotated and staged copies may have different byte offsets.
 		ref = fmt.Sprintf("zombie-attack:%x", sha256.Sum256([]byte(e.Line)))
+	case learning.KindReading, learning.KindTV:
+		ref = fmt.Sprintf("learning:%x", sha256.Sum256([]byte(e.Line)))
 	}
 
 	isNew, err := recordEvent(ctx, q, EventRecord{

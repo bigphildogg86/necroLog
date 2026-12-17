@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Dmetrikx/necrolog/internal/learning"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 )
 
@@ -266,11 +267,17 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 			d.ObituaryTitle, d.Obituary))
 	}
 
+	activity, err := learning.ForPlayer(ctx, h.db, worldID, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load learning activity")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player":   playerJSON(p, guestRequest(r)),
 		"sessions": sessionItems,
 		"skills":   skillItems,
 		"deaths":   deathItems,
+		"learning": activity,
 	})
 }
 
