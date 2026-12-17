@@ -25,6 +25,7 @@ type characterLife struct {
 	HoursAlive      *float64               `json:"hours_alive,omitempty"`
 	Kills           *int64                 `json:"zombie_kills,omitempty"`
 	LikelyRoadkills int64                  `json:"likely_roadkills"`
+	Timeline        *lifeTimelinePage      `json:"timeline,omitempty"`
 }
 
 // Scope evidence to the same account and world, using merged deaths and any

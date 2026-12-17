@@ -74,8 +74,28 @@ type Encounter struct {
 }
 
 func (f *Facts) collectEncounters(ctx context.Context, tx *sql.Tx) error {
+	clusters, partial, err := PlayerEncounters(ctx, tx, f.World, "", f.Start.UnixMilli(), f.End.UnixMilli())
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(clusters, func(a, b Encounter) int {
+		if a.Hits != b.Hits {
+			return b.Hits - a.Hits
+		}
+		return b.Start.Compare(a.Start)
+	})
+	f.Encounters = clusters[:min(6, len(clusters))]
+	f.EncounterCoveragePartial = partial
+	return nil
+}
+
+// PlayerEncounters groups logged zombie hits within a half-open interval.
+// An empty player selects all accounts in the world for a recap.
+func PlayerEncounters(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, world, playerID string, start, end int64) ([]Encounter, bool, error) {
 	const maxHits = 15000
-	rows, err := tx.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		WITH hits AS (
 			SELECT actor, ts, json_extract(point,'$.x') AS x, json_extract(point,'$.y') AS y,
 			       json_extract(point,'$.z') AS z, id
@@ -83,6 +103,7 @@ func (f *Facts) collectEncounters(ctx context.Context, tx *sql.Tx) error {
 				SELECT actor,ts,id,CASE WHEN json_valid(payload) THEN payload ELSE '{}' END AS point
 				FROM tracked_events
 				WHERE world_id=?1 AND ts>=?2 AND ts<?3 AND kind='player.zombie_attack' AND source='logs'
+				  AND (?5='' OR actor=?5)
 			)
 			WHERE json_type(point,'$.x') IN ('integer','real') AND json_type(point,'$.y') IN ('integer','real')
 		)
@@ -95,19 +116,20 @@ func (f *Facts) collectEncounters(ctx context.Context, tx *sql.Tx) error {
 			       AND c.source='logs' AND c.ts BETWEEN h.ts-300000 AND h.ts),-1))
 		FROM hits h LEFT JOIN tracked_players p ON p.world_id=?1 AND p.id=h.actor
 		WHERE abs(h.x)<=1000000 AND abs(h.y)<=1000000 ORDER BY h.actor,h.ts,h.id LIMIT ?4`,
-		f.World, f.Start.UnixMilli(), f.End.UnixMilli(), maxHits+1)
+		world, start, end, maxHits+1, playerID)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var clusters []Encounter
+	clusters := []Encounter{}
+	var partial bool
 	var current Encounter
 	var currentActor string
 	count := 0
 	for rows.Next() {
 		count++
 		if count > maxHits {
-			f.EncounterCoveragePartial = true
+			partial = true
 			break
 		}
 		var actor, player string
@@ -116,7 +138,7 @@ func (f *Facts) collectEncounters(ctx context.Context, tx *sql.Tx) error {
 		var z *float64
 		var boundary int64
 		if err := rows.Scan(&actor, &player, &ts, &x, &y, &z, &boundary); err != nil {
-			return err
+			return nil, false, err
 		}
 		at := time.UnixMilli(ts).UTC()
 		if current.Hits == 0 || currentActor != actor || (boundary >= 0 && boundary >= current.End.UnixMilli()) ||
@@ -132,19 +154,12 @@ func (f *Facts) collectEncounters(ctx context.Context, tx *sql.Tx) error {
 		current.Hits++
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, false, err
 	}
 	if current.Hits > 0 {
 		clusters = append(clusters, current)
 	}
-	slices.SortStableFunc(clusters, func(a, b Encounter) int {
-		if a.Hits != b.Hits {
-			return b.Hits - a.Hits
-		}
-		return b.Start.Compare(a.Start)
-	})
-	f.Encounters = clusters[:min(6, len(clusters))]
-	return nil
+	return clusters, partial, nil
 }
 
 func sameEncounterFloor(a, b *float64) bool {

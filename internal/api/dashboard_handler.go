@@ -427,6 +427,19 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "could not load character life")
 			return
 		}
+		var timelineOffset int64
+		if raw := r.URL.Query().Get("timeline_offset"); raw != "" {
+			timelineOffset, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || timelineOffset < 0 {
+				writeError(w, http.StatusBadRequest, "timeline_offset must be a nonnegative integer")
+				return
+			}
+		}
+		life.Timeline, err = h.lifeTimeline(ctx, worldID, id, life.start, life.end, timelineOffset)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character timeline")
+			return
+		}
 		if signedInAdmin(r) {
 			life.Injuries, err = survivor.Injuries(ctx, h.db, worldID, id, life.start, life.end)
 			if err != nil {

@@ -134,12 +134,28 @@ export interface InjuryObservation {
   bleeding: number
 }
 
+export type LifeTimelineEntry = { at: Millis; x?: number; y?: number } & (
+  | { kind: 'skill'; perk: string; level: number; previous_level: number | null }
+  | { kind: 'kills'; total: number; previous_total: number | null }
+  | { kind: 'reading'; title: string; pages: number; previous_pages: number; length: number }
+  | { kind: 'encounter'; end: Millis; hits: number }
+)
+
+export interface LifeTimelinePage {
+  items: LifeTimelineEntry[]
+  offset: number
+  limit: number
+  has_older: boolean
+  partial_encounters?: boolean
+}
+
 export interface PlayerDetail {
   likely_roadkills?: number
   zombie_kills?: ZombieKillLeader | null
   learning?: LearningProfile
   life?: {
     death_id?: number
+    timeline?: LifeTimelinePage
     telemetry?: SurvivorObservation[]
     injuries?: InjuryObservation[]
     skills: Skill[]

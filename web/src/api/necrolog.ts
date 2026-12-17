@@ -33,8 +33,9 @@ export const necrologApi = {
 
   players: (limit = 50, offset = 0, world?: string, table?: TableQuery, signal?: AbortSignal) =>
     api.get<Page<Player>>(`/players${query(world, { ...pageParams(limit, offset), ...tableParams(table) })}`, signal),
-  player: (id: string, world?: string, life?: string) =>
-    api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world, life ? { life } : undefined)}`),
+  player: (id: string, world?: string, life?: string, timelineOffset = 0, signal?: AbortSignal) =>
+    api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world, life
+      ? { life, ...(timelineOffset ? { timeline_offset: String(timelineOffset) } : {}) } : undefined)}`, signal),
   movementSurvivors: (world: string | undefined, period: MetricsRange, end: number | undefined, signal: AbortSignal) =>
     api.get<{ id: string; name: string; character_name?: string }[]>(`/map/survivors${query(world, {
       range: period, ...(end !== undefined ? { end: String(end) } : {}),

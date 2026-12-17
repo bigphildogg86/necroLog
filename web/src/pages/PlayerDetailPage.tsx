@@ -1,5 +1,6 @@
 import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelemetry'
 import DataTable from '@/components/DataTable'
+import LifeTimeline from '@/components/LifeTimeline'
 import { deathCause, deathDate, deathLocation, deathSurvived } from '@/components/DeathTableColumns'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -40,10 +41,12 @@ export default function PlayerDetailPage() {
   const { worldId, active, historical } = useWorldView()
   const { id = '' } = useParams()
   const selectionKey = JSON.stringify([worldId ?? active?.id, id])
-  const [selection, setSelection] = useState({ key: '', life: '' })
+  const [selection, setSelection] = useState({ key: '', life: '', offset: 0 })
   const selectedLife = selection.key === selectionKey ? selection.life : ''
+  const timelineOffset = selection.key === selectionKey ? selection.offset : 0
   const { data, loading, error } = useFetch(
-    () => necrologApi.player(id, worldId, selectedLife), [id, worldId, selectedLife], historical ? undefined : 15_000,
+    (signal) => necrologApi.player(id, worldId, selectedLife, timelineOffset, signal),
+    [id, worldId, selectedLife, timelineOffset], historical ? undefined : 15_000,
   )
   const back = <Link to={worldLink('/players', worldId)} className={styles.subtitle}>← All survivors</Link>
 
@@ -59,8 +62,8 @@ export default function PlayerDetailPage() {
   }
   const skills = life ? life.skills : data.skills
   const learning = life ? life.learning : data.learning
-  const selectedCharacter = life?.death_id === undefined
-    ? player.character_name : deaths.find((death) => death.id === life.death_id)?.character_name
+  const lifeDeath = deaths.find((death) => death.id === life?.death_id)
+  const selectedCharacter = life?.death_id === undefined ? player.character_name : lifeDeath?.character_name
 
   return (
     <div className={styles.page}>
@@ -98,7 +101,7 @@ export default function PlayerDetailPage() {
       <section className={styles.card} aria-label="Survivor stats scope">
         <label>
           Stats for{' '}
-          <select value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value })}>
+          <select value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value, offset: 0 })}>
             <option value="">Account overview</option>
             <option value="current">{survivorName(player.display_name, player.character_name)} · current life</option>
             {deaths.map((death) => <option key={death.id} value={death.id}>
@@ -109,7 +112,12 @@ export default function PlayerDetailPage() {
         {life?.hours_alive !== undefined && <p>{formatSurvival(life.hours_alive)} survived in-game</p>}
         {life?.zombie_kills !== undefined && <p>{life.zombie_kills.toLocaleString()} zombie kills this life</p>}
         {life?.likely_roadkills !== undefined && <p>{life.likely_roadkills.toLocaleString()} likely roadkills this life</p>}
+        {!life && <p className={styles.hint}>Choose a character life to see its timeline.</p>}
       </section>
+
+      {life && <LifeTimeline page={life.timeline?.offset === timelineOffset ? life.timeline : undefined}
+        world={player.world_id} death={lifeDeath}
+        onPage={(offset) => setSelection({ key: selectionKey, life: selectedLife, offset })} />}
 
       <div>
         <h2 className={styles.pageTitle}>{life ? 'Skills recorded in this life' : 'Latest recorded skills'}</h2>

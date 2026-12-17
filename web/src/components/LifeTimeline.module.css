@@ -1,0 +1,27 @@
+.timeline {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+  border-inline-start: 1px solid var(--color-border);
+  margin-inline-start: 5px;
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+}
+
+.timeline li {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+}
+
+.timeline li::before {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-start: -21px;
+  content: '';
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
