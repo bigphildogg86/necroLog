@@ -12,6 +12,7 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/llm"
 	"github.com/Dmetrikx/necrolog/internal/telemetry"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 type Kind string
@@ -22,7 +23,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 6
+	PromptVersion        = 7
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -56,6 +57,10 @@ type Event struct {
 }
 
 type Facts struct {
+	SurvivorActivity []survivor.Observation `json:"survivor_activity,omitempty"`
+	SkillGains []SkillGain `json:"skill_gains,omitempty"`
+	Encounters []Encounter `json:"combat_encounters,omitempty"`
+	EncounterCoveragePartial bool `json:"combat_encounter_coverage_partial,omitempty"`
 	World          string              `json:"world"`
 	Start          time.Time           `json:"start_inclusive"`
 	End            time.Time           `json:"end_exclusive"`
@@ -84,6 +89,9 @@ Use zombie_kills_observed_in_window for the group total. Each entry describes a 
 When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
 World weather is one sampled observation. Keep the in-game clock separate from real time and do not describe the weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
+When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
+Combat encounters are clusters of recorded zombie hits on a named survivor near the supplied coordinates. Never infer kills, weapons, injuries, causes of death, or that two survivors fought together from those clusters.
+Survivor activity lists individual observations. XP increases are samples, not whole-window totals. Media training means a known media line awarded XP or a recipe, without a confirmed program title. A travel mode is a point observation, never proof of journey length or distance.
 Reading counts are newly observed pages. TV exposure is estimated in-game time near playing media, without evidence of attention or a specific show.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
 Omit connections and disconnections when the bundle contains gameplay highlights. Otherwise summarize them in one short clause.
@@ -148,6 +156,10 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 	if err := facts.collectKills(ctx, tx); err != nil {
 		return Facts{}, err
 	}
+	if err := facts.collectSkillGains(ctx, tx); err != nil { return Facts{}, err }
+	if err := facts.collectEncounters(ctx, tx); err != nil { return Facts{}, err }
+	facts.SurvivorActivity, err = survivor.Observations(ctx,tx,world,"",start.UnixMilli(),end.UnixMilli())
+	if err != nil { return Facts{},err }
 	if err := tx.Commit(); err != nil {
 		return Facts{}, err
 	}
@@ -161,7 +173,7 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 }
 
 func (f Facts) HasActivity() bool {
-	return f.Telemetry != nil || len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.ZombieKills > 0 || f.Connections > 0 || f.Disconnections > 0 ||
+	return len(f.SkillGains) > 0 || len(f.SurvivorActivity)>0 || f.Telemetry != nil || len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.ZombieKills > 0 || f.Connections > 0 || f.Disconnections > 0 ||
 		(f.Movement != nil && f.Movement.SurvivorsWithRoutes > 0)
 }
 
@@ -196,6 +208,10 @@ func (f Facts) Summary() string {
 		details = append(details, fmt.Sprintf("%s accounted for %d.", entry.survivor(), entry.Kills))
 		break
 	}
+	if len(f.Encounters)>0 {
+		h := f.Encounters[0]
+		details=append(details,fmt.Sprintf("%s took %d recorded zombie hits near tile %g, %g.",h.Player,h.Hits,h.X,h.Y))
+	}
 	if f.ZombieAttacks > 0 {
 		details = append(details, fmt.Sprintf("The logs record %d zombie hits on survivors.", f.ZombieAttacks))
 	}
@@ -226,12 +242,35 @@ func (f Facts) Summary() string {
 			}
 		}
 	}
-	if featuredSkill != nil {
+	if len(f.SkillGains)>0 {
+		gain:=f.SkillGains[0]
+		if gain.Previous!=nil {
+			details=append(details,fmt.Sprintf("%s improved %s from %d to %d.",gain.Player,gain.Skill,*gain.Previous,gain.Level))
+		} else {
+			details=append(details,fmt.Sprintf("%s recorded a change to %s level %d.",gain.Player,gain.Skill,gain.Level))
+		}
+	} else if featuredSkill != nil {
 		skill := featuredSkill.Skills[0]
 		details = append(details, fmt.Sprintf("%s had a recorded %s level of %d.", featuredSkill.Player, skill.Name, skill.Level))
 	}
 	if creations = max(creations, f.Creations); creations > 0 {
 		details = append(details, fmt.Sprintf("Characters created: %d.", creations))
+	}
+	for _, item:=range f.SurvivorActivity {
+		switch item.Kind {
+		case survivor.KindRecipe:
+			details=append(details,fmt.Sprintf("%s learned %s.",item.Player,item.Label))
+		case survivor.KindXP:
+			details=append(details,fmt.Sprintf("%s recorded an increase of %g %s XP.",item.Player,item.XP,item.Perk))
+		case survivor.KindMedia:
+			details=append(details,fmt.Sprintf("%s had a recorded media training event.",item.Player))
+		case survivor.KindTravel:
+			mode:=map[string]string{"on_foot":"on foot","driver":"in the driver's seat","passenger":"as a passenger"}[item.Mode]
+			if mode!="" { details=append(details,fmt.Sprintf("%s was observed %s.",item.Player,mode)) }
+		case survivor.KindOccupation:
+			continue
+		}
+		break
 	}
 	if len(details) == 0 && f.Telemetry != nil {
 		if f.Telemetry.GameTime != "" {

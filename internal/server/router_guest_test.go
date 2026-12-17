@@ -23,6 +23,8 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 	}
 	for _, query := range []string{
 		`INSERT INTO players(id,display_name,steam_id,first_seen_at,last_seen_at) VALUES ('sam','Sam','private-steam-id',1,2)`,
+		`INSERT INTO events(ts,kind,actor,payload,source,source_ref)
+			VALUES (4,'survivor.injuries','sam','{"bites":"1","scratches":"2","bleeding":"3"}','logs','private-injury')`,
 		`INSERT INTO server_pings(world_id,ts,online,player_count,error) VALUES ('default',1,0,0,'private-upstream-error')`,
 		`INSERT INTO reports(world_id,kind,period_end,period_start,facts_json,prompt_version,system_prompt,max_tokens,provider,model,status,body)
 		  VALUES ('default','session-recap',3,2,'private-report-facts',1,'private-system-prompt',10,'ollama','test','ready','Shared recap')`,
@@ -69,6 +71,15 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 			t.Fatalf("guest response for %s contains private or cacheable data", path)
 		}
 	}
+	for _,path:=range []string{"/api/players/sam?life=current","/api/activity","/api/activity?kind=survivor.injuries"} {
+		if rec:=request(router,"GET",path,"",http.StatusOK); strings.Contains(rec.Body.String(),"injur") {
+			t.Fatalf("injury record leaked to guest through %s: %s",path,rec.Body)
+		}
+	}
+	legacyOpen:=makeRouter(api.AuthConfig{})
+	if rec:=request(legacyOpen,"GET","/api/players/sam?life=current","",http.StatusOK); strings.Contains(rec.Body.String(),"injur") {
+		t.Fatalf("injury record leaked in the legacy open-access mode: %s",rec.Body)
+	}
 	for _, route := range [][2]string{
 		{"GET", "/api/version"}, {"GET", "/api/jobs"}, {"POST", "/api/jobs/log-sync/run"},
 		{"GET", "/api/ingest/runs"}, {"GET", "/api/events"}, {"GET", "/api/personas"},
@@ -84,6 +95,12 @@ func TestGuestViewSeparatesReadOnlyAndAdminRoutes(t *testing.T) {
 	request(legacy, "GET", "/api/activity", "", http.StatusUnauthorized)
 	login := request(router, "POST", "/api/login", `{"password":"test-password"}`, http.StatusOK)
 	session = login.Result().Cookies()[0]
+	if rec:=request(router,"GET","/api/players/sam?life=current","",http.StatusOK); !strings.Contains(rec.Body.String(),`"bleeding":3`) {
+		t.Fatalf("signed-in admin could not view injury timeline: %s",rec.Body)
+	}
+	if rec:=request(router,"GET","/api/events?kind=survivor.injuries","",http.StatusOK); strings.Contains(rec.Body.String(),"bleeding") {
+		t.Fatalf("raw events contained private injury data: %s",rec.Body)
+	}
 	admin := request(router, "GET", "/api/version", "", http.StatusOK)
 	if !strings.Contains(admin.Header().Get("Cache-Control"), "no-store") {
 		t.Fatal("admin response is cacheable")

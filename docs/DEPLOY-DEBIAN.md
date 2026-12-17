@@ -215,6 +215,33 @@ reports, and Log Sync, archive import, and RCON skip new player records for
 those accounts. Clearing the setting makes stored history visible again.
 Prometheus may still include administrators in counts supplied by the game.
 
+### Optional survivor collector for Build 42
+
+Stage the modified companion mod on a dedicated test world before changing a
+Workshop item. Keep Lua verification on and install the same local mod files on
+each test client. To opt in, put `necrolog-survivor-telemetry.txt` in the game
+server's Zomboid cache directory. Add one setting per line from `injuries=true`,
+`travel=true`, `xp=true`, `recipes=true`, `occupation=true`, and `media=true`.
+Omit a setting to leave that collector off. Restart only the test game server
+after changing the file. Use a read-only log mount for necroLog.
+
+Samples are checked every 15 seconds. XP and recipes require two observations
+of the same online character. An initial observation supplies the baseline.
+Travel modes are sampled presence. A media training record requires the
+game's media handler to mark the line known and award XP or learn a recipe.
+This signal can come from TV, VHS, or another device, so it does not identify
+a television program. Media XP can also be included in a sampled perk XP gain.
+
+Log Sync stores these observations with the active world and uses the existing
+life boundaries for survivor views. Injury counts require a signed-in admin
+and stay outside public activity, stored report evidence, and Ollama prompts.
+Use the private panel to compare the server sample with the in-game health
+screen before relying on the readings. Native skill changes and combat
+clusters work without the optional mod. Combat clusters use recorded hits on
+the same player within 24 tiles, up to five minutes apart overall, with no
+gap longer than 90 seconds. The highlight is a cluster of observations rather
+than a count of kills or attackers.
+
 ### Enable world metrics
 
 Add these variables to the test instance's environment:

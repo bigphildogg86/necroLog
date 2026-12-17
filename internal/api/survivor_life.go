@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 const currentLifeEnd int64 = 1 << 62
@@ -14,6 +15,9 @@ type lifeSkill struct {
 }
 
 type characterLife struct {
+	start,end int64
+	Telemetry []survivor.Observation `json:"telemetry,omitempty"`
+	Injuries []survivor.Injury `json:"injuries,omitempty"`
 	DeathID    *int64            `json:"death_id,omitempty"`
 	Skills     []lifeSkill       `json:"skills"`
 	Learning   *learning.Profile `json:"learning,omitempty"`
@@ -45,7 +49,10 @@ func (h *DashboardHandler) characterLife(ctx context.Context, world, player stri
 	if err != nil {
 		return life, err
 	}
+	life.start,life.end=start,end
 	life.Learning = profile
+	life.Telemetry,err=survivor.Observations(ctx,h.db,world,player,start,end)
+	if err!=nil { return life,err }
 	life.Skills = []lifeSkill{}
 	// A full snapshot establishes a baseline. Apply subsequent individual
 	// level changes within this life, even when a baseline is unavailable.

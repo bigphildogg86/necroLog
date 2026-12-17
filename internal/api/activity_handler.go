@@ -22,7 +22,7 @@ func (h *DashboardHandler) Activity(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.QueryContext(r.Context(), `
 		WITH activity AS (
 			SELECT id, ts, kind, actor, source FROM tracked_events
-			WHERE world_id=?1 AND kind!='player.died' AND (?2='' OR kind=?2)
+			WHERE world_id=?1 AND kind NOT IN ('player.died','survivor.injuries') AND (?2='' OR kind=?2)
 			UNION ALL
 			SELECT -d.id, d.died_at, 'player.died', COALESCE(NULLIF(p.display_name,''),d.player_id), 'logs'
 			FROM tracked_deaths d LEFT JOIN tracked_players p ON p.world_id=d.world_id AND p.id=d.player_id

@@ -13,36 +13,36 @@ VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM ac
 -- name: ListEvents :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
+WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1)
 ORDER BY ts DESC, id DESC
 LIMIT ? OFFSET ?;
 
 -- name: ListEventsByKind :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND kind = ?
+WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1) AND kind = ?
 ORDER BY ts DESC, id DESC
 LIMIT ? OFFSET ?;
 
 -- name: CountEvents :one
 SELECT COUNT(*) FROM events
-WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
+WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = (SELECT world_id FROM active_world WHERE singleton = 1);
 
 -- name: ListEventsForWorld :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
-FROM events WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id)
+FROM events WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id)
 ORDER BY ts DESC, id DESC
 LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: ListEventsByKindForWorld :many
 SELECT id, world_id, ts, kind, actor, payload, source, source_ref
 FROM events
-WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id) AND kind = sqlc.arg(kind)
+WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = sqlc.arg(requested_world_id) AND kind = sqlc.arg(kind)
 ORDER BY ts DESC, id DESC
 LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: CountEventsForWorld :one
-SELECT COUNT(*) FROM events WHERE actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?;
+SELECT COUNT(*) FROM events WHERE kind != 'survivor.injuries' AND actor NOT IN (SELECT player_id FROM excluded_players) AND world_id = ?;
 
 -- name: GetIngestFile :one
 SELECT world_id, name, family, size, byte_offset, first_seen_at, last_read_at

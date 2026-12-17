@@ -106,6 +106,11 @@ func (c AuthConfig) authenticated(r *http.Request, store *SessionStore) bool {
 }
 
 type guestRequestKey struct{}
+type signedInAdminKey struct{}
+
+func signedInAdmin(r *http.Request) bool {
+	return r.Context().Value(signedInAdminKey{}) == true
+}
 
 func guestRequest(r *http.Request) bool {
 	return r.Context().Value(guestRequestKey{}) == true
@@ -121,6 +126,8 @@ func AllowGuestReads(cfg AuthConfig, store *SessionStore) func(http.Handler) htt
 			w.Header().Set("Cache-Control", "private, no-store")
 			if !cfg.authenticated(r, store) {
 				r = r.WithContext(context.WithValue(r.Context(), guestRequestKey{}, true))
+			} else if cfg.Password != "" {
+				r = r.WithContext(context.WithValue(r.Context(),signedInAdminKey{},true))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -142,6 +149,9 @@ func RequireAuth(cfg AuthConfig, store *SessionStore) func(http.Handler) http.Ha
 			if !cfg.authenticated(r, store) {
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
+			}
+			if cfg.Password != "" {
+				r = r.WithContext(context.WithValue(r.Context(),signedInAdminKey{},true))
 			}
 			next.ServeHTTP(w, r)
 		})

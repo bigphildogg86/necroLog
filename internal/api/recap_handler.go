@@ -10,9 +10,15 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/report"
 	"github.com/Dmetrikx/necrolog/internal/telemetry"
+	"github.com/Dmetrikx/necrolog/internal/survivor"
 )
 
 type recapPreview struct {
+	SkillGains []report.SkillGain `json:"skill_gains,omitempty"`
+	Encounters []report.Encounter `json:"combat_encounters,omitempty"`
+	EncounterPartial bool `json:"combat_encounter_coverage_partial,omitempty"`
+	SurvivorActivity []survivor.Observation `json:"survivor_activity,omitempty"`
+	Injuries []survivor.Injury `json:"private_injury_observations,omitempty"`
 	ZombieKills    int64                    `json:"zombie_kills_observed_in_window,omitempty"`
 	KillHighlights []report.KillHighlight   `json:"zombie_kills_by_character,omitempty"`
 	Weather        *telemetry.Sample        `json:"world_telemetry,omitempty"`
@@ -151,7 +157,17 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning, Weather: evidence.Telemetry, ZombieKills: evidence.ZombieKills, KillHighlights: evidence.KillHighlights}
+	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning, Weather: evidence.Telemetry, ZombieKills: evidence.ZombieKills, KillHighlights: evidence.KillHighlights,
+		SkillGains:evidence.SkillGains, Encounters:evidence.Encounters, EncounterPartial:evidence.EncounterCoveragePartial,
+		SurvivorActivity:evidence.SurvivorActivity}
+	if signedInAdmin(r) {
+		preview.Injuries,err=survivor.Injuries(r.Context(),h.dashboard.db,world,"",start.UnixMilli(),end.UnixMilli())
+		if err!=nil {
+			h.logger.Error("load private injury observations","err",err)
+			writeError(w,http.StatusInternalServerError,"could not load private injury observations")
+			return
+		}
+	}
 	if kind == report.SessionRecap {
 		preview.DeathCount = evidence.Deaths
 		for _, event := range evidence.Events {

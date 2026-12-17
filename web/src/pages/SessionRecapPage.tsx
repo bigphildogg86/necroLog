@@ -1,3 +1,4 @@
+import { SurvivorObservations, InjuryHistory } from '../components/SurvivorTelemetry'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { necrologApi } from '@/api/necrolog'
 import { useWorldView } from '@/hooks/useWorldView'
@@ -140,6 +141,24 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           {(result.recorded_deaths ?? 0) > result.death_highlights.length &&
             <p className={shared.hint}>Showing {result.death_highlights.length} of {result.recorded_deaths} recorded deaths.</p>}
         </div>}
+        {!!result.skill_gains?.length && <div>
+          <h3>Recorded skill changes</h3>
+          <ul>{result.skill_gains.map((gain, index) =>
+            <li key={gain.player + ':' + gain.skill + ':' + index}>
+              <strong>{gain.player}</strong> · {gain.skill} {gain.previous_level !== undefined
+                ? gain.previous_level + ' → ' + gain.level : 'level ' + gain.level}
+            </li>)}</ul>
+        </div>}
+        {!!result.combat_encounters?.length && <div>
+          <h3>Recorded zombie encounters</h3>
+          <ul>{result.combat_encounters.map((encounter, index) =>
+            <li key={encounter.player + ':' + index}>
+              <strong>{encounter.player}</strong> · {encounter.recorded_hits} recorded hits near ({encounter.x}, {encounter.y})
+            </li>)}</ul>
+          {result.combat_encounter_coverage_partial && <p className={shared.hint}>Encounter coverage is partial for this window.</p>}
+        </div>}
+        <SurvivorObservations records={result.survivor_activity} />
+        <InjuryHistory records={result.private_injury_observations} />
         {result.movement && <div className={shared.stack}>
           <h3>Observed routes</h3>
           {result.movement.longest_observed_routes && <ul className={styles.routes}>
