@@ -100,16 +100,30 @@ type zombieKillLeader struct {
 	DisplayName    string `json:"display_name"`
 	ZombieKills    int64  `json:"zombie_kills"`
 	RecordedDeaths int64  `json:"recorded_deaths"`
+	CurrentKills   *int64 `json:"current_kills,omitempty"`
 }
 
 func (h *DashboardHandler) zombieKillLeaders(ctx context.Context, worldID string) ([]zombieKillLeader, error) {
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT d.player_id, p.display_name, SUM(d.zombie_kills), COUNT(*)
-		FROM deaths d
-		JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
-		WHERE d.world_id = ? AND d.zombie_kills IS NOT NULL
-		GROUP BY d.player_id, p.display_name
-		ORDER BY SUM(d.zombie_kills) DESC, p.display_name COLLATE NOCASE, d.player_id
+		WITH completed AS (
+			SELECT player_id, MAX(died_at) AS last_death, SUM(zombie_kills) AS kills,
+				COUNT(zombie_kills) AS recorded_deaths
+			FROM deaths WHERE world_id = ?1 GROUP BY player_id
+		), snapshots AS (
+			SELECT e.actor, CAST(json_extract(e.payload, '$.zombie_kills') AS INTEGER) AS kills,
+				ROW_NUMBER() OVER (PARTITION BY e.actor ORDER BY e.ts DESC, e.id DESC) AS recency
+			FROM events e
+			LEFT JOIN completed c ON c.player_id = e.actor
+			WHERE e.world_id = ?1 AND e.kind = 'player.zombie_kill_snapshot'
+				AND (c.last_death IS NULL OR e.ts > c.last_death)
+		)
+		SELECT p.id, p.display_name, COALESCE(c.kills, 0) + COALESCE(s.kills, 0) AS total,
+			COALESCE(c.recorded_deaths, 0), s.kills
+		FROM players p
+		LEFT JOIN completed c ON c.player_id = p.id
+		LEFT JOIN snapshots s ON s.actor = p.id AND s.recency = 1
+		WHERE p.world_id = ?1 AND (c.recorded_deaths > 0 OR s.kills IS NOT NULL)
+		ORDER BY total DESC, p.display_name COLLATE NOCASE, p.id
 		LIMIT 10`, worldID)
 	if err != nil {
 		return nil, err
@@ -119,7 +133,7 @@ func (h *DashboardHandler) zombieKillLeaders(ctx context.Context, worldID string
 	leaders := make([]zombieKillLeader, 0, 10)
 	for rows.Next() {
 		var leader zombieKillLeader
-		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths); err != nil {
+		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths, &leader.CurrentKills); err != nil {
 			return nil, err
 		}
 		leaders = append(leaders, leader)

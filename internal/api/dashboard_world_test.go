@@ -188,3 +188,57 @@ func TestDashboardInactiveWorldDoesNotReportStaleLiveState(t *testing.T) {
 		t.Fatalf("inactive status = %#v", response)
 	}
 }
+
+func TestDashboardKillSnapshotsAreReplacedByFinalDeathCount(t *testing.T) {
+	db := harnessDB(t)
+	h := NewDashboardHandler(db, "default")
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(total int64, current *int64) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.Stats(rec, httptest.NewRequest(http.MethodGet, "/api/stats", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+		}
+		var body struct {
+			Leaders []zombieKillLeader `json:"zombie_kill_leaders"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Leaders) != 1 || body.Leaders[0].ZombieKills != total {
+			t.Fatalf("leaders = %+v, want %d kills", body.Leaders, total)
+		}
+		got := body.Leaders[0].CurrentKills
+		if (got == nil) != (current == nil) || (got != nil && *got != *current) {
+			t.Fatalf("wrong current character count: got %v, want %v", got, current)
+		}
+	}
+	snapshot := func(at, kills int64, ref string) {
+		t.Helper()
+		exec(`INSERT INTO events (world_id, ts, kind, actor, payload, source, source_ref)
+			VALUES ('default', ?, 'player.zombie_kill_snapshot', 'alice', json_object('zombie_kills', ?), 'logs', ?)`,
+			at, kills, ref)
+	}
+	exec(`INSERT INTO players (world_id, id, display_name, first_seen_at, last_seen_at)
+		VALUES ('default','alice','Alice',1,50)`)
+	exec(`INSERT INTO deaths (world_id, player_id, died_at, zombie_kills)
+		VALUES ('default','alice',10,3)`)
+	snapshot(20, 2, "first")
+	snapshot(25, 5, "latest")
+	snapshot(22, 4, "late-replay")
+	five := int64(5)
+	expect(8, &five)
+	exec(`INSERT INTO deaths (world_id, player_id, died_at, zombie_kills)
+		VALUES ('default','alice',30,6)`)
+	snapshot(28, 5, "replayed-after-death")
+	expect(9, nil)
+	snapshot(40, 1, "respawn")
+	one := int64(1)
+	expect(10, &one)
+}

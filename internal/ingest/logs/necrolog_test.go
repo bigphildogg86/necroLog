@@ -21,3 +21,10 @@ func TestParseNecroLogKillCount(t *testing.T) {
 		}
 	}
 }
+
+func TestNecroLogKillSnapshotIsNotADeath(t *testing.T) {
+	event, ok := ParseLine(FamilyNecroLog, "[17-12-26 07:16:21.324] v1|player_kills|testkiller|7.", time.UTC)
+	if !ok || event.Kind != KindZombieKillSnapshot || event.Name != "testkiller" || event.Fields["zombie_kills"] != "7" {
+		t.Fatalf("unexpected snapshot parse: %+v, ok=%t", event, ok)
+	}
+}

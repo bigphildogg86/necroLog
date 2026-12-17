@@ -43,12 +43,13 @@ const (
 	// and by a different file, so treating it as a session start too would
 	// open two sessions for every connect. It is kept as an event for the
 	// activity feed and for its hours-survived field, and nothing else.
-	KindPlayerLogin      = "player.login"
-	KindPlayerDied       = "player.died"
-	KindSkillSnapshot    = "skill.snapshot"
-	KindCharacterCreated = "character.created"
-	KindAccessDenied     = "access.denied"
-	KindZombieAttack     = "player.zombie_attack"
+	KindPlayerLogin        = "player.login"
+	KindPlayerDied         = "player.died"
+	KindZombieKillSnapshot = "player.zombie_kill_snapshot"
+	KindSkillSnapshot      = "skill.snapshot"
+	KindCharacterCreated   = "character.created"
+	KindAccessDenied       = "access.denied"
+	KindZombieAttack       = "player.zombie_attack"
 )
 
 // Position is a world coordinate triple.

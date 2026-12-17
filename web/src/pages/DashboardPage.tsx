@@ -173,7 +173,7 @@ export default function DashboardPage() {
         <div className={styles.pageHeader}>
           <div>
             <h2 className={styles.pageTitle} id="zombie-kill-leaderboard">Zombie kill leaderboard</h2>
-            <p className={styles.subtitle}>Top 10 players by total kills recorded at character death.</p>
+            <p className={styles.subtitle}>Top 10 players by total kills across current and past characters.</p>
           </div>
         </div>
         <div className={styles.tableWrap}>
@@ -185,7 +185,7 @@ export default function DashboardPage() {
                 <tr>
                   <th scope="col">Player</th>
                   <th scope="col">Zombie kills</th>
-                  <th scope="col">Deaths with a count</th>
+                  <th scope="col">Current character</th>
                 </tr>
               </thead>
               <tbody>
@@ -197,7 +197,7 @@ export default function DashboardPage() {
                       </Link>
                     </td>
                     <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
-                    <td className={styles.num}>{formatNumber(player.recorded_deaths)}</td>
+                    <td className={styles.num}>{formatNumber(player.current_kills)}</td>
                   </tr>
                 ))}
               </tbody>

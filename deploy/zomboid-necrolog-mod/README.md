@@ -1,10 +1,13 @@
 # necroLog Telemetry for Project Zomboid Build 42
 
-The mod records each survivor's observed character kill count at death in the
-dedicated server's `*_necrolog.txt` log. It uses the game's log writer and
-leaves the save untouched. necroLog merges the reading with the native death
-logs in the same world and includes it in obituary facts, the website, and
-daily digests. A recorded zero is shown. Missing readings are omitted.
+The mod samples each online character's zombie kill tally every 30 seconds
+and writes the first observed value and subsequent changes to the dedicated
+server's `*_necrolog.txt` log. The dashboard adds the latest tally for the
+current character to completed lives in the selected world. At death, the
+final tally replaces the live sample and is merged with the native death
+logs. The final count also feeds obituary facts and daily digests. A true
+zero is preserved. Historical deaths with no tally are omitted from the
+kill totals. The mod reads game state and uses the game's log writer.
 
 The Build 42.23 reading hook records increases in the game's per-character
 page counter for paginated books. Survivor profiles show recorded pages,

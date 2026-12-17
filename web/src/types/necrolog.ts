@@ -22,6 +22,7 @@ export interface ZombieKillLeader {
   display_name: string
   zombie_kills: number
   recorded_deaths: number
+  current_kills?: number
 }
 
 export interface OnlinePlayer {
