@@ -206,6 +206,8 @@ export interface MapLabel {
 }
 
 export interface RecapPreview {
+  zombie_kills_observed_in_window?: number
+  zombie_kills_by_character?: { player: string; character_name?: string; kills_observed_in_window: number }[]
   world_telemetry?: WorldTelemetry['sample']
   learning_highlights?: LearningActivity[]
   facts_json: string

@@ -13,15 +13,17 @@ import (
 )
 
 type recapPreview struct {
-	Weather    *telemetry.Sample        `json:"world_telemetry,omitempty"`
-	Learning   []learning.Activity      `json:"learning_highlights,omitempty"`
-	Facts      string                   `json:"facts_json"`
-	Status     string                   `json:"status"`
-	Text       string                   `json:"recap,omitempty"`
-	Model      string                   `json:"model,omitempty"`
-	Movement   *report.MovementEvidence `json:"movement,omitempty"`
-	Deaths     []report.Event           `json:"death_highlights,omitempty"`
-	DeathCount int                      `json:"recorded_deaths,omitempty"`
+	ZombieKills    int64                    `json:"zombie_kills_observed_in_window,omitempty"`
+	KillHighlights []report.KillHighlight   `json:"zombie_kills_by_character,omitempty"`
+	Weather        *telemetry.Sample        `json:"world_telemetry,omitempty"`
+	Learning       []learning.Activity      `json:"learning_highlights,omitempty"`
+	Facts          string                   `json:"facts_json"`
+	Status         string                   `json:"status"`
+	Text           string                   `json:"recap,omitempty"`
+	Model          string                   `json:"model,omitempty"`
+	Movement       *report.MovementEvidence `json:"movement,omitempty"`
+	Deaths         []report.Event           `json:"death_highlights,omitempty"`
+	DeathCount     int                      `json:"recorded_deaths,omitempty"`
 }
 
 type recapWindow struct {
@@ -149,7 +151,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning, Weather: evidence.Telemetry}
+	preview := recapPreview{Facts: facts, Status: "empty", Movement: evidence.Movement, Learning: evidence.Learning, Weather: evidence.Telemetry, ZombieKills: evidence.ZombieKills, KillHighlights: evidence.KillHighlights}
 	if kind == report.SessionRecap {
 		preview.DeathCount = evidence.Deaths
 		for _, event := range evidence.Events {

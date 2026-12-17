@@ -165,6 +165,18 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
           </p>
           <p className={shared.hint}>Sampled {new Date(result.world_telemetry.observed_at).toLocaleString()}</p>
         </div>}
+        {!!result.zombie_kills_by_character?.length && <div>
+          <h3>Zombie kills in this window</h3>
+          <p>At least {result.zombie_kills_observed_in_window?.toLocaleString()} observed across recorded lives.</p>
+          <ul>
+            {result.zombie_kills_by_character.map((entry, index) => <li key={`${entry.player}:${index}`}>
+              <strong>{entry.character_name && entry.character_name !== entry.player
+                ? `${entry.character_name} (${entry.player})` : entry.player}</strong>
+              {' · '}{entry.kills_observed_in_window.toLocaleString()}
+            </li>)}
+          </ul>
+          <p className={shared.hint}>Counts use increases between readings inside the selected dates. The first lifetime reading is a baseline.</p>
+        </div>}
         {!!result.learning_highlights?.length && <div>
           <h3>Learning &amp; Media</h3>
           <ul>

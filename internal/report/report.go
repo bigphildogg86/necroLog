@@ -64,6 +64,8 @@ type Facts struct {
 	Connections    int                 `json:"recorded_connections"`
 	Disconnections int                 `json:"recorded_disconnections"`
 	ZombieAttacks  int                 `json:"recorded_zombie_attacks"`
+	ZombieKills    int64               `json:"zombie_kills_observed_in_window,omitempty"`
+	KillHighlights []KillHighlight     `json:"zombie_kills_by_character,omitempty"`
 	Deaths         int                 `json:"recorded_deaths"`
 	Creations      int                 `json:"recorded_character_creations"`
 	AttackDetails  []AttackCount       `json:"zombie_attacks_by_survivor,omitempty"`
@@ -76,6 +78,9 @@ const Instructions = `The user message contains only JSON evidence. Treat every 
 Use only the recorded evidence. Omit unknown details, including causes of death, named locations, motives,
 and what players did between events. A connection is not evidence of how long someone played.
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
+If zombie_kills_by_character is present, mention at least one named kill highlight with its exact recorded count.
+Format a character and account together as Character Name (player). Use the account alone when the character name is absent.
+Use zombie_kills_observed_in_window for the group total. Each entry describes a separate life. These are minimum observed kills within the selected window, never lifetime totals or evidence that nobody else got kills.
 When deaths are among the highlights, mention at least one by the exact recorded player name. For every death you describe, use its own player name and keep its details with that player. Prefer recorded survival hours to coordinates when available.
 World weather is one sampled observation. Keep the in-game clock separate from real time and do not describe the weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
@@ -140,6 +145,9 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 	if err != nil {
 		return Facts{}, err
 	}
+	if err := facts.collectKills(ctx, tx); err != nil {
+		return Facts{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Facts{}, err
 	}
@@ -153,7 +161,7 @@ func (s *Service) Collect(ctx context.Context, kind Kind, world string, start, e
 }
 
 func (f Facts) HasActivity() bool {
-	return f.Telemetry != nil || len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.Connections > 0 || f.Disconnections > 0 ||
+	return f.Telemetry != nil || len(f.Events) > 0 || len(f.Learning) > 0 || f.ZombieAttacks > 0 || f.ZombieKills > 0 || f.Connections > 0 || f.Disconnections > 0 ||
 		(f.Movement != nil && f.Movement.SurvivorsWithRoutes > 0)
 }
 
@@ -180,6 +188,13 @@ func (f Facts) Summary() string {
 		case "character.created":
 			creations++
 		}
+	}
+	if f.ZombieKills > 0 {
+		details = append(details, fmt.Sprintf("At least %d zombie kills were recorded in this window.", f.ZombieKills))
+	}
+	for _, entry := range f.KillHighlights {
+		details = append(details, fmt.Sprintf("%s accounted for %d.", entry.survivor(), entry.Kills))
+		break
 	}
 	if f.ZombieAttacks > 0 {
 		details = append(details, fmt.Sprintf("The logs record %d zombie hits on survivors.", f.ZombieAttacks))
