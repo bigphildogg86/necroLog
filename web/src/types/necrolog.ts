@@ -114,6 +114,7 @@ export interface LearningProfile {
 }
 
 export interface PlayerDetail {
+  likely_roadkills?: number
   zombie_kills?: ZombieKillLeader | null
   learning?: LearningProfile
   life?: {
@@ -122,6 +123,7 @@ export interface PlayerDetail {
     learning?: LearningProfile
     hours_alive?: number
     zombie_kills?: number
+    likely_roadkills?: number
   } | null
   player: Player & { world_id: string }
   sessions: Session[]

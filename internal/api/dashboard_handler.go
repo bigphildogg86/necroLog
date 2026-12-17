@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
+	"github.com/Dmetrikx/necrolog/internal/report"
 	sqlitedb "github.com/Dmetrikx/necrolog/internal/repository/sqlite"
 )
 
@@ -352,6 +353,11 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 	if len(killRecords) > 0 {
 		killRecord = &killRecords[0]
 	}
+	roadkills, err := report.PlayerRoadkills(ctx, h.db, worldID, id, 0, currentLifeEnd)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load likely roadkills")
+		return
+	}
 	var selectedLife *characterLife
 	if selected := r.URL.Query().Get("life"); selected != "" {
 		current := selected == "current"
@@ -391,13 +397,14 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		selectedLife = &life
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"life":         selectedLife,
-		"zombie_kills": killRecord,
-		"player":       playerJSON(p, guestRequest(r)),
-		"sessions":     sessionItems,
-		"skills":       skillItems,
-		"deaths":       deathItems,
-		"learning":     activity,
+		"life":             selectedLife,
+		"zombie_kills":     killRecord,
+		"likely_roadkills": roadkills,
+		"player":           playerJSON(p, guestRequest(r)),
+		"sessions":         sessionItems,
+		"skills":           skillItems,
+		"deaths":           deathItems,
+		"learning":         activity,
 	})
 }
 

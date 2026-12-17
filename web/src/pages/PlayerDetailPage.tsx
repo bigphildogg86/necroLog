@@ -102,6 +102,7 @@ export default function PlayerDetailPage() {
         </label>
         {life?.hours_alive !== undefined && <p>{formatSurvival(life.hours_alive)} survived in-game</p>}
         {life?.zombie_kills !== undefined && <p>{life.zombie_kills.toLocaleString()} zombie kills this life</p>}
+        {life?.likely_roadkills !== undefined && <p>{life.likely_roadkills.toLocaleString()} likely roadkills this life</p>}
       </section>
 
       <div>
@@ -123,6 +124,7 @@ export default function PlayerDetailPage() {
         <h2 id="survivor-kills" className={styles.pageTitle}>Zombie kills</h2>
         <div className={styles.card}>
           <p>{killRecord.zombie_kills.toLocaleString()} account lifetime in this world</p>
+          {data.likely_roadkills !== undefined && <p>{data.likely_roadkills.toLocaleString()} likely roadkills recorded for this account in this world</p>}
           <p>{killRecord.best_life_kills.toLocaleString()} best single life</p>
           {killRecord.current_kills !== undefined && <p>{killRecord.current_kills.toLocaleString()} current character</p>}
         </div>

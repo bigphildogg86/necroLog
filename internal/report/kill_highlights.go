@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/ingest"
 )
@@ -54,16 +55,17 @@ const killObservations = `
 			ORDER BY e.ts, e.id LIMIT 1
 		) AS final_event_id
 		FROM tracked_deaths d WHERE d.world_id=?1 AND d.died_at BETWEEN ?2-?4 AND ?3+?4
+		  AND (?5 = '' OR d.player_id=?5)
 	), observations AS (
 		SELECT e.actor, e.ts, e.id, 0 AS stage, 0 AS kills, '' AS name, '' AS sample
 		FROM tracked_events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='character.created'
-		  AND e.ts>=?2 AND e.ts<?3
+		  AND e.ts>=?2 AND e.ts<?3 AND (?5 = '' OR e.actor=?5)
 		UNION ALL
 		SELECT e.actor, e.ts, e.id, 1 AS stage, CAST(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.zombie_kills') AS INTEGER),
 			COALESCE(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.character_name'), ''),
 			COALESCE(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.driver_sample'), '')
 		FROM tracked_events e WHERE e.world_id=?1 AND e.source='logs' AND e.kind='player.zombie_kill_snapshot'
-		  AND e.ts>=?2 AND e.ts<?3
+		  AND e.ts>=?2 AND e.ts<?3 AND (?5 = '' OR e.actor=?5)
 		UNION ALL
 		SELECT d.player_id, COALESCE(e.ts, d.died_at), d.id, 2, d.zombie_kills,
 			COALESCE(json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.character_name'), ''), ''
@@ -73,15 +75,27 @@ const killObservations = `
 		SELECT e.actor, e.ts, e.id, 3, NULL, '', e.kind
 		FROM tracked_events e WHERE e.world_id=?1 AND e.source='logs'
 		  AND e.kind IN ('player.vehicle_zombie_hit','player.disconnected','player.connected')
-		  AND e.ts>=?2 AND e.ts<?3
+		  AND e.ts>=?2 AND e.ts<?3 AND (?5 = '' OR e.actor=?5)
 	)
 	SELECT o.actor, substr(COALESCE(NULLIF(p.display_name,''),o.actor),1,80), o.stage, o.kills, substr(o.name,1,128), o.sample
 	FROM observations o LEFT JOIN tracked_players p ON p.world_id=?1 AND p.id=o.actor
 	ORDER BY o.actor, o.ts, o.stage, o.id`
 
-func (f *Facts) collectKills(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, killObservations, f.World, f.Start.UnixMilli(),
-		f.End.UnixMilli(), ingest.DeathMergeWindow.Milliseconds())
+type killQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// PlayerRoadkills counts completed drives for one account within a world and
+// the supplied half-open interval. It uses the same evidence as the recap.
+func PlayerRoadkills(ctx context.Context, db *sql.DB, world, player string, start, end int64) (int64, error) {
+	facts := Facts{World: world, Start: time.UnixMilli(start), End: time.UnixMilli(end)}
+	err := facts.collectKills(ctx, db, player)
+	return facts.likelyRoadkillTotal, err
+}
+
+func (f *Facts) collectKills(ctx context.Context, q killQueryer, actor string) error {
+	rows, err := q.QueryContext(ctx, killObservations, f.World, f.Start.UnixMilli(),
+		f.End.UnixMilli(), ingest.DeathMergeWindow.Milliseconds(), actor)
 	if err != nil {
 		return err
 	}
@@ -92,8 +106,10 @@ func (f *Facts) collectKills(ctx context.Context, tx *sql.Tx) error {
 	var priorActor string
 	commit := func() {
 		if kills := life.latest - life.baseline.Int64; life.baseline.Valid && kills > 0 {
-			highlights = append(highlights, KillHighlight{Player: life.player, Character: life.name, Kills: kills, LikelyRoadkills: min(kills, life.roadkills)})
+			roadkills := min(kills, life.roadkills)
+			highlights = append(highlights, KillHighlight{Player: life.player, Character: life.name, Kills: kills, LikelyRoadkills: roadkills})
 			f.ZombieKills += kills
+			f.likelyRoadkillTotal += roadkills
 		}
 	}
 	for rows.Next() {

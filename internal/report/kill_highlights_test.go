@@ -117,6 +117,14 @@ func TestRoadkillsRequireImpactAndEnclosingDriverSamples(t *testing.T) {
 	if !strings.Contains(facts.Summary(), "Bill (Sam) had 2 likely roadkills") {
 		t.Fatalf("missing roadkills in fallback: %s", facts.Summary())
 	}
+	total, err := PlayerRoadkills(context.Background(), db, "default", "sam", 1000, 13000)
+	if err != nil || total != 2 {
+		t.Fatalf("account roadkills = %d, err = %v", total, err)
+	}
+	other, err := PlayerRoadkills(context.Background(), db, "default", "someone-else", 1000, 13000)
+	if err != nil || other != 0 {
+		t.Fatalf("other account roadkills = %d, err = %v", other, err)
+	}
 	clipped := collect(2000)
 	if len(clipped.KillHighlights) != 1 || clipped.KillHighlights[0].LikelyRoadkills != 0 {
 		t.Fatalf("clipped driver stint credited: %+v", clipped.KillHighlights)

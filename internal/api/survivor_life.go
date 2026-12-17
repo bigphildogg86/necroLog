@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
+	"github.com/Dmetrikx/necrolog/internal/report"
 )
 
 const currentLifeEnd int64 = 1 << 62
@@ -14,11 +15,12 @@ type lifeSkill struct {
 }
 
 type characterLife struct {
-	DeathID    *int64            `json:"death_id,omitempty"`
-	Skills     []lifeSkill       `json:"skills"`
-	Learning   *learning.Profile `json:"learning,omitempty"`
-	HoursAlive *float64          `json:"hours_alive,omitempty"`
-	Kills      *int64            `json:"zombie_kills,omitempty"`
+	DeathID         *int64            `json:"death_id,omitempty"`
+	Skills          []lifeSkill       `json:"skills"`
+	Learning        *learning.Profile `json:"learning,omitempty"`
+	HoursAlive      *float64          `json:"hours_alive,omitempty"`
+	Kills           *int64            `json:"zombie_kills,omitempty"`
+	LikelyRoadkills int64             `json:"likely_roadkills"`
 }
 
 // Scope evidence to the same account and world, using merged deaths and any
@@ -46,6 +48,10 @@ func (h *DashboardHandler) characterLife(ctx context.Context, world, player stri
 		return life, err
 	}
 	life.Learning = profile
+	life.LikelyRoadkills, err = report.PlayerRoadkills(ctx, h.db, world, player, start, end)
+	if err != nil {
+		return life, err
+	}
 	life.Skills = []lifeSkill{}
 	// A full snapshot establishes a baseline. Apply subsequent individual
 	// level changes within this life, even when a baseline is unavailable.
