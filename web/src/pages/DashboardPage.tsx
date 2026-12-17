@@ -25,10 +25,8 @@ function StatusTile({ status }: { status: ServerStatus | null }) {
       : ['Offline', `${styles.badge} ${styles.badgeError}`]
 
   return (
-    <div className={styles.statTile}>
-      <span className={styles.statValue}>
-        <span className={badge}>{label}</span>
-      </span>
+    <div className={`${styles.statTile} ${dashboard.statusTile}`}>
+      <span className={`${badge} ${dashboard.statusBadge}`}>{label}</span>
       <span className={styles.statLabel}>
         {status?.checked_at ? `Checked ${formatRelative(status.checked_at)}` : 'No poll yet'}
       </span>

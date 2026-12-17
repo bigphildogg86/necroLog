@@ -23,6 +23,14 @@
 .onlineList li { display: grid; padding-block: 6px; }
 .onlineList li + li { border-top: 1px solid var(--color-border); }
 
+.statusTile .statusBadge {
+  align-self: flex-start;
+  padding: 4px 12px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 @media (max-width: 900px) {
   .overview { grid-template-columns: 1fr; }
 }
