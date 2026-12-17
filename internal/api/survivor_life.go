@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
 )
@@ -49,21 +47,29 @@ func (h *DashboardHandler) characterLife(ctx context.Context, world, player stri
 	}
 	life.Learning = profile
 	life.Skills = []lifeSkill{}
-	var eventID int64
-	err = h.db.QueryRowContext(ctx, `
-		SELECT id FROM events WHERE world_id=? AND actor=? AND source='logs'
-			AND kind='skill.snapshot' AND ts>=? AND ts<?
-		ORDER BY ts DESC, id DESC LIMIT 1`, world, player, start, end).Scan(&eventID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return life, nil
-	}
-	if err != nil {
-		return life, err
-	}
+	// A full snapshot establishes a baseline. Apply subsequent individual
+	// level changes within this life, even when a baseline is unavailable.
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT skills.key, skills.value FROM events, json_each(events.payload, '$.skills') AS skills
-		WHERE events.id=? AND skills.type='integer' AND skills.value BETWEEN 0 AND 10
-		ORDER BY skills.key COLLATE NOCASE, skills.key`, eventID)
+		WITH baseline AS (
+			SELECT id, ts FROM events
+			WHERE world_id=?1 AND actor=?2 AND source='logs'
+				AND kind='skill.snapshot' AND ts>=?3 AND ts<?4
+			ORDER BY ts DESC, id DESC LIMIT 1
+		), observations AS (
+			SELECT id, ts, payload FROM events WHERE id=(SELECT id FROM baseline)
+			UNION ALL
+			SELECT id, ts, payload FROM events
+			WHERE world_id=?1 AND actor=?2 AND source='logs'
+				AND kind='skill.level_changed' AND ts>=?3 AND ts<?4
+				AND ts>COALESCE((SELECT ts FROM baseline), ?3-1)
+		), latest AS (
+			SELECT skills.key AS perk, skills.value AS level,
+				ROW_NUMBER() OVER (PARTITION BY skills.key ORDER BY o.ts DESC, o.id DESC) AS rank
+			FROM observations o, json_each(o.payload, '$.skills') AS skills
+			WHERE skills.type='integer' AND skills.value BETWEEN 0 AND 10
+		)
+		SELECT perk, level FROM latest WHERE rank=1
+		ORDER BY perk COLLATE NOCASE, perk`, world, player, start, end)
 	if err != nil {
 		return life, err
 	}

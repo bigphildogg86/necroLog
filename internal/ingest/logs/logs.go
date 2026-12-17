@@ -47,6 +47,7 @@ const (
 	KindPlayerDied         = "player.died"
 	KindZombieKillSnapshot = "player.zombie_kill_snapshot"
 	KindSkillSnapshot      = "skill.snapshot"
+	KindSkillLevelChanged  = "skill.level_changed"
 	KindCharacterCreated   = "character.created"
 	KindAccessDenied       = "access.denied"
 	KindZombieAttack       = "player.zombie_attack"
@@ -70,7 +71,7 @@ type Event struct {
 	Pos    *Position
 	Fields map[string]string
 
-	// Skills is populated for KindSkillSnapshot: perk name to level.
+	// Skills maps observed perk names to levels for snapshots and level changes.
 	Skills map[string]int
 
 	// Line is the raw source line, kept for the events table so a parser fix

@@ -301,3 +301,31 @@ func TestArchiveImportIsWorldScopedAndSilentAcrossReplays(t *testing.T) {
 		t.Fatal("backfill changed active world")
 	}
 }
+
+func TestSkillLevelChangesDeduplicateAcrossLiveAndArchive(t *testing.T) {
+	ctx := context.Background()
+	const first = `[16-12-26 01:38:01.000] [76561198010785339][Bob][10,20,0][Level Changed][Woodwork][2][Hours Survived: 41].` + "\n"
+	const second = `[16-12-26 01:39:01.000] [76561198010785339][Bob][10,20,0][Level Changed][Woodwork][3][Hours Survived: 41].` + "\n"
+	source := &fakeSource{files: map[string]string{"2026-12-16_01-37_PerkLog.txt": second}}
+	db, syncer, _ := testEnv(t, source)
+	if err := repository.ConfigureWorld(ctx, db, "FirstLive", "FirstLive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	archiveFixture(t, root, "FirstLive/2026-12-16T01-37-00/2026-12-16_01-37_PerkLog.txt", first+second)
+	importer := NewArchiveImporter(root, time.UTC, syncer.store)
+	for range 2 {
+		if err := importer.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, db, "SELECT COUNT(*) FROM events WHERE world_id='FirstLive' AND kind='skill.level_changed'"); n != 2 {
+		t.Fatalf("level change events = %d, want 2", n)
+	}
+	if level := count(t, db, "SELECT level FROM skill_levels WHERE world_id='FirstLive' AND player_id='bob' AND perk='Woodwork'"); level != 3 {
+		t.Fatalf("latest Woodwork level = %d, want 3", level)
+	}
+}

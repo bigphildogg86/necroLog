@@ -215,6 +215,8 @@ func (p logProjection) applyEvent(
 	id := PlayerID(e.Name)
 	atMs := e.At.UnixMilli()
 	switch e.Kind {
+	case logs.KindSkillLevelChanged:
+		ref = fmt.Sprintf("skill-level:%x", sha256.Sum256([]byte(e.Line)))
 	case logs.KindZombieAttack:
 		// Rotated and staged copies may have different byte offsets.
 		ref = fmt.Sprintf("zombie-attack:%x", sha256.Sum256([]byte(e.Line)))
@@ -305,7 +307,7 @@ func (p logProjection) applyEvent(
 			return 0, err
 		}
 
-	case logs.KindSkillSnapshot:
+	case logs.KindSkillSnapshot, logs.KindSkillLevelChanged:
 		if err := p.applySkills(ctx, q, e, id, atMs); err != nil {
 			return 0, err
 		}
@@ -443,7 +445,7 @@ func (p logProjection) applySkills(
 		// A later snapshot cannot tell us if this historical level was an
 		// increase. Keep the positive observation with its actual timestamp.
 		olderArchive := p.archiveWorld.Valid && prior.UpdatedAt > atMs
-		if level > 0 && (noLevel || olderArchive || int64(level) > prior.Level) {
+		if e.Kind == logs.KindSkillLevelChanged || (level > 0 && (noLevel || olderArchive || int64(level) > prior.Level)) {
 			if _, err := q.InsertSkillEvent(ctx, sqlitedb.InsertSkillEventParams{
 				TargetWorld: p.archiveWorld, PlayerID: id, Perk: perk, Level: int64(level), Ts: atMs,
 			}); err != nil {
