@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { testApi } from '@/api/obituary'
 import { useFetch } from '@/hooks/useFetch'
@@ -12,9 +12,11 @@ const PAGE_SIZE = 50
 
 export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
   const { worldId, historical } = useWorldView()
+  const [search] = useSearchParams()
+  const death = search.get('death') || undefined
   const [offset, setOffset] = useState(0)
   const { data, loading, error, reload } =
-    useFetch(() => necrologApi.deaths(PAGE_SIZE, offset, worldId), [offset, worldId])
+    useFetch(() => necrologApi.deaths(PAGE_SIZE, offset, worldId, death), [offset, worldId, death])
   const [note, setNote] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -37,10 +39,9 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
     <div className={styles.page}>
       <div className={styles.pageHeader}>
         <div>
-          <h1 className={styles.pageTitle}>Obituaries</h1>
-          <p className={styles.subtitle}>
-            {total > 0 ? `${total} deaths recorded` : 'Nobody has died yet'}
-          </p>
+          <h1 className={styles.pageTitle}>{death ? 'Obituary' : 'Obituaries'}</h1>
+          {death ? <Link to={worldLink('/obituaries', worldId)}>All obituaries</Link> :
+            <p className={styles.subtitle}>{total > 0 ? `${total} deaths recorded` : 'Nobody has died yet'}</p>}
         </div>
       </div>
 
@@ -61,7 +62,7 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {data?.items.map((d) => (
+            {!error && data?.items.map((d) => (
               <tr key={d.id}>
                 <td>
                   {d.player_id ? (
@@ -107,7 +108,7 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
             ))}
           </tbody>
         </table>
-        {!loading && total === 0 && (
+        {!loading && !death && total === 0 && (
           <div className={styles.empty}>No deaths recorded yet.</div>
         )}
       </div>

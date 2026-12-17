@@ -42,8 +42,8 @@ export const necrologApi = {
       range: period, ...(end !== undefined ? { end: String(end) } : {}),
     })}`, signal),
 
-  deaths: (limit = 50, offset = 0, world?: string) =>
-    api.get<Page<Death>>(`/deaths${query(world, pageParams(limit, offset))}`),
+  deaths: (limit = 50, offset = 0, world?: string, death?: string) =>
+    api.get<Page<Death>>(`/deaths${query(world, death ? { death } : pageParams(limit, offset))}`),
   activity: (limit = 50, offset = 0, kind?: string, world?: string) =>
     api.get<Page<Pick<EventRow, 'id' | 'ts' | 'kind' | 'actor' | 'source'>>>(`/activity${query(world, { ...pageParams(limit, offset), ...(kind ? { kind } : {}) })}`),
 

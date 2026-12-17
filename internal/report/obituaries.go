@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -12,11 +14,12 @@ import (
 const obituaryDigestLimit = 10
 
 type DigestEntry struct {
+	DeathID int64 `json:"death_id"`
 	Player string    `json:"survivor"`
 	At     time.Time `json:"died_at"`
 	Hours  *float64  `json:"recorded_hours_survived,omitempty"`
 	PvP    bool      `json:"confirmed_pvp,omitempty"`
-	Text   string    `json:"saved_obituary_excerpt,omitempty"`
+	Text   string    `json:"saved_obituary,omitempty"`
 }
 
 type ObituaryDigest struct {
@@ -30,8 +33,8 @@ type ObituaryDigest struct {
 func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end time.Time, includeArchive bool) (ObituaryDigest, error) {
 	digest := ObituaryDigest{World: world, Start: start.UTC(), End: end.UTC(), Entries: []DigestEntry{}}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT substr(p.display_name,1,80),d.died_at,d.hours_alive,d.is_pvp,
-		       CASE WHEN o.status='generated' THEN substr(o.body,1,500) ELSE '' END, COUNT(*) OVER ()
+		SELECT d.id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.is_pvp,
+		       CASE WHEN o.status='generated' THEN o.body ELSE '' END, COUNT(*) OVER ()
 		FROM deaths d
 		JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
 		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id
@@ -45,26 +48,44 @@ func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end t
 		var entry DigestEntry
 		var timestamp int64
 		var hours sql.NullFloat64
-		if err := rows.Scan(&entry.Player, &timestamp, &hours, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
+		if err := rows.Scan(&entry.DeathID, &entry.Player, &timestamp, &hours, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
 			return ObituaryDigest{}, err
 		}
 		entry.At = time.UnixMilli(timestamp).UTC()
 		entry.Hours = bounded(hours, 0, 100_000)
-		text := []rune(strings.Join(strings.Fields(entry.Text), " "))
-		if len(text) > 220 {
-			entry.Text = strings.TrimSpace(string(text[:219])) + "…"
-		} else {
-			entry.Text = string(text)
-		}
+		entry.Text = strings.TrimSpace(entry.Text)
 		digest.Entries = append(digest.Entries, entry)
 	}
 	return digest, rows.Err()
 }
 
 func (d ObituaryDigest) Text() string {
+	return d.format("", 0)
+}
+
+func (d ObituaryDigest) format(baseURL string, budget int) string {
 	lines := []string{fmt.Sprintf("%d recorded %s in %s.", d.Deaths, deathWord(d.Deaths), d.World)}
-	for _, entry := range d.Entries {
-		name := strings.Join(strings.Fields(entry.Player), " ")
+	remaining := d.Deaths - len(d.Entries)
+	footer := ""
+	if remaining > 0 {
+		footer = fmt.Sprintf("%d more on the Obituaries page.", remaining)
+	}
+	prefixes := make([]string, len(d.Entries))
+	links := make([]string, len(d.Entries))
+	overhead := len([]rune(lines[0] + footer)) + 2
+	for i, entry := range d.Entries {
+		prefixes[i] = strings.Join(strings.Fields(entry.Player), " ") + " — "
+		if baseURL != "" && entry.DeathID > 0 {
+			params := url.Values{"world": {d.World}, "death": {strconv.FormatInt(entry.DeathID, 10)}}
+			links[i] = "\n[Full obituary](" + baseURL + "/obituaries?" + params.Encode() + ")"
+		}
+		overhead += len([]rune(prefixes[i]+links[i])) + 2
+	}
+	allowance := 0
+	if budget > 0 && len(d.Entries) > 0 {
+		allowance = max(1, (budget-overhead)/len(d.Entries))
+	}
+	for i, entry := range d.Entries {
 		detail := entry.Text
 		if detail == "" {
 			detail = "Death recorded."
@@ -75,10 +96,20 @@ func (d ObituaryDigest) Text() string {
 				detail += fmt.Sprintf(" Recorded survival time: %g hours.", *entry.Hours)
 			}
 		}
-		lines = append(lines, name+" — "+detail)
+		if allowance > 0 {
+			runes := []rune(detail)
+			if len(runes) > allowance {
+				excerpt := string(runes[:allowance-1])
+				if lastSpace := strings.LastIndex(excerpt, " "); lastSpace > len(excerpt)/2 {
+					excerpt = excerpt[:lastSpace]
+				}
+				detail = strings.TrimSpace(excerpt) + "…"
+			}
+		}
+		lines = append(lines, prefixes[i]+detail+links[i])
 	}
-	if remaining := d.Deaths - len(d.Entries); remaining > 0 {
-		lines = append(lines, fmt.Sprintf("%d more in the Obituaries page.", remaining))
+	if footer != "" {
+		lines = append(lines, footer)
 	}
 	return strings.Join(lines, "\n\n")
 }

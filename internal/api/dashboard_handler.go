@@ -280,6 +280,10 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if only := r.URL.Query().Get("death"); only != "" {
+		h.singleDeath(w, r, worldID, only)
+		return
+	}
 	limit, offset := page(r)
 
 	rows, err := h.q.ListDeathsForWorld(r.Context(), sqlitedb.ListDeathsForWorldParams{
@@ -305,6 +309,34 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+func (h *DashboardHandler) singleDeath(w http.ResponseWriter, r *http.Request, world, value string) {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusBadRequest, "invalid death ID")
+		return
+	}
+	var diedAt, pvp int64
+	var playerID, name, cause string
+	var hours, x, y sql.NullFloat64
+	var title, obituary sql.NullString
+	err = h.db.QueryRowContext(r.Context(), `
+		SELECT d.died_at, d.is_pvp, d.player_id, p.display_name, d.cause, d.hours_alive, d.x, d.y, o.title, o.body
+		FROM deaths d JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
+		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id AND o.status='generated'
+		WHERE d.world_id=? AND d.id=?`, world, id).Scan(&diedAt, &pvp, &playerID, &name, &cause, &hours, &x, &y, &title, &obituary)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no such obituary in this world")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "obituary lookup failed")
+		return
+	}
+	item := deathJSON(id, diedAt, pvp, cause, hours, x, y, title, obituary)
+	item["player_id"], item["display_name"] = playerID, name
+	writeJSON(w, http.StatusOK, map[string]any{"items": []map[string]any{item}, "total": 1})
 }
 
 // Events is the raw activity feed.

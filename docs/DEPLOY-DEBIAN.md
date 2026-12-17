@@ -313,8 +313,9 @@ Sparse log markers do not contribute to travel distances.
 ### Schedule reports and route delivery
 
 Choose **Daily obituaries** in the report preview and pick a calendar day
-to see the digest. It reuses saved obituary excerpts and uses recorded death
-details when no obituary is available. It needs no Ollama call. Historical
+to see the full saved obituaries and recorded details when no obituary is
+available. Discord fits the write-ups into its embed and links to each full
+obituary when `PUBLIC_BASE_URL` is configured. It needs no Ollama call. Historical
 deaths are available in the preview.
 
 Set `PZ_DAILY_OBITUARIES_ENABLED=true` to save one digest for the previous

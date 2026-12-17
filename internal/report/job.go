@@ -164,5 +164,25 @@ func (s *Service) Recent(ctx context.Context, world string) ([]Record, error) {
 		}
 		records = append(records, record)
 	}
-	return records, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i, record := range records {
+		if record.Kind != DailyObituaries {
+			continue
+		}
+		var digest ObituaryDigest
+		if err := json.Unmarshal([]byte(record.Facts), &digest); err != nil ||
+			len(digest.Entries) == 0 || digest.Entries[0].DeathID != 0 {
+			continue
+		}
+		// Older digests stored excerpts only. Read the saved obituaries for the
+		// same world and time window without changing the posted digest.
+		full, err := s.ObituaryDigest(ctx, world, time.UnixMilli(record.Start), time.UnixMilli(record.End), false)
+		if err == nil && full.Deaths > 0 {
+			records[i].Body = full.Text()
+		}
+	}
+	return records, nil
 }

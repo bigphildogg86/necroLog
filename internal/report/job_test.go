@@ -74,7 +74,7 @@ func TestReportRetriesSnapshotAndDeliversToOneRoute(t *testing.T) {
 	service := New(db, model, nil, nil)
 	options := Options{Kind: SessionRecap, Interval: time.Hour, Lookback: 24 * time.Hour, Persona: "First voice"}
 	outbox := notify.NewOutbox(db, nil)
-	publish := Delivery(outbox)
+	publish := Delivery(outbox, "https://pz.example")
 	if err := service.Run(ctx, options, now, publish); err == nil {
 		t.Fatal("expected model failure")
 	}

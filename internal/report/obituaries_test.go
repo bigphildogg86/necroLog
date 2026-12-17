@@ -11,6 +11,22 @@ import (
 	"github.com/Dmetrikx/necrolog/internal/repository"
 )
 
+func TestObituaryDigestKeepsFullTextAndFitsDiscordLinks(t *testing.T) {
+	body := strings.Repeat("A long recorded obituary. ", 65) + "Last sentence."
+	digest := ObituaryDigest{World: "A World", Deaths: 10}
+	for i := range 10 {
+		digest.Entries = append(digest.Entries, DigestEntry{DeathID: int64(i + 1), Player: "Survivor", Text: body})
+	}
+	if strings.Count(digest.Text(), "Last sentence.") != 10 {
+		t.Fatal("site digest dropped the obituary ending")
+	}
+	post := digest.format("https://pz.example", 3900)
+	if len([]rune(post)) > 3900 || strings.Count(post, "[Full obituary]") != 10 ||
+		!strings.Contains(post, "https://pz.example/obituaries?death=10&world=A+World") {
+		t.Fatal("Discord digest exceeded its budget or dropped an individual obituary link")
+	}
+}
+
 func TestDailyObituariesPreviewsArchivesButQueuesOnlyLiveDeathsOnce(t *testing.T) {
 	ctx := context.Background()
 	db, err := repository.Open(filepath.Join(t.TempDir(), "digest.db"))
@@ -58,14 +74,14 @@ func TestDailyObituariesPreviewsArchivesButQueuesOnlyLiveDeathsOnce(t *testing.T
 		t.Fatalf("unexpected preview %#v: %v", preview, err)
 	}
 	outbox := notify.NewOutbox(db, nil)
-	if err := service.RunDailyObituaries(ctx, end.Add(5*time.Minute), zone, Delivery(outbox)); err != nil {
+	if err := service.RunDailyObituaries(ctx, end.Add(5*time.Minute), zone, Delivery(outbox, "https://pz.example")); err != nil {
 		t.Fatal(err)
 	}
 	if count, err := outbox.PendingCount(ctx); err != nil || count != 0 {
 		t.Fatalf("queued before the settle period: %d, %v", count, err)
 	}
 	for range 2 {
-		if err := service.RunDailyObituaries(ctx, end.Add(30*time.Minute), zone, Delivery(outbox)); err != nil {
+		if err := service.RunDailyObituaries(ctx, end.Add(30*time.Minute), zone, Delivery(outbox, "https://pz.example")); err != nil {
 			t.Fatal(err)
 		}
 	}

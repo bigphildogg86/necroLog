@@ -256,7 +256,7 @@ func main() {
 	if cfg.DailyObituaries {
 		var published report.Published
 		if cfg.DailyObituaryDiscord {
-			published = report.Delivery(outbox)
+			published = report.Delivery(outbox, cfg.Server.PublicBaseURL)
 		}
 		jobs.Register("daily-obituaries", time.Minute, func(ctx context.Context) error {
 			return reportService.RunDailyObituaries(ctx, time.Now(), cfg.DailyObituaryZone, published)
@@ -266,7 +266,7 @@ func main() {
 		if opts.Interval > 0 {
 			var published report.Published
 			if opts.Discord {
-				published = report.Delivery(outbox)
+				published = report.Delivery(outbox, cfg.Server.PublicBaseURL)
 			}
 			jobs.Register("report-"+string(opts.Kind), min(opts.Interval, time.Minute), func(ctx context.Context) error {
 				return reportService.Run(ctx, opts, time.Now(), published)
