@@ -341,12 +341,20 @@ reports. Scheduled reports use the active ingest world and appear under
 `PZ_REPORT_SESSION_RECAP`, `PZ_REPORT_SURVIVOR_JOURNAL`,
 `PZ_REPORT_NEWSPAPER`, or `PZ_REPORT_WEEKLY_REPORT`.
 
+Set `PZ_REPORT_SCHEDULE_TIME_ZONE` to an IANA time zone such as
+`America/New_York` to schedule by local calendar days. With this setting,
+`24h` reports cover the last completed day by default and `168h` reports
+cover the last Monday-through-Sunday week. Calendar lookbacks must be whole
+days. Set a delay after midnight to spread generation across the morning.
+
 Append the following suffixes to a prefix to configure that report:
 
 | Suffix | Example | Behavior |
 | --- | --- | --- |
-| `_INTERVAL` | `24h` | Set to a positive duration to schedule the report. Defaults to zero (disabled). Reports use the last completed UTC period. |
+| `_INTERVAL` | `24h` | Set to a positive duration to schedule the report. Defaults to zero (disabled). Without a schedule time zone, reports use the last completed UTC period. |
 | `_LOOKBACK` | `24h` | Amount of evidence before the period end. Defaults to 24 hours, or 168 hours for a weekly report. |
+| `_SCHEDULE_DELAY` | `30m` | With a schedule time zone, wait this long after the local period ends before generating the report. |
+| `_FIRST_PERIOD_END` | `2026-12-18` | With a schedule time zone, ignore periods ending before this local date. For a daily report this example first covers December 17. |
 | `_PERSONA` | `Plainspoken local reporter` | Optional editorial voice. |
 | `_MODEL` | `qwen3.5:9b` | Optional override of the dashboard Ollama model. |
 | `_MAX_TOKENS` | `384` | Optional override of the dashboard output token limit. |

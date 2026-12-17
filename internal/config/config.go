@@ -466,6 +466,15 @@ func Load() (*Config, error) {
 	} else {
 		errs = append(errs, fmt.Errorf("invalid PZ_DAILY_OBITUARIES_TIME_ZONE %q", dailyZone))
 	}
+	var reportZone *time.Location
+	if name := str("PZ_REPORT_SCHEDULE_TIME_ZONE", ""); name != "" {
+		location, err := time.LoadLocation(name)
+		if err != nil || name == "Local" {
+			errs = append(errs, fmt.Errorf("invalid PZ_REPORT_SCHEDULE_TIME_ZONE %q", name))
+		} else {
+			reportZone = location
+		}
+	}
 	for _, kind := range report.Kinds {
 		prefix := "PZ_REPORT_" + strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
 		lookback := 24 * time.Hour
@@ -476,6 +485,29 @@ func Load() (*Config, error) {
 			Kind: kind, Interval: dur(prefix+"_INTERVAL", 0), Lookback: dur(prefix+"_LOOKBACK", lookback),
 			Persona: str(prefix+"_PERSONA", ""), Model: str(prefix+"_MODEL", ""), MaxTokens: num(prefix+"_MAX_TOKENS", 0),
 			Discord: boolean(prefix+"_DISCORD", false),
+			CalendarZone: reportZone, CalendarDelay: dur(prefix+"_SCHEDULE_DELAY", 0),
+		}
+		firstEnd := str(prefix+"_FIRST_PERIOD_END", "")
+		if reportZone == nil {
+			if firstEnd != "" || opts.CalendarDelay != 0 {
+				errs = append(errs, fmt.Errorf("%s calendar settings require PZ_REPORT_SCHEDULE_TIME_ZONE", prefix))
+			}
+		} else if opts.Interval > 0 {
+			const day = 24 * time.Hour
+			if (opts.Interval != day && opts.Interval != 7*day) || opts.Lookback%day != 0 {
+				errs = append(errs, fmt.Errorf("%s calendar schedules require a 24h or 168h interval and a whole-day lookback", prefix))
+			}
+			if opts.CalendarDelay < 0 || opts.CalendarDelay >= day {
+				errs = append(errs, fmt.Errorf("%s_SCHEDULE_DELAY must be between zero and 24h", prefix))
+			}
+			if firstEnd != "" {
+				date, err := time.ParseInLocation(time.DateOnly, firstEnd, reportZone)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s_FIRST_PERIOD_END must be YYYY-MM-DD", prefix))
+				} else {
+					opts.FirstPeriodEnd = date
+				}
+			}
 		}
 		if opts.Interval < 0 || opts.Interval > report.MaxWindow || opts.Interval%time.Second != 0 {
 			errs = append(errs, fmt.Errorf("%s_INTERVAL must be a whole number of seconds from zero to 31 days", prefix))

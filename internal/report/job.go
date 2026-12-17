@@ -28,25 +28,26 @@ type Record struct {
 }
 
 func (s *Service) Run(ctx context.Context, opts Options, now time.Time, published Published) error {
+	start, end, due := reportPeriod(opts, now)
+	if !due {
+		return nil
+	}
 	// Capture the ingest world once. A world switch during generation must
 	// not move the report or its delivery to a different world.
 	var world string
 	if err := s.db.QueryRowContext(ctx, "SELECT world_id FROM active_world WHERE singleton=1").Scan(&world); err != nil {
 		return err
 	}
-	end := now.UTC().Truncate(opts.Interval)
 	record := Record{World: world, Kind: opts.Kind, End: end.UnixMilli()}
 	var pendingEnd int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT period_end FROM reports WHERE world_id=? AND kind=? AND status='pending' AND period_end<=?
-		ORDER BY period_end LIMIT 1`, world, opts.Kind, record.End).Scan(&pendingEnd)
+		SELECT period_end FROM reports WHERE world_id=? AND kind=? AND status='pending' AND period_end BETWEEN ? AND ?
+		ORDER BY period_end LIMIT 1`, world, opts.Kind, opts.FirstPeriodEnd.UnixMilli(), record.End).Scan(&pendingEnd)
 	if err == nil {
 		record.End = pendingEnd
-		end = time.UnixMilli(pendingEnd).UTC()
 	} else if err != sql.ErrNoRows {
 		return err
 	}
-	start := end.Add(-opts.Lookback)
 	var attempts, maxTokens int
 	var prompt string
 	read := func() error {
@@ -129,6 +130,21 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 		}
 	}
 	return tx.Commit()
+}
+
+func reportPeriod(opts Options, now time.Time) (time.Time, time.Time, bool) {
+	if opts.CalendarZone == nil {
+		end := now.UTC().Truncate(opts.Interval)
+		return end.Add(-opts.Lookback), end, true
+	}
+	local := now.In(opts.CalendarZone)
+	end := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, opts.CalendarZone)
+	if opts.Interval == 7*24*time.Hour {
+		daysSinceMonday := (int(local.Weekday()) + 6) % 7
+		end = end.AddDate(0, 0, -daysSinceMonday)
+	}
+	start := end.AddDate(0, 0, -int(opts.Lookback/(24*time.Hour)))
+	return start, end, !now.Before(end.Add(opts.CalendarDelay)) && !end.Before(opts.FirstPeriodEnd)
 }
 
 func (s *Service) Recent(ctx context.Context, world string) ([]Record, error) {

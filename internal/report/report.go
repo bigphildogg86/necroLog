@@ -103,6 +103,9 @@ type Options struct {
 	Persona, Model     string
 	MaxTokens          int
 	Discord            bool
+	CalendarZone       *time.Location
+	CalendarDelay      time.Duration
+	FirstPeriodEnd     time.Time
 }
 
 type Service struct {
