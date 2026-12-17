@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 7
+	PromptVersion        = 8
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -91,6 +92,7 @@ World weather is one sampled observation. Keep the in-game clock separate from r
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
 Combat encounters are clusters of recorded zombie hits on a named survivor near the supplied coordinates. Never infer kills, weapons, injuries, causes of death, or that two survivors fought together from those clusters.
+Use separate sentences for combat, skill gains, and travel observations. Do not narrate those observations as a sequence or connect them using words such as before, after, then, or while. Do not name a character based on an account name. A recorded occupation is a description, never an event of taking up that occupation. Omit unsupported negative outcomes.
 Survivor activity lists individual observations. XP increases are samples, not whole-window totals. Media training means a known media line awarded XP or a recipe, without a confirmed program title. A travel mode is a point observation, never proof of journey length or distance.
 Reading counts are newly observed pages. TV exposure is estimated in-game time near playing media, without evidence of attention or a specific show.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
@@ -316,10 +318,30 @@ func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens 
 	}
 	words := strings.Fields(result.Text)
 	result.Text = strings.Join(words, " ")
-	if len(words) == 0 || len(words) > 150 || len(result.Text) > 2400 {
+	if len(words) == 0 || len(words) > 150 || len(result.Text) > 2400 || impliesSurvivorActivitySequence(facts, result.Text) {
 		return llm.Response{}, ErrUnusableProse
 	}
 	return result, nil
 }
 
 var ErrUnusableProse = errors.New("report provider returned empty or excessively long prose")
+
+var unsupportedActivityProse = regexp.MustCompile(`(?i)\b(before|after|then|while|adopted|because|caused|no (other|additional|deaths?|injuries))\b`)
+
+func impliesSurvivorActivitySequence(facts, prose string) bool {
+	if !unsupportedActivityProse.MatchString(prose) {
+		return false
+	}
+	// Structured survivor observations may be unrelated even when they
+	// mention the same account. Prefer the deterministic summary when a
+	// model links them or infers unobserved outcomes.
+	var source struct {
+		Skills           []json.RawMessage `json:"skill_gains"`
+		Encounters       []json.RawMessage `json:"combat_encounters"`
+		SurvivorActivity []json.RawMessage `json:"survivor_activity"`
+	}
+	if json.Unmarshal([]byte(facts), &source) != nil {
+		return false
+	}
+	return len(source.Skills)+len(source.Encounters)+len(source.SurvivorActivity) > 0
+}

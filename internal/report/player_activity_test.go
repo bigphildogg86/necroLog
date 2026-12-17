@@ -60,3 +60,13 @@ func TestReportedSkillGainsAndEncountersUseWorldWindowAndLife(t *testing.T) {
 		t.Fatalf("unsafe or incorrect recap facts: %s (%v)", factJSON, err)
 	}
 }
+
+func TestSurvivorProseRequiresIndependentObservations(t *testing.T) {
+	facts := `{"combat_encounters":[{"player":"Sam"}],"survivor_activity":[{"player":"Sam","mode":"passenger"}]}`
+	if !impliesSurvivorActivitySequence(facts, "Sam took two zombie hits while riding as a passenger.") {
+		t.Fatal("accepted an unobserved relationship")
+	}
+	if impliesSurvivorActivitySequence(facts, "Sam took two recorded zombie hits. Sam was also observed as a passenger.") {
+		t.Fatal("rejected independent observations")
+	}
+}
