@@ -94,7 +94,12 @@ func collect(ctx context.Context, q queryer, world, player string, start, end in
 
 func ForPlayer(ctx context.Context, db *sql.DB, world, id string) (*Profile, error) {
 	// A large finite end avoids overflow when the query adds the TV interval.
-	entries, err := collect(ctx, db, world, id, 0, 1<<62)
+	return ForPeriod(ctx, db, world, id, 0, 1<<62)
+}
+
+// ForPeriod reports observations and book progress recorded during one life.
+func ForPeriod(ctx context.Context, db *sql.DB, world, id string, start, end int64) (*Profile, error) {
+	entries, err := collect(ctx, db, world, id, start, end)
 	if err != nil || len(entries) == 0 {
 		return nil, err
 	}
@@ -103,11 +108,11 @@ func ForPlayer(ctx context.Context, db *sql.DB, world, id string) (*Profile, err
 		WITH latest AS (
 			SELECT payload, ts, ROW_NUMBER() OVER (PARTITION BY json_extract(payload,'$.book_type')
 				ORDER BY ts DESC, id DESC) AS recent
-			FROM events WHERE world_id=? AND actor=? AND kind='player.book_pages' AND source='logs'
+			FROM events WHERE world_id=? AND actor=? AND kind='player.book_pages' AND source='logs' AND ts>=? AND ts<?
 		)
 		SELECT json_extract(payload,'$.book_type'), json_extract(payload,'$.title'),
 			CAST(json_extract(payload,'$.page') AS INTEGER), CAST(json_extract(payload,'$.length') AS INTEGER)
-		FROM latest WHERE recent=1 ORDER BY ts DESC LIMIT 8`, world, id)
+		FROM latest WHERE recent=1 ORDER BY ts DESC LIMIT 8`, world, id, start, end)
 	if err != nil {
 		return nil, err
 	}

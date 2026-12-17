@@ -108,13 +108,22 @@ export interface LearningActivity {
   tv_exposure_game_seconds?: number
 }
 
+export interface LearningProfile {
+  activity: LearningActivity
+  books?: { type: string; title: string; page: number; length: number }[]
+}
+
 export interface PlayerDetail {
   zombie_kills?: ZombieKillLeader | null
-  learning?: {
-    activity: LearningActivity
-    books?: { type: string; title: string; page: number; length: number }[]
-  }
-  player: Player
+  learning?: LearningProfile
+  life?: {
+    death_id?: number
+    skills: Skill[]
+    learning?: LearningProfile
+    hours_alive?: number
+    zombie_kills?: number
+  } | null
+  player: Player & { world_id: string }
   sessions: Session[]
   skills: Skill[]
   deaths: Death[]

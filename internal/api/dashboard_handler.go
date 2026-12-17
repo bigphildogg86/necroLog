@@ -352,7 +352,46 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 	if len(killRecords) > 0 {
 		killRecord = &killRecords[0]
 	}
+	var selectedLife *characterLife
+	if selected := r.URL.Query().Get("life"); selected != "" {
+		current := selected == "current"
+		end := currentLifeEnd
+		var deathID *int64
+		var hours *float64
+		var kills *int64
+		if current {
+			if killRecord != nil {
+				kills = killRecord.CurrentKills
+			}
+		} else {
+			for _, death := range deaths {
+				if strconv.FormatInt(death.ID, 10) != selected {
+					continue
+				}
+				end, deathID = death.DiedAt, &death.ID
+				if death.HoursAlive.Valid {
+					hours = &death.HoursAlive.Float64
+				}
+				if death.ZombieKills.Valid {
+					kills = &death.ZombieKills.Int64
+				}
+				break
+			}
+			if deathID == nil {
+				writeError(w, http.StatusNotFound, "no such life for this survivor in the selected world")
+				return
+			}
+		}
+		life, err := h.characterLife(ctx, worldID, id, end, current)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load character life")
+			return
+		}
+		life.DeathID, life.HoursAlive, life.Kills = deathID, hours, kills
+		selectedLife = &life
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"life":         selectedLife,
 		"zombie_kills": killRecord,
 		"player":       playerJSON(p, guestRequest(r)),
 		"sessions":     sessionItems,

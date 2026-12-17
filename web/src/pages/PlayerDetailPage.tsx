@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { necrologApi } from '@/api/necrolog'
 import { useFetch } from '@/hooks/useFetch'
@@ -32,10 +33,13 @@ function SkillBar({ skill }: { skill: Skill }) {
 }
 
 export default function PlayerDetailPage() {
-  const { worldId, historical } = useWorldView()
+  const { worldId, active, historical } = useWorldView()
   const { id = '' } = useParams()
+  const selectionKey = JSON.stringify([worldId ?? active?.id, id])
+  const [selection, setSelection] = useState({ key: '', life: '' })
+  const selectedLife = selection.key === selectionKey ? selection.life : ''
   const { data, loading, error } = useFetch(
-    () => necrologApi.player(id, worldId), [id, worldId], historical ? undefined : 15_000,
+    () => necrologApi.player(id, worldId, selectedLife), [id, worldId, selectedLife], historical ? undefined : 15_000,
   )
   const back = <Link to={worldLink('/players', worldId)} className={styles.subtitle}>← All survivors</Link>
 
@@ -43,7 +47,14 @@ export default function PlayerDetailPage() {
   if (error) return <div className={styles.page}>{back}<div className={styles.error}>{error}</div></div>
   if (!data) return null
 
-  const { player, sessions, skills, deaths, learning, zombie_kills: killRecord } = data
+  const { player, sessions, deaths, life, zombie_kills: killRecord } = data
+  const loadedLife = life ? String(life.death_id ?? 'current') : ''
+  if (loadedLife !== selectedLife || player.id !== id ||
+      ((worldId ?? active?.id) && player.world_id !== (worldId ?? active?.id))) {
+    return <p role="status">Loading survivor stats…</p>
+  }
+  const skills = life ? life.skills : data.skills
+  const learning = life ? life.learning : data.learning
 
   return (
     <div className={styles.page}>
@@ -78,12 +89,27 @@ export default function PlayerDetailPage() {
         </div>
       </div>
 
+      <section className={styles.card} aria-label="Survivor stats scope">
+        <label>
+          Stats for{' '}
+          <select value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value })}>
+            <option value="">Account overview</option>
+            <option value="current">{killRecord?.current_character ?? 'Current life'}</option>
+            {deaths.map((death) => <option key={death.id} value={death.id}>
+              {death.character_name ?? 'Unnamed life'} · died {formatTime(death.died_at)}
+            </option>)}
+          </select>
+        </label>
+        {life?.hours_alive !== undefined && <p>{formatSurvival(life.hours_alive)} survived in-game</p>}
+        {life?.zombie_kills !== undefined && <p>{life.zombie_kills.toLocaleString()} zombie kills this life</p>}
+      </section>
+
       <div>
-        <h2 className={styles.pageTitle}>Skills</h2>
+        <h2 className={styles.pageTitle}>{life ? 'Skills recorded in this life' : 'Latest recorded skills'}</h2>
         <div className={styles.card}>
           {skills.length === 0 ? (
             <div className={styles.empty}>
-              No skills recorded. Levels are logged when a player logs in.
+              {life ? 'No skill snapshot recorded for this life.' : 'No skills recorded. Levels are logged when a player logs in.'}
             </div>
           ) : (
             <div className={local.skills}>
@@ -117,6 +143,8 @@ export default function PlayerDetailPage() {
           </ul>}
         </div>
       </section>}
+
+      {life && !learning && <p className={styles.muted}>No reading or VHS activity was recorded for this life.</p>}
 
       <div>
         <h2 className={styles.pageTitle}>Deaths</h2>
