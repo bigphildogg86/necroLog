@@ -101,6 +101,20 @@ func (h *MovementHandler) MapTile(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, tile)
 }
 
+func (h *MovementHandler) MapLabels(w http.ResponseWriter, r *http.Request) {
+	world, ok := h.dashboard.requestedWorld(w, r)
+	if !ok {
+		return
+	}
+	labels := h.pyramid.Labels(world)
+	if len(labels) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	writeJSON(w, http.StatusOK, labels)
+}
+
 func (h *MovementHandler) Get(w http.ResponseWriter, r *http.Request) {
 	world, ok := h.dashboard.requestedWorld(w, r)
 	if !ok {

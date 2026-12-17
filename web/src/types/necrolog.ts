@@ -158,6 +158,15 @@ export interface Basemap {
   bounds: { left: number; top: number; right: number; bottom: number }
   max_level: number
   tile_size: number
+  has_labels?: boolean
+}
+
+export interface MapLabel {
+  name: string
+  x: number
+  y: number
+  kind: 'town' | 'place' | 'road'
+  angle?: number
 }
 
 export interface RecapPreview {

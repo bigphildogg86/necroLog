@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { colorSurvivors, coordinateGridStep, fitCoordinates, loadSurvivorMovements,
+import { colorSurvivors, coordinateGridStep, fitCoordinates, liveMovementPoints, loadSurvivorMovements,
   observationsThrough, visibleMapTiles } from '../src/lib/movement.ts'
 
 test('fit preserves tile scale and the direction of X and Y', () => {
@@ -49,6 +49,20 @@ test('replay clips each trail independently and includes observations exactly at
   assert.deepEqual(replay(9), [])
   assert.deepEqual(replay(20), [[{ at: 10 }, { at: 20 }]])
   assert.deepEqual(replay(95), [[{ at: 10 }, { at: 20 }, { at: 30 }], [{ at: 90 }]])
+})
+
+test('each online survivor gets one ring at their latest recent position in their trail color', () => {
+  const [ann, bry, cal, dee] = colorSurvivors(['ann', 'bry', 'cal', 'dee'].map((id) => ({ id, name: id })))
+  const point = (survivor, at) => ({ survivor, at, x: 10, y: 20 })
+  const annLatest = point(ann, 200_000)
+  const bryLatest = point(bry, 180_000)
+  const trails = [
+    { tracks: [[annLatest], [point(ann, 170_000)]], logs: [] },
+    { tracks: [[bryLatest]], logs: [point(bry, 201_000)] },
+    { tracks: [[point(cal, 201_000)]], logs: [] },
+    { tracks: [[point(dee, 50_000)]], logs: [] },
+  ]
+  assert.deepEqual(liveMovementPoints(trails, new Set(['ann', 'bry', 'dee']), 210_000), [annLatest, bryLatest])
 })
 
 test('game pyramid tiles use the game origin and visible bounds', () => {

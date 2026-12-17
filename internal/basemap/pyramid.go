@@ -3,6 +3,7 @@ package basemap
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,15 +22,17 @@ type Bounds struct {
 }
 
 type Metadata struct {
-	Bounds   Bounds `json:"bounds"`
-	MaxLevel int    `json:"max_level"`
-	TileSize int    `json:"tile_size"`
+	Bounds    Bounds `json:"bounds"`
+	MaxLevel  int    `json:"max_level"`
+	TileSize  int    `json:"tile_size"`
+	HasLabels bool  `json:"has_labels,omitempty"`
 }
 
 type Pyramid struct {
 	archive *zip.ReadCloser
 	meta    Metadata
 	worlds  map[string]bool
+	labels  json.RawMessage
 }
 
 func Open(path string, ids []string) (*Pyramid, error) {
@@ -48,11 +51,44 @@ func Open(path string, ids []string) (*Pyramid, error) {
 		archive.Close()
 		return nil, err
 	}
+	labels, err := readLabels(archive)
+	if err != nil {
+		archive.Close()
+		return nil, err
+	}
+	meta.HasLabels = len(labels) != 0
 	worlds := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		worlds[id] = true
 	}
-	return &Pyramid{archive: archive, meta: meta, worlds: worlds}, nil
+	return &Pyramid{archive: archive, meta: meta, worlds: worlds, labels: labels}, nil
+}
+
+func readLabels(archive *zip.ReadCloser) (json.RawMessage, error) {
+	file, err := archive.Open("labels.json")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit || !json.Valid(data) || !strings.HasPrefix(strings.TrimSpace(string(data)), "[") {
+		return nil, errors.New("invalid basemap labels.json")
+	}
+	return data, nil
+}
+
+func (p *Pyramid) Labels(world string) json.RawMessage {
+	if p == nil || !p.worlds[world] {
+		return nil
+	}
+	return p.labels
 }
 
 func metadata(archive *zip.ReadCloser) (Metadata, error) {

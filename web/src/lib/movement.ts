@@ -10,6 +10,21 @@ export type SurvivorMovement = { survivor: MapSurvivor; data: Movement }
 export type SurvivorPoint = MovementPoint & { survivor: MapSurvivor }
 export type SurvivorTrail = { tracks: SurvivorPoint[][]; logs: SurvivorPoint[] }
 
+export function liveMovementPoints(
+  trails: SurvivorTrail[], onlineIds: ReadonlySet<string>, now: number,
+): SurvivorPoint[] {
+  const oldest = now - 120_000
+  return trails.flatMap(({ tracks }) => {
+    let latest: SurvivorPoint | undefined
+    for (const track of tracks) {
+      const point = track[track.length - 1]
+      if (point && point.at >= oldest && onlineIds.has(point.survivor.id) &&
+        (!latest || point.at > latest.at)) latest = point
+    }
+    return latest ? [latest] : []
+  })
+}
+
 export function colorSurvivors<T extends { id: string; name: string }>(survivors: T[]): (T & { color: string })[] {
   return [...survivors].sort((a, b) => a.id.localeCompare(b.id))
     .map((survivor, index) => ({

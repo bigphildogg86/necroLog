@@ -4,10 +4,10 @@ import { necrologApi } from '@/api/necrolog'
 import MovementCanvas from '@/components/MovementCanvas'
 import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
-import { colorSurvivors, FOG_RADIUS_TILES, loadSurvivorMovements,
+import { colorSurvivors, FOG_RADIUS_TILES, liveMovementPoints, loadSurvivorMovements,
   type MapSurvivor, type SurvivorMovement, type SurvivorTrail } from '@/lib/movement'
 import { worldLink } from '@/lib/worlds'
-import type { MetricsRange } from '@/types/necrolog'
+import type { MetricsRange, ServerStatus } from '@/types/necrolog'
 import shared from '@/styles/shared.module.css'
 import styles from './MovementPage.module.css'
 
@@ -22,8 +22,8 @@ function localDay(date: Date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
-function MovementView({ movements, fog, setFog }: {
-  movements: SurvivorMovement[]; fog: boolean; setFog: (value: boolean) => void
+function MovementView({ movements, status, fog, setFog }: {
+  movements: SurvivorMovement[]; status?: ServerStatus; fog: boolean; setFog: (value: boolean) => void
 }) {
   const trails = useMemo<SurvivorTrail[]>(() => movements.map(({ survivor, data }) => ({
     tracks: data.telemetry.tracks.map((track) => track.map((point) => ({ ...point, survivor }))),
@@ -35,6 +35,9 @@ function MovementView({ movements, fog, setFog }: {
   const index = Math.min(position ?? points.length - 1, points.length - 1)
   const current = points[index]
   const base = movements[0].data
+  const livePoints = status?.online && index === points.length - 1
+    ? liveMovementPoints(trails, new Set(status.players?.map(({ id }) => id)), Date.now())
+    : []
 
   return <>
     {movements.some(({ data }) => data.metrics === 'unavailable') &&
@@ -42,7 +45,7 @@ function MovementView({ movements, fog, setFog }: {
     {!current ? <div className={styles.noData}>No positions were recorded for the selected survivors in this interval.</div> :
       <div className={styles.workspace}>
         <div>
-          <MovementCanvas trails={trails} points={points} selected={current}
+          <MovementCanvas trails={trails} points={points} selected={current} livePoints={livePoints}
             basemap={base.basemap} worldId={base.world_id} fog={fog} setFog={setFog}
             onSelect={(point) => setPosition(points.indexOf(point))} />
           <div className={styles.replay}>
@@ -72,6 +75,7 @@ function MovementView({ movements, fog, setFog }: {
               <small>{data.telemetry.samples.toLocaleString()} trail samples · {data.log_positions.length.toLocaleString()} log markers</small>
             </li>)}
           </ul>
+          <p className={styles.note}>Colored rings mark recent positions of online survivors. Use Refresh to update positions.</p>
           <p className={styles.note}>Trail lines stop at gaps in sampling. Log markers show individual recorded locations.</p>
           {fog && <p className={styles.note}>Fog reveals an estimated {FOG_RADIUS_TILES}-tile radius around observations and paths up to the replay time.</p>}
           {movements.some(({ data }) => data.telemetry.samples > data.telemetry.tracks.reduce((n, t) => n + t.length, 0)) &&
@@ -92,16 +96,21 @@ function SelectedMovement({ survivors, period, world, end, fog, setFog }: Moveme
   const { data, error, loading, reload } = useFetch((signal) => loadSurvivorMovements(
     survivors, (id) => necrologApi.movement(id, period, world, end, signal), signal,
   ), [survivors, period, world, end])
+  const { data: status, error: statusError, reload: reloadStatus } = useFetch(
+    (signal) => end === undefined ? necrologApi.serverStatus(world, signal) : Promise.resolve(undefined),
+    [world, end], end === undefined ? 30_000 : undefined,
+  )
   return <>
     <div className={styles.mapHeader}>
       <span>{data?.movements[0]?.data.basemap ? 'World map' : 'World tile grid'}</span>
-      <button type="button" onClick={reload} disabled={loading}>Refresh</button>
+      <button type="button" onClick={() => { reload(); reloadStatus() }} disabled={loading}>Refresh</button>
     </div>
     {loading && !data && <p className={styles.noData} role="status">Loading movement…</p>}
     {error && <p className={shared.error}>{error}</p>}
     {(data?.failed ?? 0) > 0 &&
       <p className={shared.error}>Some survivor paths could not be loaded. Use Refresh to retry.</p>}
-    {(data?.movements.length ?? 0) > 0 && data && <MovementView movements={data.movements} fog={fog} setFog={setFog} />}
+    {(data?.movements.length ?? 0) > 0 && data &&
+      <MovementView movements={data.movements} status={statusError ? undefined : status ?? undefined} fog={fog} setFog={setFog} />}
   </>
 }
 
@@ -170,7 +179,7 @@ function MovementControls({ worldId }: { worldId?: string }) {
     {roster && survivors.length === 0 && <p className={styles.noData}>
       {roster.length ? 'Select survivors to show their movement.' : 'No survivors recorded for this world.'}
     </p>}
-    {survivors.length > 0 && <SelectedMovement key={JSON.stringify([survivors.map(({ id }) => id), period, end])}
+    {survivors.length > 0 && <SelectedMovement key={JSON.stringify([worldId, survivors.map(({ id }) => id), period, end])}
         survivors={survivors} period={period} world={worldId} end={end} fog={fog} setFog={setFog} />}
   </>
 }

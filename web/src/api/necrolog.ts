@@ -2,7 +2,7 @@ import { api } from './client'
 import { worldSearch } from '@/lib/worlds'
 import type {
   Death, EventRow, IngestRun, Page, Player, PlayerDetail,
-  MetricsRange, MetricsSnapshot, Movement, RecapPreview, ReportKind, SavedReport, ServerPing, ServerStatus, Stats, World, WorldTelemetry,
+  MapLabel, MetricsRange, MetricsSnapshot, Movement, RecapPreview, ReportKind, SavedReport, ServerPing, ServerStatus, Stats, World, WorldTelemetry,
 } from '@/types/necrolog'
 
 function query(world?: string, params: Record<string, string> = {}): string {
@@ -23,7 +23,7 @@ export const necrologApi = {
   worldTelemetry: (world: string | undefined, signal: AbortSignal) =>
     api.get<WorldTelemetry>(`/server/world-telemetry${query(world)}`, signal),
   stats: (world?: string) => api.get<Stats>(`/stats${query(world)}`),
-  serverStatus: (world?: string) => api.get<ServerStatus>(`/server/status${query(world)}`),
+  serverStatus: (world?: string, signal?: AbortSignal) => api.get<ServerStatus>(`/server/status${query(world)}`, signal),
   serverHistory: (hours = 24, world?: string) =>
     api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`),
   liveMetrics: (world?: string) => api.get<MetricsSnapshot>(`/server/metrics/live${query(world)}`),
@@ -36,6 +36,7 @@ export const necrologApi = {
     api.get<PlayerDetail>(`/players/${encodeURIComponent(id)}${query(world)}`),
   movementSurvivors: (world?: string, signal?: AbortSignal) =>
     api.get<{ id: string; name: string }[]>(`/map/survivors${query(world)}`, signal),
+  mapLabels: (world: string, signal: AbortSignal) => api.get<MapLabel[]>(`/map/labels${query(world)}`, signal),
   movement: (id: string, period: MetricsRange, world?: string, end?: number, signal?: AbortSignal) =>
     api.get<Movement>(`/players/${encodeURIComponent(id)}/movement${query(world, {
       range: period, ...(end !== undefined ? { end: String(end) } : {}),

@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { coordinateGridStep, fitCoordinates, observationsThrough, visibleMapTiles,
   type SurvivorPoint, type SurvivorTrail } from '@/lib/movement'
 import type { Basemap } from '@/types/necrolog'
+import { necrologApi } from '@/api/necrolog'
+import { useFetch } from '@/hooks/useFetch'
 import { drawMovementFog } from './movementFog'
+import { drawMovementLabels } from './movementLabels'
 import styles from '@/pages/MovementPage.module.css'
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
@@ -22,8 +25,9 @@ function marker(ctx: CanvasRenderingContext2D, x: number, y: number, size: numbe
   ctx.fill()
 }
 
-export default function MovementCanvas({ trails, points, selected, basemap, worldId, fog, setFog, onSelect }: {
+export default function MovementCanvas({ trails, points, selected, livePoints, basemap, worldId, fog, setFog, onSelect }: {
   trails: SurvivorTrail[]; points: SurvivorPoint[]; selected: SurvivorPoint;
+  livePoints: SurvivorPoint[];
   basemap?: Basemap; worldId: string;
   fog: boolean; setFog: (value: boolean) => void;
   onSelect: (point: SurvivorPoint) => void
@@ -36,6 +40,10 @@ export default function MovementCanvas({ trails, points, selected, basemap, worl
   const images = useMemo(() => new Map<string, HTMLImageElement>(), [])
   const [tileVersion, setTileVersion] = useState(0)
   const [showTerrain, setShowTerrain] = useState(true)
+  const [showLabels, setShowLabels] = useState(true)
+  const hasLabels = basemap?.has_labels === true
+  const { data: labels, error: labelError } = useFetch((signal) => hasLabels
+    ? necrologApi.mapLabels(worldId, signal) : Promise.resolve(undefined), [hasLabels, worldId])
   const drag = useRef<{ x: number; y: number; startX: number; startY: number }>()
   const { width, height } = size
   const frame = useMemo(() => fitCoordinates(points, width, height, zoom, pan), [points, width, height, zoom, pan])
@@ -110,6 +118,7 @@ export default function MovementCanvas({ trails, points, selected, basemap, worl
       }
       ctx.restore()
     }
+    if (showLabels && labels) drawMovementLabels(ctx, labels, frame, width, height)
     if (fog) {
       fogMask.current ??= document.createElement('canvas')
       drawMovementFog(ctx, fogMask.current, frame, visibleTrails, width, height, dpr)
@@ -160,14 +169,26 @@ export default function MovementCanvas({ trails, points, selected, basemap, worl
         marker(ctx, x, y, 4, point.survivor.color, true)
       }
     }
-    const { x, y } = frame.project(selected)
-    ctx.strokeStyle = '#f0f5f9'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.arc(x, y, 8, 0, Math.PI * 2)
-    ctx.stroke()
-    marker(ctx, x, y, 3, selected.survivor.color, Boolean(selected.kind))
-  }, [basemap, fog, frame, hasTerrain, height, images, selected, tiles, tileVersion, visibleTrails, width])
+    for (const point of livePoints) {
+      const { x, y } = frame.project(point)
+      marker(ctx, x, y, 9, '#111c24')
+      ctx.strokeStyle = point.survivor.color
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(x, y, 7, 0, Math.PI * 2)
+      ctx.stroke()
+      marker(ctx, x, y, 3, point.survivor.color)
+    }
+    if (!livePoints.includes(selected)) {
+      const { x, y } = frame.project(selected)
+      ctx.strokeStyle = '#f0f5f9'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(x, y, 8, 0, Math.PI * 2)
+      ctx.stroke()
+      marker(ctx, x, y, 3, selected.survivor.color, Boolean(selected.kind))
+    }
+  }, [basemap, fog, frame, hasTerrain, height, images, labels, livePoints, selected, showLabels, tiles, tileVersion, visibleTrails, width])
 
   function changeZoom(multiplier: number) {
     setZoom((value) => Math.min(16, Math.max(0.25, value * multiplier)))
@@ -213,9 +234,12 @@ export default function MovementCanvas({ trails, points, selected, basemap, worl
       <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>Fit</button>
       {basemap && <button type="button" aria-pressed={showTerrain}
         onClick={() => setShowTerrain((value) => !value)}>Terrain</button>}
+      {hasLabels && <button type="button" aria-pressed={showLabels}
+        onClick={() => setShowLabels((value) => !value)}>Labels</button>}
       <button type="button" aria-pressed={fog} onClick={() => setFog(!fog)}>Fog of war</button>
     </div>
     <span className={styles.orientation} aria-hidden="true">X → &nbsp; Y ↓</span>
     {tiles.length > 0 && <span className={styles.attribution}>Project Zomboid · The Indie Stone</span>}
+    {labelError && <p className={styles.noData} role="status">Map labels are temporarily unavailable.</p>}
   </div>
 }

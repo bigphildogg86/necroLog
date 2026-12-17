@@ -262,6 +262,12 @@ so no manual calibration is needed. Keep the asset outside Git and serve it
 only from your private dashboard. A mod that changes terrain may require
 a different basemap.
 
+An operator-provided tile archive can optionally include a root-level
+`labels.json`. The `scripts/export-map-labels.py` utility takes the installed
+map directory, its language's `MapLabel.json`, and an output path. Add the
+output to a copy of the tile archive. The movement map shows the **Labels**
+toggle for worlds assigned that archive. Street names appear as you zoom in.
+
 ### Check player presence with RCON
 
 On the test instance, join the game server's private Docker network and set

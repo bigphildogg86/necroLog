@@ -43,7 +43,7 @@ func TestOriginalPyramidBoundsAndWorldIsolation(t *testing.T) {
 	defer p.Close()
 	meta := p.ForWorld("FirstLive")
 	if meta == nil || meta.MaxLevel != 1 || meta.TileSize != 256 || meta.Bounds.Left != 32 ||
-		p.ForWorld("servertest") != nil {
+		meta.HasLabels || len(p.Labels("FirstLive")) != 0 || p.ForWorld("servertest") != nil {
 		t.Fatalf("incorrect basemap metadata %+v", meta)
 	}
 	tile, err := p.Tile("FirstLive", 0, 3, 1)
@@ -62,5 +62,43 @@ func TestOriginalPyramidBoundsAndWorldIsolation(t *testing.T) {
 		if _, err := p.Tile(query.world, query.level, query.x, query.y); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("unexpected tile access for %+v: %v", query, err)
 		}
+	}
+}
+
+func TestPyramidLabelsAreScopedToMatchingWorld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pyramid.zip")
+	const labels = `[{"name":"Test Town","x":64,"y":64,"kind":"town"}]`
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	for name, body := range map[string]string{
+		"pyramid.txt":   "VERSION=1\nbounds=0 0 256 256\nimageSize=256 256\n",
+		"0/tile0x0.png": "tile",
+		"labels.json":   labels,
+	} {
+		entry, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(entry, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pyramid, err := Open(path, []string{"FirstLive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pyramid.Close()
+	if !pyramid.ForWorld("FirstLive").HasLabels || string(pyramid.Labels("FirstLive")) != labels ||
+		len(pyramid.Labels("servertest")) != 0 {
+		t.Fatal("labels should only be available to worlds mapped to this basemap")
 	}
 }
