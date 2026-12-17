@@ -192,11 +192,11 @@ to the correct world and that both sources use the same `PZ_LOG_TZ`.
 
 Log Sync applies each `[Level Changed][perk][level]` record to the survivor's
 life using the log timestamp and selected world. To recover changes that an
-older version skipped, stage a separate archive tree with the same
-`<world>/<startup>/*_PerkLog.txt` layout. Copy only complete lines containing
-`[Level Changed][` from perk logs with verified world ownership. Keep each
-original log line intact, including its timestamp. This gives the importer
-new file checkpoints and preserves the original archive.
+older version skipped, stage a separate archive tree with paths such as
+`<world>/skill-backfill-<startup>/*_PerkLog.txt`. Use a new startup directory
+name because checkpoints are keyed by world and relative path. Copy only
+complete lines containing `[Level Changed][` from perk logs with verified
+world ownership. Keep each original log line intact, including its timestamp.
 
 Point a test instance at the staged archive with the same `PZ_LOG_TZ` as its
 live Log Sync and run **archive-import**. Use an instance that already has the
