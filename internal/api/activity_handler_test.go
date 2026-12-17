@@ -15,13 +15,13 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 		`INSERT INTO worlds(id,name) VALUES ('archive','Archive')`,
 		`INSERT INTO players(world_id,id,display_name,first_seen_at,last_seen_at) VALUES
 		  ('archive','sam','Sam',0,0),('default','sam','Other Sam',0,0)`,
-		`INSERT INTO deaths(world_id,player_id,died_at,historical) VALUES
-		  ('archive','sam',1000,1),('archive','sam',3000,0),('default','sam',3000,0)`,
+		`INSERT INTO deaths(world_id,player_id,died_at,historical,x,y) VALUES
+		  ('archive','sam',1000,1,NULL,NULL),('archive','sam',3000,0,0,200.3),('default','sam',3000,0,950,951)`,
 		`INSERT INTO events(world_id,ts,kind,actor,source,source_ref,payload) VALUES
 		  ('archive',1000,'player.died','sam','logs','perk','{"character_name":"First Survivor"}'),
 		  ('archive',1900,'player.died','sam','logs','user','{}'),
-		  ('archive',2000,'player.connected','sam','logs','join','{}'),
-		  ('archive',3000,'player.died','sam','logs','second','{"character_name":"Second Survivor"}')`,
+		  ('archive',2000,'player.connected','sam','logs','join','{"x":30,"y":-20.5,"ignored":"private"}'),
+		  ('archive',3000,'player.died','sam','logs','second','{"character_name":"Second Survivor","x":36,"y":90}')`,
 	} {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -48,6 +48,15 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 	}
 	if all[0].Character != "Second Survivor" || all[1].Character != "" || all[2].Character != "First Survivor" {
 		t.Fatalf("unexpected character attribution: %v", all)
+	}
+	if all[0].X == nil || *all[0].X != 0 || all[0].Y == nil || *all[0].Y != 200.3 ||
+		all[1].X == nil || *all[1].X != 30 || all[1].Y == nil || *all[1].Y != -20.5 ||
+		all[2].X != nil || all[2].Y != nil {
+		t.Fatalf("unexpected activity locations: %+v", all)
+	}
+	matches, count := read(base + "&sort=location&filter=30%2C%20-20")
+	if count != 1 || len(matches) != 1 || matches[0].ID != all[1].ID {
+		t.Fatalf("unexpected location filter: %+v", matches)
 	}
 	deaths, total := read(base + "&kind=player.died&limit=1&offset=1")
 	if total != 2 || len(deaths) != 1 || deaths[0] != all[2] || all[0].ID == all[2].ID {

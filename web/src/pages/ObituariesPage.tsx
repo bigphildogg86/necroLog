@@ -14,12 +14,13 @@ import styles from '@/styles/shared.module.css'
 const PAGE_SIZE = 50
 
 export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
-  const { worldId, historical } = useWorldView()
+  const { worldId, active, historical } = useWorldView()
+  const deathWorld = worldId ?? active?.id
   const [search] = useSearchParams()
   const death = search.get('death') || undefined
   const { data, loading, error, reload, offset, setOffset, controls } = useTablePage(
-    (offset, query, signal) => necrologApi.deaths(PAGE_SIZE, offset, worldId, death, query, signal),
-    JSON.stringify([worldId, death]),
+    (offset, query, signal) => necrologApi.deaths(PAGE_SIZE, offset, deathWorld, death, query, signal),
+    JSON.stringify([deathWorld, death]),
   )
   const [note, setNote] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)

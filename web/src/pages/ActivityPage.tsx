@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { necrologApi } from '@/api/necrolog'
+import MapLocationLink from '@/components/MapLocationLink'
+import { formatMapLocation } from '@/lib/mapLocation'
 import DataTable, { TablePagination, type TableColumn } from '@/components/DataTable'
 import { useTablePage } from '@/hooks/useTablePage'
 import { useWorldView } from '@/hooks/useWorldView'
@@ -31,15 +33,18 @@ const columns: TableColumn<Omit<EventRow, 'payload'>>[] = [
   { id: 'when', label: 'When', value: (e) => e.ts, className: styles.muted, cell: (e) => formatTime(e.ts) },
   { id: 'kind', label: 'Kind', value: (e) => eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ') },
   { id: 'survivor', label: 'Survivor', value: (e) => e.actor ? survivorName(e.actor, e.character_name) : undefined },
+  { id: 'location', label: 'Location', value: formatMapLocation, className: styles.muted,
+    cell: (e) => <MapLocationLink point={e} kind={e.kind === 'player.died' ? 'death' : 'location'} /> },
   { id: 'source', label: 'Source', value: (e) => e.source, className: styles.muted },
 ]
 
 export default function ActivityPage() {
-  const { worldId } = useWorldView()
+  const { worldId, active } = useWorldView()
+  const activityWorld = worldId ?? active?.id
   const [kind, setKind] = useState('')
   const { data, loading, error, offset, setOffset, controls } = useTablePage(
-    (offset, query, signal) => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, worldId, query, signal),
-    JSON.stringify([worldId, kind]),
+    (offset, query, signal) => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, activityWorld, query, signal),
+    JSON.stringify([activityWorld, kind]),
   )
 
   const total = data?.total ?? 0

@@ -162,6 +162,8 @@ export interface EventRow {
   character_name?: string
   payload: string
   source: string
+  x?: number
+  y?: number
 }
 
 export interface IngestRun {
@@ -260,7 +262,7 @@ export interface RecapPreview {
     at: string
     player?: string
     character_name?: string
-    death_details?: { recorded_hours_survived?: number }
+    death_details?: { recorded_hours_survived?: number; x?: number; y?: number }
   }[]
   movement?: {
     partial_coverage?: boolean

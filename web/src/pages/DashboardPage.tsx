@@ -7,7 +7,7 @@ import { worldLink } from '@/lib/worlds'
 import UptimeStrip from '@/components/UptimeStrip'
 import WorldMetrics from '@/components/WorldMetrics'
 import DataTable from '@/components/DataTable'
-import { deathCause, deathDate, deathSurvived } from '@/components/DeathTableColumns'
+import { deathCause, deathDate, deathLocation, deathSurvived } from '@/components/DeathTableColumns'
 import { DashboardMovement } from './MovementPage'
 import { formatDuration, formatNumber, formatRelative } from '@/lib/format'
 import { survivorName } from '@/lib/survivorName'
@@ -79,7 +79,11 @@ export default function DashboardPage() {
     historical ? undefined : 15_000,
   )
   const { data: history, error: historyError } = useFetch(() => necrologApi.serverHistory(24, worldId), [worldId])
-  const { data: deaths, error: deathsError } = useFetch(() => necrologApi.deaths(8, 0, worldId), [worldId])
+  const deathWorld = worldId ?? active?.id
+  const { data: recentDeaths, error: deathsError } = useFetch(async (signal) => ({
+    world: deathWorld, page: await necrologApi.deaths(8, 0, deathWorld, undefined, undefined, signal),
+  }), [deathWorld])
+  const deaths = recentDeaths?.world === deathWorld ? recentDeaths?.page : undefined
 
   const online = status?.online ? status.players ?? [] : []
   const error = statsError || (!historical && statusError) || historyError || deathsError
@@ -189,7 +193,7 @@ export default function DashboardPage() {
               cell: (d) => d.player_id
                 ? <Link to={worldLink(`/players/${encodeURIComponent(d.player_id)}`, worldId)}>{survivorName(d.display_name, d.character_name)}</Link>
                 : survivorName(d.display_name, d.character_name) },
-            deathCause, deathSurvived,
+            deathCause, deathSurvived, deathLocation,
             { ...deathDate, label: 'When', cell: (d) => formatRelative(d.died_at) },
           ]} />
       </div>

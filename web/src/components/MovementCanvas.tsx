@@ -25,12 +25,13 @@ function marker(ctx: CanvasRenderingContext2D, x: number, y: number, size: numbe
   ctx.fill()
 }
 
-export default function MovementCanvas({ trails, points, selected, livePoints, basemap, worldId, fog, setFog, onSelect }: {
+export default function MovementCanvas({ trails, points, selected, livePoints, basemap, worldId, fog, setFog, onSelect, mapLabel }: {
   trails: SurvivorTrail[]; points: SurvivorPoint[]; selected: SurvivorPoint;
   livePoints: SurvivorPoint[];
   basemap?: Basemap; worldId: string;
   fog: boolean; setFog: (value: boolean) => void;
   onSelect?: (point: SurvivorPoint) => void
+  mapLabel?: string
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -215,8 +216,8 @@ export default function MovementCanvas({ trails, points, selected, livePoints, b
 
   return <div className={styles.canvasWrap}>
     <canvas ref={canvas} className={styles.canvas} role="img"
-      aria-label={fog ? 'Player movement with fog of war' :
-        hasTerrain ? 'Player movement with a map background' : 'Player movement on a world tile coordinate grid'}
+      aria-label={mapLabel ?? (fog ? 'Player movement with fog of war' :
+        hasTerrain ? 'Player movement with a map background' : 'Player movement on a world tile coordinate grid')}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { x: event.clientX, y: event.clientY, startX: pan.x, startY: pan.y }

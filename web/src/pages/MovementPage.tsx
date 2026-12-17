@@ -6,6 +6,7 @@ import { useFetch } from '@/hooks/useFetch'
 import { useWorldView } from '@/hooks/useWorldView'
 import { colorSurvivors, FOG_RADIUS_TILES, liveMovementPoints, loadSurvivorMovements,
   type MapSurvivor, type SurvivorMovement, type SurvivorTrail } from '@/lib/movement'
+import { mapLocationNames, readMapLocation } from '@/lib/mapLocation'
 import { worldLink } from '@/lib/worlds'
 import { survivorName } from '@/lib/survivorName'
 import type { MetricsRange, ServerStatus } from '@/types/necrolog'
@@ -225,40 +226,38 @@ function MovementControls({ worldId }: { worldId?: string }) {
   </>
 }
 
-function EncounterLocation({ worldId, x, y }: { worldId: string; x: number; y: number }) {
+function PinnedLocation({ worldId, x, y, kind }: NonNullable<ReturnType<typeof readMapLocation>>) {
   const [fog, setFog] = useState(true)
+  const name = mapLocationNames[kind]
   const { data: basemap, error } = useFetch((signal) => necrologApi.mapBasemap(worldId, signal), [worldId])
   const map = useMemo(() => {
-    const survivor = { id: 'encounter', name: 'Encounter location', color: '#f5ab5a' }
-    const marker = { x, y, at: 0, kind: 'player.zombie_attack', survivor }
+    const survivor = { id: 'recorded-location', name, color: '#f5ab5a' }
+    const marker = { x, y, at: 0, kind, survivor }
     return { marker, points: [marker], trails: [{ logs: [marker], tracks: [], survivor }] }
-  }, [x, y])
-  return <section className={shared.stack} aria-label="Encounter location">
+  }, [kind, name, x, y])
+  const caption = `${name} · X ${coordinate.format(x)} · Y ${coordinate.format(y)}`
+  return <section className={shared.stack} aria-label={name}>
     <div className={styles.mapHeader}>
-      <span>Recorded encounter · X {coordinate.format(x)} · Y {coordinate.format(y)}</span>
+      <span>{caption}</span>
       <Link to={worldLink('/movement', worldId)}>Explore survivor trails</Link>
     </div>
-    {error && <p className={shared.hint}>Map tiles are unavailable. Showing the encounter on the world tile grid.</p>}
+    {error && <p className={shared.hint}>Map tiles are unavailable. Showing the pin on the world tile grid.</p>}
     <MovementCanvas trails={map.trails} points={map.points} selected={map.marker} livePoints={[]}
-      basemap={basemap ?? undefined} worldId={worldId} fog={fog} setFog={setFog} />
+      basemap={basemap ?? undefined} worldId={worldId} fog={fog} setFog={setFog} mapLabel={caption} />
   </section>
 }
 
 export default function MovementPage() {
   const { worldId, active, movementMap, loading } = useWorldView()
   const [params] = useSearchParams()
-  const focusWorld = params.get('encounter_world')
-  const x = Number(params.get('x') || NaN)
-  const y = Number(params.get('y') || NaN)
-  const showEncounter = focusWorld && focusWorld === (worldId ?? active?.id) &&
-    Math.abs(x) <= 1_000_000 && Math.abs(y) <= 1_000_000
+  const location = readMapLocation(params, worldId ?? active?.id)
   return <div className={shared.page}>
     <header>
       <h1 className={shared.pageTitle}>Movement map</h1>
       <p className={shared.subtitle}>Explore recorded survivor locations in the selected world.</p>
     </header>
-    {movementMap ? showEncounter
-      ? <EncounterLocation key={`${focusWorld}:${x}:${y}`} worldId={focusWorld} x={x} y={y} />
+    {movementMap ? location
+      ? <PinnedLocation key={`${location.worldId}:${location.kind}:${location.x}:${location.y}`} {...location} />
       : <MovementControls worldId={worldId} /> : !loading &&
       <p className={shared.empty}>The movement map is disabled. <Link to={worldLink('/', worldId)}>Back to dashboard</Link></p>}
   </div>
