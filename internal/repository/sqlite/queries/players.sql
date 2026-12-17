@@ -132,10 +132,11 @@ ORDER BY started_at DESC LIMIT sqlc.arg(limit);
 
 -- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
-    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, historical)
+    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, zombie_kills, historical)
 VALUES (COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
         sqlc.arg(player_id), sqlc.arg(died_at), sqlc.arg(cause), sqlc.arg(killer), sqlc.arg(is_pvp),
-        sqlc.narg(x), sqlc.narg(y), sqlc.narg(z), sqlc.narg(survived_ms), sqlc.narg(hours_alive), sqlc.arg(historical));
+        sqlc.narg(x), sqlc.narg(y), sqlc.narg(z), sqlc.narg(survived_ms), sqlc.narg(hours_alive),
+        sqlc.narg(zombie_kills), sqlc.arg(historical));
 
 -- name: FindDeathNear :one
 -- The same death is logged twice: user.txt has the pvp flag but no Steam ID,
@@ -164,7 +165,8 @@ UPDATE deaths SET
     y           = COALESCE(y, sqlc.narg(y)),
     z           = COALESCE(z, sqlc.narg(z)),
     survived_ms = COALESCE(survived_ms, sqlc.narg(survived_ms)),
-    hours_alive = COALESCE(hours_alive, sqlc.narg(hours_alive))
+    hours_alive = COALESCE(hours_alive, sqlc.narg(hours_alive)),
+    zombie_kills = COALESCE(zombie_kills, sqlc.narg(zombie_kills))
 WHERE deaths.world_id = COALESCE(CAST(sqlc.narg(target_world) AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = sqlc.arg(id);
 
 -- name: ListDeaths :many
@@ -185,7 +187,7 @@ LIMIT ? OFFSET ?;
 
 -- name: ListDeathsForPlayer :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
@@ -197,7 +199,7 @@ SELECT COUNT(*) FROM deaths WHERE world_id = (SELECT world_id FROM active_world 
 
 -- name: ListDeathsForPlayerInWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
@@ -206,7 +208,7 @@ ORDER BY d.died_at DESC LIMIT sqlc.arg(limit);
 
 -- name: ListDeathsForWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id

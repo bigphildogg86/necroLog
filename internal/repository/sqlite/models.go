@@ -30,19 +30,20 @@ type ArchiveImportFile struct {
 }
 
 type Death struct {
-	ID         int64           `db:"id" json:"id"`
-	WorldID    string          `db:"world_id" json:"world_id"`
-	PlayerID   string          `db:"player_id" json:"player_id"`
-	DiedAt     int64           `db:"died_at" json:"died_at"`
-	Cause      string          `db:"cause" json:"cause"`
-	Killer     string          `db:"killer" json:"killer"`
-	IsPvp      int64           `db:"is_pvp" json:"is_pvp"`
-	X          sql.NullFloat64 `db:"x" json:"x"`
-	Y          sql.NullFloat64 `db:"y" json:"y"`
-	Z          sql.NullFloat64 `db:"z" json:"z"`
-	SurvivedMs sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
-	HoursAlive sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
-	Historical int64           `db:"historical" json:"historical"`
+	ID          int64           `db:"id" json:"id"`
+	WorldID     string          `db:"world_id" json:"world_id"`
+	PlayerID    string          `db:"player_id" json:"player_id"`
+	DiedAt      int64           `db:"died_at" json:"died_at"`
+	Cause       string          `db:"cause" json:"cause"`
+	Killer      string          `db:"killer" json:"killer"`
+	IsPvp       int64           `db:"is_pvp" json:"is_pvp"`
+	X           sql.NullFloat64 `db:"x" json:"x"`
+	Y           sql.NullFloat64 `db:"y" json:"y"`
+	Z           sql.NullFloat64 `db:"z" json:"z"`
+	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
+	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	Historical  int64           `db:"historical" json:"historical"`
+	ZombieKills sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 }
 
 type Event struct {
@@ -130,6 +131,22 @@ type Player struct {
 	SessionCount    int64  `db:"session_count" json:"session_count"`
 	DeathCount      int64  `db:"death_count" json:"death_count"`
 	Online          int64  `db:"online" json:"online"`
+}
+
+type Report struct {
+	WorldID       string `db:"world_id" json:"world_id"`
+	Kind          string `db:"kind" json:"kind"`
+	PeriodEnd     int64  `db:"period_end" json:"period_end"`
+	PeriodStart   int64  `db:"period_start" json:"period_start"`
+	FactsJson     string `db:"facts_json" json:"facts_json"`
+	PromptVersion int64  `db:"prompt_version" json:"prompt_version"`
+	SystemPrompt  string `db:"system_prompt" json:"system_prompt"`
+	MaxTokens     int64  `db:"max_tokens" json:"max_tokens"`
+	Provider      string `db:"provider" json:"provider"`
+	Model         string `db:"model" json:"model"`
+	Status        string `db:"status" json:"status"`
+	Body          string `db:"body" json:"body"`
+	Attempts      int64  `db:"attempts" json:"attempts"`
 }
 
 type ServerPing struct {

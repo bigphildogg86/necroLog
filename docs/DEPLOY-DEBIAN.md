@@ -312,6 +312,11 @@ Sparse log markers do not contribute to travel distances.
 
 ### Schedule reports and route delivery
 
+For optional zombie kill totals at death, use the [Build 42 telemetry
+mod](../deploy/zomboid-necrolog-mod/README.md). It writes to the same Logs
+directory that necroLog already reads. Install the matching mod package on
+the game server and clients with Lua verification enabled.
+
 Choose **Daily obituaries** in the report preview and pick a calendar day
 to see the full saved obituaries and recorded details when no obituary is
 available. Discord fits the write-ups into its embed and links to each full

@@ -1,0 +1,4 @@
+name=necroLog Telemetry
+id=NecroLogTelemetry
+description=Records observed survivor zombie kills at death for necroLog.
+versionMin=42.23

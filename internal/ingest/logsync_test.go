@@ -282,6 +282,33 @@ func TestSync_MergesDuplicateDeathRecords(t *testing.T) {
 	}
 }
 
+func TestSync_MergesObservedZombieKillsWithoutChangingOtherDeaths(t *testing.T) {
+	ctx := context.Background()
+	source := realFixtures(t)
+	db, syncer, _ := testEnv(t, source)
+	if err := syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	source.files["2026-07-31_02-52_necrolog.txt"] = "[31-07-26 21:26:58.000] v1|player_death|choopatroopa|0.\n"
+	for range 2 {
+		if err := syncer.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := count(t, db, "SELECT COUNT(*) FROM deaths"); got != 3 {
+		t.Fatalf("death count after probe ingest = %d, want 3", got)
+	}
+	if got := count(t, db, "SELECT COUNT(*) FROM deaths WHERE zombie_kills=0 AND player_id='choopatroopa' AND hours_alive IS NOT NULL"); got != 1 {
+		t.Fatalf("enriched deaths = %d, want 1", got)
+	}
+	if got := count(t, db, "SELECT COUNT(*) FROM deaths WHERE zombie_kills IS NULL"); got != 2 {
+		t.Fatalf("deaths without a count = %d, want 2", got)
+	}
+	if got := count(t, db, "SELECT COUNT(*) FROM notifications WHERE kind IN (?, ?)", notify.KindPlayerDeath, notify.KindPlayerObituary); got != 0 {
+		t.Fatalf("death notifications from ingest = %d, want 0", got)
+	}
+}
+
 func TestSync_SessionDurationsAreNeverNegative(t *testing.T) {
 	ctx := context.Background()
 	db, syncer, _ := testEnv(t, realFixtures(t))

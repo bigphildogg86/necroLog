@@ -344,6 +344,10 @@ func (p logProjection) applyDeath(
 	ctx context.Context, q *sqlitedb.Queries, e logs.Event, id string, atMs int64,
 ) error {
 	isPvP := e.Fields["pvp"] == "true"
+	zombieKills := sql.NullInt64{}
+	if kills, err := strconv.ParseUint(e.Fields["zombie_kills"], 10, 31); err == nil {
+		zombieKills = sql.NullInt64{Int64: int64(kills), Valid: true}
+	}
 
 	var hoursAlive *float64
 	var survivedMs *int64
@@ -384,6 +388,7 @@ func (p logProjection) applyDeath(
 			Z:           nullFloat(z),
 			SurvivedMs:  nullInt(survivedMs),
 			HoursAlive:  nullFloat(hoursAlive),
+			ZombieKills: zombieKills,
 			ID:          existing.ID,
 		}); err != nil {
 			return fmt.Errorf("enrich death: %w", err)
@@ -406,6 +411,7 @@ func (p logProjection) applyDeath(
 		Z:           nullFloat(z),
 		SurvivedMs:  nullInt(survivedMs),
 		HoursAlive:  nullFloat(hoursAlive),
+		ZombieKills: zombieKills,
 	}); err != nil {
 		return fmt.Errorf("insert death: %w", err)
 	}

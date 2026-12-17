@@ -66,7 +66,7 @@ UPDATE personas SET active = 1, updated_at = sqlc.arg(updated_at) WHERE id = sql
 -- NB: explicit >= / <= rather than BETWEEN, and sqlc.arg for every value, per
 -- the caveats in players.sql.
 SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name, p.steam_id
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id

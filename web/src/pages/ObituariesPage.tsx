@@ -78,6 +78,9 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
                     <p className={styles.proseTitle}>{d.obituary_title}</p>
                   )}
                   {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
+                  {d.zombie_kills !== undefined && <p className={styles.muted}>
+                    Zombies killed · {d.zombie_kills.toLocaleString()}
+                  </p>}
                 </td>
                 <td>
                   {d.is_pvp ? (

@@ -14,12 +14,13 @@ import (
 const obituaryDigestLimit = 10
 
 type DigestEntry struct {
-	DeathID int64 `json:"death_id"`
-	Player string    `json:"survivor"`
-	At     time.Time `json:"died_at"`
-	Hours  *float64  `json:"recorded_hours_survived,omitempty"`
-	PvP    bool      `json:"confirmed_pvp,omitempty"`
-	Text   string    `json:"saved_obituary,omitempty"`
+	DeathID     int64     `json:"death_id"`
+	Player      string    `json:"survivor"`
+	At          time.Time `json:"died_at"`
+	Hours       *float64  `json:"recorded_hours_survived,omitempty"`
+	ZombieKills *int64    `json:"zombie_kills,omitempty"`
+	PvP         bool      `json:"confirmed_pvp,omitempty"`
+	Text        string    `json:"saved_obituary,omitempty"`
 }
 
 type ObituaryDigest struct {
@@ -33,7 +34,7 @@ type ObituaryDigest struct {
 func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end time.Time, includeArchive bool) (ObituaryDigest, error) {
 	digest := ObituaryDigest{World: world, Start: start.UTC(), End: end.UTC(), Entries: []DigestEntry{}}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT d.id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.is_pvp,
+		SELECT d.id,substr(p.display_name,1,80),d.died_at,d.hours_alive,d.zombie_kills,d.is_pvp,
 		       CASE WHEN o.status='generated' THEN o.body ELSE '' END, COUNT(*) OVER ()
 		FROM deaths d
 		JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
@@ -48,8 +49,12 @@ func (s *Service) ObituaryDigest(ctx context.Context, world string, start, end t
 		var entry DigestEntry
 		var timestamp int64
 		var hours sql.NullFloat64
-		if err := rows.Scan(&entry.DeathID, &entry.Player, &timestamp, &hours, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
+		var zombieKills sql.NullInt64
+		if err := rows.Scan(&entry.DeathID, &entry.Player, &timestamp, &hours, &zombieKills, &entry.PvP, &entry.Text, &digest.Deaths); err != nil {
 			return ObituaryDigest{}, err
+		}
+		if zombieKills.Valid {
+			entry.ZombieKills = &zombieKills.Int64
 		}
 		entry.At = time.UnixMilli(timestamp).UTC()
 		entry.Hours = bounded(hours, 0, 100_000)
@@ -72,9 +77,12 @@ func (d ObituaryDigest) format(baseURL string, budget int) string {
 	}
 	prefixes := make([]string, len(d.Entries))
 	links := make([]string, len(d.Entries))
-	overhead := len([]rune(lines[0] + footer)) + 2
+	overhead := len([]rune(lines[0]+footer)) + 2
 	for i, entry := range d.Entries {
 		prefixes[i] = strings.Join(strings.Fields(entry.Player), " ") + " — "
+		if entry.ZombieKills != nil {
+			prefixes[i] += fmt.Sprintf("Zombies killed: %d. ", *entry.ZombieKills)
+		}
 		if baseURL != "" && entry.DeathID > 0 {
 			params := url.Values{"world": {d.World}, "death": {strconv.FormatInt(entry.DeathID, 10)}}
 			links[i] = "\n[Full obituary](" + baseURL + "/obituaries?" + params.Encode() + ")"

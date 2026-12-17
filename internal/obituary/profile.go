@@ -51,6 +51,7 @@ type Death struct {
 	IsPvP       bool
 	X, Y        *float64
 	HoursAlive  *float64
+	ZombieKills *int64
 }
 
 // Skill is a perk level at the time of death.
@@ -208,6 +209,9 @@ func DeathFromRow(r sqlitedb.ListDeathsAwaitingObituaryRow) Death {
 	if r.HoursAlive.Valid {
 		h := r.HoursAlive.Float64
 		d.HoursAlive = &h
+	}
+	if r.ZombieKills.Valid {
+		d.ZombieKills = &r.ZombieKills.Int64
 	}
 	return d
 }

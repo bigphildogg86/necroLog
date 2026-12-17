@@ -78,6 +78,9 @@ func BuildPrompt(p Profile) string {
 	if d.HoursAlive != nil {
 		field(&b, "survived", FormatSurvival(*d.HoursAlive))
 	}
+	if d.ZombieKills != nil {
+		field(&b, "zombies killed by this character", fmt.Sprint(*d.ZombieKills))
+	}
 	if d.X != nil && d.Y != nil {
 		field(&b, "location", fmt.Sprintf("map coordinates %.0f, %.0f", *d.X, *d.Y))
 	}

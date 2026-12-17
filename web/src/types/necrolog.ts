@@ -69,6 +69,7 @@ export interface Death {
   is_pvp: boolean
   cause?: string
   hours_alive?: number
+  zombie_kills?: number
   x?: number
   y?: number
   player_id?: string

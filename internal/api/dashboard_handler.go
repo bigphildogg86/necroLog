@@ -262,7 +262,7 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 	deathItems := make([]map[string]any, 0, len(deaths))
 	for _, d := range deaths {
 		deathItems = append(deathItems, deathJSON(
-			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y,
+			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills,
 			d.ObituaryTitle, d.Obituary))
 	}
 
@@ -302,7 +302,7 @@ func (h *DashboardHandler) Deaths(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0, len(rows))
 	for _, d := range rows {
 		item := deathJSON(
-			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y,
+			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills,
 			d.ObituaryTitle, d.Obituary)
 		item["player_id"] = d.PlayerID
 		item["display_name"] = d.DisplayName
@@ -320,12 +320,13 @@ func (h *DashboardHandler) singleDeath(w http.ResponseWriter, r *http.Request, w
 	var diedAt, pvp int64
 	var playerID, name, cause string
 	var hours, x, y sql.NullFloat64
+	var zombieKills sql.NullInt64
 	var title, obituary sql.NullString
 	err = h.db.QueryRowContext(r.Context(), `
-		SELECT d.died_at, d.is_pvp, d.player_id, p.display_name, d.cause, d.hours_alive, d.x, d.y, o.title, o.body
+		SELECT d.died_at, d.is_pvp, d.player_id, p.display_name, d.cause, d.hours_alive, d.x, d.y, d.zombie_kills, o.title, o.body
 		FROM deaths d JOIN players p ON p.world_id=d.world_id AND p.id=d.player_id
 		LEFT JOIN obituaries o ON o.world_id=d.world_id AND o.death_id=d.id AND o.status='generated'
-		WHERE d.world_id=? AND d.id=?`, world, id).Scan(&diedAt, &pvp, &playerID, &name, &cause, &hours, &x, &y, &title, &obituary)
+		WHERE d.world_id=? AND d.id=?`, world, id).Scan(&diedAt, &pvp, &playerID, &name, &cause, &hours, &x, &y, &zombieKills, &title, &obituary)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "no such obituary in this world")
 		return
@@ -334,7 +335,7 @@ func (h *DashboardHandler) singleDeath(w http.ResponseWriter, r *http.Request, w
 		writeError(w, http.StatusInternalServerError, "obituary lookup failed")
 		return
 	}
-	item := deathJSON(id, diedAt, pvp, cause, hours, x, y, title, obituary)
+	item := deathJSON(id, diedAt, pvp, cause, hours, x, y, zombieKills, title, obituary)
 	item["player_id"], item["display_name"] = playerID, name
 	writeJSON(w, http.StatusOK, map[string]any{"items": []map[string]any{item}, "total": 1})
 }
@@ -448,6 +449,7 @@ func playerJSON(p sqlitedb.Player, guest bool) map[string]any {
 // failed and the death fell back to the plain embed.
 func deathJSON(
 	id, diedAt, isPvP int64, cause string, hours, x, y sql.NullFloat64,
+	zombieKills sql.NullInt64,
 	obituaryTitle, obituary sql.NullString,
 ) map[string]any {
 	item := map[string]any{
@@ -460,6 +462,9 @@ func deathJSON(
 	}
 	if hours.Valid {
 		item["hours_alive"] = hours.Float64
+	}
+	if zombieKills.Valid {
+		item["zombie_kills"] = zombieKills.Int64
 	}
 	if x.Valid && y.Valid {
 		item["x"], item["y"] = x.Float64, y.Float64

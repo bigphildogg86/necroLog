@@ -130,8 +130,9 @@ UPDATE deaths SET
     y           = COALESCE(y, ?5),
     z           = COALESCE(z, ?6),
     survived_ms = COALESCE(survived_ms, ?7),
-    hours_alive = COALESCE(hours_alive, ?8)
-WHERE deaths.world_id = COALESCE(CAST(?9 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = ?10
+    hours_alive = COALESCE(hours_alive, ?8),
+    zombie_kills = COALESCE(zombie_kills, ?9)
+WHERE deaths.world_id = COALESCE(CAST(?10 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)) AND id = ?11
 `
 
 type EnrichDeathParams struct {
@@ -143,6 +144,7 @@ type EnrichDeathParams struct {
 	Z           sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	TargetWorld sql.NullString  `db:"target_world" json:"target_world"`
 	ID          int64           `db:"id" json:"id"`
 }
@@ -160,6 +162,7 @@ func (q *Queries) EnrichDeath(ctx context.Context, arg EnrichDeathParams) error 
 		arg.Z,
 		arg.SurvivedMs,
 		arg.HoursAlive,
+		arg.ZombieKills,
 		arg.TargetWorld,
 		arg.ID,
 	)
@@ -417,10 +420,11 @@ func (q *Queries) GetSkillLevel(ctx context.Context, arg GetSkillLevelParams) (G
 
 const insertDeath = `-- name: InsertDeath :execrows
 INSERT OR IGNORE INTO deaths
-    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, historical)
+    (world_id, player_id, died_at, cause, killer, is_pvp, x, y, z, survived_ms, hours_alive, zombie_kills, historical)
 VALUES (COALESCE(CAST(?1 AS TEXT), (SELECT world_id FROM active_world WHERE singleton = 1)),
         ?2, ?3, ?4, ?5, ?6,
-        ?7, ?8, ?9, ?10, ?11, ?12)
+        ?7, ?8, ?9, ?10, ?11,
+        ?12, ?13)
 `
 
 type InsertDeathParams struct {
@@ -435,6 +439,7 @@ type InsertDeathParams struct {
 	Z           sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	Historical  int64           `db:"historical" json:"historical"`
 }
 
@@ -451,6 +456,7 @@ func (q *Queries) InsertDeath(ctx context.Context, arg InsertDeathParams) (int64
 		arg.Z,
 		arg.SurvivedMs,
 		arg.HoursAlive,
+		arg.ZombieKills,
 		arg.Historical,
 	)
 	if err != nil {
@@ -631,7 +637,7 @@ func (q *Queries) ListDeaths(ctx context.Context, arg ListDeathsParams) ([]ListD
 
 const listDeathsForPlayer = `-- name: ListDeathsForPlayer :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
@@ -656,6 +662,7 @@ type ListDeathsForPlayerRow struct {
 	Z             sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills   sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
 	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
 }
@@ -681,6 +688,7 @@ func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlay
 			&i.Z,
 			&i.SurvivedMs,
 			&i.HoursAlive,
+			&i.ZombieKills,
 			&i.ObituaryTitle,
 			&i.Obituary,
 		); err != nil {
@@ -699,7 +707,7 @@ func (q *Queries) ListDeathsForPlayer(ctx context.Context, arg ListDeathsForPlay
 
 const listDeathsForPlayerInWorld = `-- name: ListDeathsForPlayerInWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id AND o.status = 'generated'
@@ -725,6 +733,7 @@ type ListDeathsForPlayerInWorldRow struct {
 	Z             sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills   sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
 	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
 }
@@ -750,6 +759,7 @@ func (q *Queries) ListDeathsForPlayerInWorld(ctx context.Context, arg ListDeaths
 			&i.Z,
 			&i.SurvivedMs,
 			&i.HoursAlive,
+			&i.ZombieKills,
 			&i.ObituaryTitle,
 			&i.Obituary,
 		); err != nil {
@@ -768,7 +778,7 @@ func (q *Queries) ListDeathsForPlayerInWorld(ctx context.Context, arg ListDeaths
 
 const listDeathsForWorld = `-- name: ListDeathsForWorld :many
 SELECT d.id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name,
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name,
        o.title AS obituary_title, o.body AS obituary
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
@@ -796,6 +806,7 @@ type ListDeathsForWorldRow struct {
 	Z             sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs    sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive    sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills   sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	DisplayName   string          `db:"display_name" json:"display_name"`
 	ObituaryTitle sql.NullString  `db:"obituary_title" json:"obituary_title"`
 	Obituary      sql.NullString  `db:"obituary" json:"obituary"`
@@ -822,6 +833,7 @@ func (q *Queries) ListDeathsForWorld(ctx context.Context, arg ListDeathsForWorld
 			&i.Z,
 			&i.SurvivedMs,
 			&i.HoursAlive,
+			&i.ZombieKills,
 			&i.DisplayName,
 			&i.ObituaryTitle,
 			&i.Obituary,

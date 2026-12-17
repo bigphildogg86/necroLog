@@ -283,6 +283,9 @@ func deathFields(d Death) []notify.Field {
 			Inline: true,
 		})
 	}
+	if d.ZombieKills != nil {
+		fields = append(fields, notify.Field{Name: "Zombies killed", Value: fmt.Sprint(*d.ZombieKills), Inline: true})
+	}
 	if d.X != nil && d.Y != nil {
 		fields = append(fields, notify.Field{
 			Name:   "Location",

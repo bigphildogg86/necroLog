@@ -258,7 +258,7 @@ func (q *Queries) IsHistoricalDeath(ctx context.Context, id int64) (int64, error
 
 const listDeathsAwaitingObituary = `-- name: ListDeathsAwaitingObituary :many
 SELECT d.id, d.world_id, d.player_id, d.died_at, d.cause, d.killer, d.is_pvp,
-       d.x, d.y, d.z, d.survived_ms, d.hours_alive, p.display_name, p.steam_id
+       d.x, d.y, d.z, d.survived_ms, d.hours_alive, d.zombie_kills, p.display_name, p.steam_id
 FROM deaths d
 JOIN players p ON p.world_id = d.world_id AND p.id = d.player_id
 LEFT JOIN obituaries o ON o.world_id = d.world_id AND o.death_id = d.id
@@ -292,6 +292,7 @@ type ListDeathsAwaitingObituaryRow struct {
 	Z           sql.NullFloat64 `db:"z" json:"z"`
 	SurvivedMs  sql.NullInt64   `db:"survived_ms" json:"survived_ms"`
 	HoursAlive  sql.NullFloat64 `db:"hours_alive" json:"hours_alive"`
+	ZombieKills sql.NullInt64   `db:"zombie_kills" json:"zombie_kills"`
 	DisplayName string          `db:"display_name" json:"display_name"`
 	SteamID     string          `db:"steam_id" json:"steam_id"`
 }
@@ -339,6 +340,7 @@ func (q *Queries) ListDeathsAwaitingObituary(ctx context.Context, arg ListDeaths
 			&i.Z,
 			&i.SurvivedMs,
 			&i.HoursAlive,
+			&i.ZombieKills,
 			&i.DisplayName,
 			&i.SteamID,
 		); err != nil {

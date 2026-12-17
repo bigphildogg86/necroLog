@@ -53,6 +53,18 @@ func TestBuildPromptIncludesTheFactsThatMakeItSpecific(t *testing.T) {
 	}
 }
 
+func TestObituaryIncludesAnObservedZero(t *testing.T) {
+	zero := int64(0)
+	death := Death{ZombieKills: &zero}
+	if got := BuildPrompt(Profile{Death: death}); !strings.Contains(got, "zombies killed by this character: 0") {
+		t.Fatal("observed zero missing from prompt")
+	}
+	fields := PlainDeathEvent(death).Fields
+	if len(fields) != 1 || fields[0].Name != "Zombies killed" || fields[0].Value != "0" {
+		t.Fatalf("unexpected structured death facts: %#v", fields)
+	}
+}
+
 func TestBuildPromptOmitsUnknownFacts(t *testing.T) {
 	// A user.txt-only death has no hours survived, and a PerkLog-only one has
 	// no pvp flag. Emitting an empty or zero value invites the model to
@@ -61,7 +73,7 @@ func TestBuildPromptOmitsUnknownFacts(t *testing.T) {
 		PlayerID: "bob", DisplayName: "Bob", DiedAt: time.Unix(1700000000, 0).UTC(),
 	}})
 
-	for _, absent := range []string{"survived:", "location:", "killer:", "cause:", "best skills:", "previous deaths:"} {
+	for _, absent := range []string{"survived:", "location:", "killer:", "cause:", "best skills:", "previous deaths:", "zombies killed by this character:"} {
 		if strings.Contains(got, absent) {
 			t.Errorf("prompt should omit %q when unknown:\n%s", absent, got)
 		}

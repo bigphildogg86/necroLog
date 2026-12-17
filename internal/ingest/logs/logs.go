@@ -28,6 +28,7 @@ const (
 	FamilyPerk        Family = "PerkLog"
 	FamilyPvP         Family = "pvp"
 	FamilyConnections Family = "connections"
+	FamilyNecroLog    Family = "necrolog"
 )
 
 // Event kinds produced by these parsers.
@@ -140,7 +141,7 @@ func FamilyForFile(name string) (Family, bool) {
 		return "", false
 	}
 	switch f := Family(base[idx+1:]); f {
-	case FamilyUser, FamilyPerk, FamilyPvP, FamilyConnections:
+	case FamilyUser, FamilyPerk, FamilyPvP, FamilyConnections, FamilyNecroLog:
 		return f, true
 	default:
 		return "", false
@@ -162,6 +163,8 @@ func ParseLine(family Family, line string, loc *time.Location) (Event, bool) {
 		return parsePerkLine(line, loc)
 	case FamilyPvP:
 		return parseZombieAttack(line, loc)
+	case FamilyNecroLog:
+		return parseNecroLogLine(line, loc)
 	default:
 		// Structured connection logs duplicate the authoritative user log.
 		return Event{}, false
