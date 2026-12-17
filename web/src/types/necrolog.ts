@@ -25,6 +25,7 @@ export interface ZombieKillLeader {
   recorded_deaths: number
   current_kills?: number
   best_life_kills: number
+  current_character?: string
 }
 
 export interface OnlinePlayer {
@@ -76,6 +77,7 @@ export interface Skill {
 }
 
 export interface Death {
+  character_name?: string
   id: number
   died_at: Millis
   is_pvp: boolean

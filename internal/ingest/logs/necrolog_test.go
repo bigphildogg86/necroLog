@@ -28,3 +28,12 @@ func TestNecroLogKillSnapshotIsNotADeath(t *testing.T) {
 		t.Fatalf("unexpected snapshot parse: %+v, ok=%t", event, ok)
 	}
 }
+
+func TestNecroLogKeepsAccountAndCharacterNamesSeparate(t *testing.T) {
+	for _, action := range []string{"player_kills", "player_death"} {
+		event, ok := ParseLine(FamilyNecroLog, "[17-12-26 07:16:21.324] v1|"+action+"|testkiller|7|Élroy Shelley.", time.UTC)
+		if !ok || event.Name != "testkiller" || event.Fields["character_name"] != "Élroy Shelley" || event.Fields["zombie_kills"] != "7" {
+			t.Fatalf("unexpected named observation: %+v, ok=%t", event, ok)
+		}
+	}
+}

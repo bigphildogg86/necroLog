@@ -10,7 +10,7 @@ import (
 )
 
 // Zomboid's writeLog appends a period to the supplied message.
-var zombieKillsLine = regexp.MustCompile(`^v1\|(player_death|player_kills)\|([^|\x00-\x1f\x7f]{1,64})\|([0-9]{1,10})\.$`)
+var zombieKillsLine = regexp.MustCompile(`^v1\|(player_death|player_kills)\|([^|\x00-\x1f\x7f]{1,64})\|([0-9]{1,10})(?:\|([^|\x00-\x1f\x7f]{1,128}))?\.$`)
 
 func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 	at, body, ok := parseTimestamp(line, loc)
@@ -36,6 +36,9 @@ func parseNecroLogLine(line string, loc *time.Location) (Event, bool) {
 	if parts[1] == "player_kills" {
 		kind = KindZombieKillSnapshot
 	}
-	return Event{Kind: kind, At: at, Name: parts[2], Line: line,
-		Fields: map[string]string{"zombie_kills": parts[3]}}, true
+	fields := map[string]string{"zombie_kills": parts[3]}
+	if name := strings.TrimSpace(parts[4]); name != "" {
+		fields["character_name"] = name
+	}
+	return Event{Kind: kind, At: at, Name: parts[2], Line: line, Fields: fields}, true
 }

@@ -209,7 +209,9 @@ export default function DashboardPage() {
                     </td>
                     <td className={styles.num}>{formatNumber(player.zombie_kills)}</td>
                     <td className={styles.num}>{formatNumber(player.best_life_kills)}</td>
-                    <td className={styles.num}>{formatNumber(player.current_kills)}</td>
+                    <td className={styles.num}>
+                      {player.current_character ? `${player.current_character} · ${formatNumber(player.current_kills)}` : formatNumber(player.current_kills)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,7 +1,7 @@
 if not isServer() then return end
 
 local recorded = setmetatable({}, { __mode = "k" })
-local latestKills = setmetatable({}, { __mode = "k" })
+local latestObservation = setmetatable({}, { __mode = "k" })
 local nextSample = 0
 local sampleIntervalMs = 30000
 
@@ -12,12 +12,21 @@ local function recordKills(character, final)
     if type(name) ~= "string" or name == "" or name:find("[%c|]") then return end
     if type(kills) ~= "number" or kills < 0 or kills > 2147483647 or kills % 1 ~= 0 then return end
 
+    local descriptor = character:getDescriptor()
+    local fullName = descriptor and descriptor:getFullname()
+    local suffix = ""
+    if type(fullName) == "string" and #fullName <= 128 then
+        fullName = fullName:gsub("[%c|]", " "):match("^%s*(.-)%s*$")
+        if fullName ~= "" then suffix = "|" .. fullName end
+    end
+
+    local observation = string.format("%s|%d%s", name, kills, suffix)
     if final then
-        writeLog("necrolog", string.format("v1|player_death|%s|%d", name, kills))
+        writeLog("necrolog", "v1|player_death|" .. observation)
         recorded[character] = true
-    elseif latestKills[character] ~= kills then
-        writeLog("necrolog", string.format("v1|player_kills|%s|%d", name, kills))
-        latestKills[character] = kills
+    elseif latestObservation[character] ~= observation then
+        writeLog("necrolog", "v1|player_kills|" .. observation)
+        latestObservation[character] = observation
     end
 end
 

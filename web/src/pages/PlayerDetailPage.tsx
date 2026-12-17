@@ -50,7 +50,7 @@ export default function PlayerDetailPage() {
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.pageTitle}>
-            {player.display_name}{' '}
+            {killRecord?.current_character ? `${killRecord.current_character} (${player.display_name})` : player.display_name}{' '}
             {!historical && player.online && (
               <span className={`${styles.badge} ${styles.badgeSuccess}`}>online</span>
             )}
@@ -138,6 +138,7 @@ export default function PlayerDetailPage() {
                 {deaths.map((d) => (
                   <tr key={d.id}>
                     <td className={styles.muted}>
+                      {d.character_name && <div><strong>{d.character_name}</strong></div>}
                       {formatTime(d.died_at)}
                       {/* Prose belongs under the row, not squeezed into a
                           column of its own. */}

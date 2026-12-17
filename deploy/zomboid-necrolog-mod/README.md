@@ -32,6 +32,11 @@ reading on the dashboard and the last recorded sample within a recap window.
 Rain, fog, and snow are intensity values in the range 0–1. The world is
 assigned by the existing log ingestion world configuration.
 
+Kill snapshots carry the character's in-game name when the server reports
+one. necroLog links it to the account in the selected world, shows the
+current character on the survivor page, and uses the final named observation
+for each death. Older observations without a character name remain valid.
+
 For a private test, copy `Contents/mods/NecroLogTelemetry` into the
 `Zomboid/mods` directory on the game server and on the test client. On
 Windows this is normally `%USERPROFILE%\Zomboid\mods`. Enable the

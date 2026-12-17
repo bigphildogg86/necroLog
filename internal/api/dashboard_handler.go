@@ -102,12 +102,13 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 }
 
 type zombieKillLeader struct {
-	PlayerID       string `json:"player_id"`
-	DisplayName    string `json:"display_name"`
-	ZombieKills    int64  `json:"zombie_kills"`
-	RecordedDeaths int64  `json:"recorded_deaths"`
-	CurrentKills   *int64 `json:"current_kills,omitempty"`
-	BestLifeKills  int64  `json:"best_life_kills"`
+	PlayerID         string `json:"player_id"`
+	DisplayName      string `json:"display_name"`
+	ZombieKills      int64  `json:"zombie_kills"`
+	RecordedDeaths   int64  `json:"recorded_deaths"`
+	CurrentKills     *int64 `json:"current_kills,omitempty"`
+	BestLifeKills    int64  `json:"best_life_kills"`
+	CurrentCharacter string `json:"current_character,omitempty"`
 }
 
 func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playerID string, rankByLife bool) ([]zombieKillLeader, error) {
@@ -118,6 +119,7 @@ func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playe
 			FROM deaths WHERE world_id = ?1 AND (?2 = '' OR player_id = ?2) GROUP BY player_id
 		), snapshots AS (
 			SELECT e.actor, CAST(json_extract(e.payload, '$.zombie_kills') AS INTEGER) AS kills,
+				COALESCE(json_extract(e.payload, '$.character_name'), '') AS character_name,
 				ROW_NUMBER() OVER (PARTITION BY e.actor ORDER BY e.ts DESC, e.id DESC) AS recency
 			FROM events e
 			LEFT JOIN completed c ON c.player_id = e.actor
@@ -126,7 +128,7 @@ func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playe
 		)
 		SELECT p.id, p.display_name, COALESCE(c.kills, 0) + COALESCE(s.kills, 0) AS total,
 			COALESCE(c.recorded_deaths, 0), s.kills,
-			MAX(COALESCE(c.best_life, 0), COALESCE(s.kills, 0)) AS best_life
+			MAX(COALESCE(c.best_life, 0), COALESCE(s.kills, 0)) AS best_life, COALESCE(s.character_name, '')
 		FROM players p
 		LEFT JOIN completed c ON c.player_id = p.id
 		LEFT JOIN snapshots s ON s.actor = p.id AND s.recency = 1
@@ -141,7 +143,7 @@ func (h *DashboardHandler) zombieKillRecords(ctx context.Context, worldID, playe
 	leaders := make([]zombieKillLeader, 0, 10)
 	for rows.Next() {
 		var leader zombieKillLeader
-		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths, &leader.CurrentKills, &leader.BestLifeKills); err != nil {
+		if err := rows.Scan(&leader.PlayerID, &leader.DisplayName, &leader.ZombieKills, &leader.RecordedDeaths, &leader.CurrentKills, &leader.BestLifeKills, &leader.CurrentCharacter); err != nil {
 			return nil, err
 		}
 		leaders = append(leaders, leader)
@@ -322,11 +324,18 @@ func (h *DashboardHandler) Player(w http.ResponseWriter, r *http.Request) {
 		skillItems = append(skillItems, map[string]any{"perk": s.Perk, "level": s.Level})
 	}
 
+	characters, err := h.deathCharacterNames(ctx, worldID, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load character names")
+		return
+	}
 	deathItems := make([]map[string]any, 0, len(deaths))
 	for _, d := range deaths {
-		deathItems = append(deathItems, deathJSON(
-			d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills,
-			d.ObituaryTitle, d.Obituary))
+		item := deathJSON(d.ID, d.DiedAt, d.IsPvp, d.Cause, d.HoursAlive, d.X, d.Y, d.ZombieKills, d.ObituaryTitle, d.Obituary)
+		if name := characters[d.ID]; name != "" {
+			item["character_name"] = name
+		}
+		deathItems = append(deathItems, item)
 	}
 
 	activity, err := learning.ForPlayer(ctx, h.db, worldID, id)
