@@ -34,8 +34,8 @@ function StatusTile({ status }: { status: ServerStatus | null }) {
   )
 }
 
-function WorldTelemetryCard({ worldId }: { worldId?: string }) {
-  const { data, error } = useFetch((signal) => necrologApi.worldTelemetry(worldId, signal), [worldId], 30_000)
+function WorldTelemetryCard({ worldId, historical }: { worldId?: string; historical: boolean }) {
+  const { data, error } = useFetch((signal) => necrologApi.worldTelemetry(worldId, signal), [worldId], historical ? undefined : 30_000)
   const sample = data?.sample
   const percentage = (n: number) => new Intl.NumberFormat(undefined, { style: 'percent' }).format(n)
   const date = sample?.game_date && new Date(`${sample.game_date}T00:00:00Z`)
@@ -68,21 +68,23 @@ function WorldTelemetryCard({ worldId }: { worldId?: string }) {
 export default function DashboardPage() {
   const { worldId, active, worlds, historical, worldTelemetry, movementMap } = useWorldView()
   const [metricsPeriod, setMetricsPeriod] = useState<MetricsRange>('24h')
-  const { data: stats, error: statsError } = useFetch((signal) => necrologApi.stats(worldId, signal), [worldId], 60_000)
+  const { data: stats, error: statsError } = useFetch((signal) => necrologApi.stats(worldId, signal), [worldId], historical ? undefined : 60_000)
   const [killRanking, setKillRanking] = useState<'lifetime' | 'single-life'>('lifetime')
   const killLeaders = stats?.world_id === (worldId ?? active?.id)
     ? (killRanking === 'single-life' ? stats?.zombie_kill_best_lives : stats?.zombie_kill_leaders)
     : undefined
   const { data: status, error: statusError } = useFetch(
-    () => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId),
+    (signal) => historical ? Promise.resolve(null) : necrologApi.serverStatus(worldId, signal),
     [historical, worldId],
     historical ? undefined : 15_000,
   )
-  const { data: history, error: historyError } = useFetch(() => necrologApi.serverHistory(24, worldId), [worldId])
+  const { data: history, error: historyError } = useFetch(
+    (signal) => necrologApi.serverHistory(24, worldId, signal), [worldId], historical ? undefined : 60_000,
+  )
   const deathWorld = worldId ?? active?.id
   const { data: recentDeaths, error: deathsError } = useFetch(async (signal) => ({
     world: deathWorld, page: await necrologApi.deaths(8, 0, deathWorld, undefined, undefined, signal),
-  }), [deathWorld])
+  }), [deathWorld], historical ? undefined : 30_000)
   const deaths = recentDeaths?.world === deathWorld ? recentDeaths?.page : undefined
 
   const online = status?.online ? status.players ?? [] : []
@@ -101,9 +103,9 @@ export default function DashboardPage() {
       {error && <div className={styles.error}>{error}</div>}
 
       {(movementMap || worldTelemetry || !historical) && <div className={movementMap ? dashboard.overview : dashboard.overviewWithoutMap}>
-        {movementMap && <DashboardMovement world={worldId} status={status ?? undefined} />}
+        {movementMap && <DashboardMovement world={worldId} status={status ?? undefined} historical={historical} />}
         {(worldTelemetry || !historical) && <div className={styles.stack}>
-          {worldTelemetry && <WorldTelemetryCard worldId={worldId} />}
+          {worldTelemetry && <WorldTelemetryCard worldId={worldId} historical={historical} />}
           {!historical && <section className={`${styles.card} ${styles.stack}`}>
             <header className={styles.pageHeader}>
               <h2 className={styles.sectionTitle}>Online now</h2>
@@ -150,7 +152,7 @@ export default function DashboardPage() {
         <UptimeStrip pings={history ?? []} hours={24} />
       </div>
 
-      <WorldMetrics key={worldId === undefined ? 'default' : `world:${worldId}`} worldId={worldId}
+      <WorldMetrics key={worldId === undefined ? 'default' : `world:${worldId}`} worldId={worldId} historical={historical}
         period={metricsPeriod} setPeriod={setMetricsPeriod} />
 
       {killLeaders && <section aria-labelledby="zombie-kill-leaderboard">

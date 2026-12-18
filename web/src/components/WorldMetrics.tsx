@@ -89,8 +89,10 @@ function Trend({ label, points, start, end, step, unit }: {
   )
 }
 
-function MetricsCards({ worldId, period, live }: { worldId?: string; period: MetricsRange; live: MetricsSnapshot | null }) {
-  const { data, error, loading } = useFetch(() => necrologApi.metricsHistory(period, worldId), [worldId, period])
+function MetricsCards({ worldId, period, live, historical }: { worldId?: string; period: MetricsRange; live: MetricsSnapshot | null; historical: boolean }) {
+  const { data, error, loading } = useFetch(
+    (signal) => necrologApi.metricsHistory(period, worldId, signal), [worldId, period], historical ? undefined : 60_000,
+  )
   const { start, end, step, series } = data ?? {}
   const hasHistory = metrics.some(({ id }) => (series?.[id]?.length ?? 0) > 0)
 
@@ -121,16 +123,12 @@ function MetricsCards({ worldId, period, live }: { worldId?: string; period: Met
   )
 }
 
-export default function WorldMetrics({ worldId, period, setPeriod }: {
-  worldId?: string; period: MetricsRange; setPeriod: (period: MetricsRange) => void
+export default function WorldMetrics({ worldId, period, setPeriod, historical }: {
+  worldId?: string; period: MetricsRange; setPeriod: (period: MetricsRange) => void; historical: boolean
 }) {
-  const { data, error, reload } = useFetch(() => necrologApi.liveMetrics(worldId), [worldId])
-  const disabled = data?.enabled === false
-  useEffect(() => {
-    if (disabled) return
-    const timer = window.setInterval(reload, 30_000)
-    return () => window.clearInterval(timer)
-  }, [disabled, reload])
+  const { data, error } = useFetch(
+    (signal) => necrologApi.liveMetrics(worldId, signal), [worldId], historical ? undefined : 30_000,
+  )
 
   if (!data?.enabled && !error) return null
 
@@ -143,7 +141,7 @@ export default function WorldMetrics({ worldId, period, setPeriod }: {
         <div>
           <h2 id="world-metrics-title">World metrics</h2>
           <p className={styles.message}>
-            {up === 1 ? 'Live · refreshes every 30 seconds'
+            {up === 1 ? historical ? 'Latest recorded sample' : 'Live · refreshes every 30 seconds'
               : up === 0 ? 'Prometheus scrape failed'
                 : 'No recent scrape for this world'}
           </p>
@@ -157,7 +155,7 @@ export default function WorldMetrics({ worldId, period, setPeriod }: {
         </label>
       </div>
       {error && <p className={shared.error}>{error}</p>}
-      <MetricsCards key={period} worldId={worldId} period={period} live={live} />
+      <MetricsCards key={period} worldId={worldId} period={period} live={live} historical={historical} />
     </section>
   )
 }

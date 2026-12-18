@@ -14,42 +14,59 @@ export function useFetch<T>(fetcher: (signal: AbortSignal) => Promise<T>, deps: 
   const request = useRef(0)
   const currentFetch = useRef<AbortController>()
 
-  const load = useCallback(() => {
+  const load = useCallback((background: boolean) => {
+    if (background && (document.hidden || currentFetch.current)) return
     const current = ++request.current
     currentFetch.current?.abort()
     const controller = new AbortController()
     currentFetch.current = controller
-    setLoading(true)
-    setError(null)
-    setUnauthorized(false)
+    if (!background) {
+      setLoading(true)
+      setError(null)
+      setUnauthorized(false)
+    }
     fetcher(controller.signal)
       .then((d) => {
-        if (request.current === current) setData(d)
+        if (request.current !== current) return
+        setData(d)
+        setError(null)
+        setUnauthorized(false)
       })
       .catch((e) => {
         if (request.current !== current) return
-        if (e instanceof ApiError && e.status === 401) setUnauthorized(true)
-        setError(e instanceof Error ? e.message : 'request failed')
+        const unauthorized = e instanceof ApiError && e.status === 401
+        if (unauthorized) setUnauthorized(true)
+        if (!background || unauthorized) setError(e instanceof Error ? e.message : 'request failed')
       })
       .finally(() => {
-        if (request.current === current) setLoading(false)
+        if (request.current !== current) return
+        currentFetch.current = undefined
+        setLoading(false)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
+  const reload = useCallback(() => load(false), [load])
+
   useEffect(() => {
-    load()
+    reload()
     return () => {
       request.current++
       currentFetch.current?.abort()
+      currentFetch.current = undefined
     }
-  }, [load])
+  }, [reload])
 
   useEffect(() => {
     if (!refreshMs) return
-    const interval = window.setInterval(load, refreshMs)
-    return () => window.clearInterval(interval)
+    const refresh = () => load(true)
+    const interval = window.setInterval(refresh, refreshMs)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [load, refreshMs])
 
-  return { data, loading, error, unauthorized, reload: load }
+  return { data, loading, error, unauthorized, reload }
 }

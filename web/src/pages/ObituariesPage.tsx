@@ -20,7 +20,7 @@ export default function ObituariesPage({ canAdmin }: { canAdmin: boolean }) {
   const death = search.get('death') || undefined
   const { data, loading, error, reload, offset, setOffset, controls } = useTablePage(
     (offset, query, signal) => necrologApi.deaths(PAGE_SIZE, offset, deathWorld, death, query, signal),
-    JSON.stringify([deathWorld, death]),
+    JSON.stringify([deathWorld, death]), historical ? undefined : 30_000,
   )
   const [note, setNote] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)

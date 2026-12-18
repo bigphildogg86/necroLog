@@ -28,7 +28,7 @@ export default function AppShell({ children, onLogout }: Props) {
         )}
         {/* Remount world-scoped pages so pending requests and pagination
             from the previous world cannot carry over. */}
-        <div key={systemPage ? '/system' : `${pathname}:${worldId ?? ''}`}>{children}</div>
+        <div key={systemPage ? '/system' : `${pathname}:${worldId ?? active?.id ?? ''}`}>{children}</div>
       </main>
     </div>
   )

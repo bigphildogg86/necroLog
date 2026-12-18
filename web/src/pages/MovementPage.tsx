@@ -98,17 +98,17 @@ const previewSize = 5
 const nameSurvivor = ({ id, name, character_name }: { id: string; name: string; character_name?: string }) =>
   ({ id, name: survivorName(name, character_name) })
 
-export function DashboardMovement({ world, status }: { world?: string; status?: ServerStatus }) {
+export function DashboardMovement({ world, status, historical }: { world?: string; status?: ServerStatus; historical: boolean }) {
   const [fog, setFog] = useState(true)
   const { data: roster, error: rosterError, loading: rosterLoading } =
-    useFetch((signal) => necrologApi.movementSurvivors(world, previewPeriod, undefined, signal), [world])
+    useFetch((signal) => necrologApi.movementSurvivors(world, previewPeriod, undefined, signal), [world], historical ? undefined : 60_000)
   const survivors = useMemo(() => {
     const recent = new Set(roster?.slice(0, previewSize).map(({ id }) => id))
     return colorSurvivors((roster ?? []).map(nameSurvivor)).filter(({ id }) => recent.has(id))
   }, [roster])
   const { data, error, loading } = useFetch((signal) => loadSurvivorMovements(
     survivors, (id) => necrologApi.movement(id, previewPeriod, world, undefined, signal), signal,
-  ), [survivors, world], survivors.length ? 60_000 : undefined)
+  ), [survivors, world])
   return <section className={shared.stack} aria-labelledby="dashboard-movement">
     <header className={shared.pageHeader}>
       <h2 className={shared.sectionTitle} id="dashboard-movement">Survivor movement</h2>

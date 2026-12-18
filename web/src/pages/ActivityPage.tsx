@@ -44,12 +44,12 @@ const columns: TableColumn<ActivityRow>[] = [
 ]
 
 export default function ActivityPage() {
-  const { worldId, active } = useWorldView()
+  const { worldId, active, historical } = useWorldView()
   const activityWorld = worldId ?? active?.id
   const [kind, setKind] = useState('')
   const { data, loading, error, offset, setOffset, controls } = useTablePage(
     (offset, query, signal) => necrologApi.activity(PAGE_SIZE, offset, kind || undefined, activityWorld, query, signal),
-    JSON.stringify([activityWorld, kind]),
+    JSON.stringify([activityWorld, kind]), historical ? undefined : 30_000,
   )
 
   const total = data?.total ?? 0

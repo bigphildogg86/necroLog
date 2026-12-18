@@ -16,7 +16,7 @@ function pageParams(limit: number, offset: number) {
 }
 
 export const necrologApi = {
-  worlds: () => api.get<{ items: World[]; movement_map?: boolean; recap_preview?: boolean; world_telemetry?: boolean }>('/worlds'),
+  worlds: (signal?: AbortSignal) => api.get<{ items: World[]; movement_map?: boolean; recap_preview?: boolean; world_telemetry?: boolean }>('/worlds', signal),
   recapPreview: (world: string, kind: ReportKind,
     window: { start_date: string; through_date?: string; time_zone: string }, signal: AbortSignal) =>
     api.post<RecapPreview>(`/reports/session-recap/preview${query(world, { kind })}`, window, signal),
@@ -25,11 +25,11 @@ export const necrologApi = {
     api.get<WorldTelemetry>(`/server/world-telemetry${query(world)}`, signal),
   stats: (world?: string, signal?: AbortSignal) => api.get<Stats>(`/stats${query(world)}`, signal),
   serverStatus: (world?: string, signal?: AbortSignal) => api.get<ServerStatus>(`/server/status${query(world)}`, signal),
-  serverHistory: (hours = 24, world?: string) =>
-    api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`),
-  liveMetrics: (world?: string) => api.get<MetricsSnapshot>(`/server/metrics/live${query(world)}`),
-  metricsHistory: (period: MetricsRange, world?: string) =>
-    api.get<MetricsSnapshot>(`/server/metrics/history${query(world, { range: period })}`),
+  serverHistory: (hours = 24, world?: string, signal?: AbortSignal) =>
+    api.get<ServerPing[]>(`/server/history${query(world, { hours: String(hours) })}`, signal),
+  liveMetrics: (world?: string, signal?: AbortSignal) => api.get<MetricsSnapshot>(`/server/metrics/live${query(world)}`, signal),
+  metricsHistory: (period: MetricsRange, world?: string, signal?: AbortSignal) =>
+    api.get<MetricsSnapshot>(`/server/metrics/history${query(world, { range: period })}`, signal),
 
   players: (limit = 50, offset = 0, world?: string, table?: TableQuery, signal?: AbortSignal) =>
     api.get<Page<Player>>(`/players${query(world, { ...pageParams(limit, offset), ...tableParams(table) })}`, signal),

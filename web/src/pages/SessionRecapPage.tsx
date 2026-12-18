@@ -55,9 +55,9 @@ function EncounterCards({ encounters, partial, worldId }: {
   </div>
 }
 
-function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolean }) {
+function SavedReports({ worldId, canAdmin, historical }: { worldId: string; canAdmin: boolean; historical: boolean }) {
   const { data: saved, error, loading, reload } = useFetch(
-    (signal) => necrologApi.savedReports(worldId, signal), [worldId],
+    (signal) => necrologApi.savedReports(worldId, signal), [worldId], historical ? undefined : 60_000,
   )
 
   return <section className={`${shared.card} ${shared.stack}`} aria-label="Saved reports">
@@ -82,7 +82,7 @@ function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolea
 }
 
 export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
-  const { worldId, active, worlds, recapPreview, loading: loadingWorld } = useWorldView()
+  const { worldId, active, worlds, recapPreview, historical, loading: loadingWorld } = useWorldView()
   const world = worlds.find(({ id }) => id === (worldId ?? active?.id))
   const [kind, setKind] = useState<ReportKind>('session-recap')
   const dailyObituaries = kind === 'daily-obituaries'
@@ -261,7 +261,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
       {recapPreview && world && <p className={shared.subtitle}>Viewing {world.name}. Use the World menu to switch worlds.</p>}
     </header>
     {!recapPreview && !loadingWorld && <p className={shared.empty}>Reports are disabled.</p>}
-    {recapPreview && world && <SavedReports key={world.id} worldId={world.id} canAdmin={canAdmin} />}
+    {recapPreview && world && <SavedReports key={world.id} worldId={world.id} canAdmin={canAdmin} historical={historical} />}
     {canAdmin && recapPreview && world && <details className={shared.card}>
       <summary>Generate a report preview</summary>
       {preview}

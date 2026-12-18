@@ -25,7 +25,7 @@ const WorldContext = createContext<WorldView | null>(null)
 export function WorldViewProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams()
   const worldId = params.get('world') || undefined
-  const { data, loading, error, reload } = useFetch(necrologApi.worlds)
+  const { data, loading, error, reload } = useFetch(necrologApi.worlds, [], 30_000)
   const worlds = data?.items ?? []
   const selection = resolveWorldView(data?.items ?? null, worldId)
 
