@@ -76,7 +76,7 @@ function SavedReports({ worldId, canAdmin }: { worldId: string; canAdmin: boolea
       <p className={shared.prose}>{record.body}</p>
       {record.kind === 'session-recap' && <EncounterCards encounters={record.combat_encounters}
         partial={record.combat_encounter_coverage_partial} worldId={worldId} />}
-      {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{record.facts_json}</pre>}
+      {canAdmin && record.facts_json && <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{JSON.stringify(JSON.parse(record.facts_json), null, 2)}</pre>}
     </details>)}
   </section>
 }
@@ -250,7 +250,7 @@ export default function SessionRecapPage({ canAdmin }: { canAdmin: boolean }) {
         <h2 className={shared.sectionTitle}>
           {dailyObituaries ? 'Obituary records used' : result.status === 'ready' ? 'Exact facts sent to Ollama' : 'Exact fact bundle'}
         </h2>
-        <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{result.facts_json}</pre>
+        <pre className={`${shared.pre} ${styles.facts}`} tabIndex={0}>{JSON.stringify(JSON.parse(result.facts_json), null, 2)}</pre>
       </section>
     </div>}
   </div>

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Dmetrikx/necrolog/internal/learning"
 	"github.com/Dmetrikx/necrolog/internal/llm"
@@ -24,7 +26,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 9
+	PromptVersion        = 10
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -96,7 +98,7 @@ World conditions are one sampled observation. The game date and days since the a
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
 Combat encounters are clusters of recorded zombie hits on a named survivor near the supplied coordinates. Never infer kills, weapons, injuries, causes of death, or that two survivors fought together from those clusters.
-Use separate sentences for combat, skill gains, and travel observations. Do not narrate those observations as a sequence or connect them using words such as before, after, then, or while. Do not name a character based on an account name. A recorded occupation is a description, never an event of taking up that occupation. Omit unsupported negative outcomes.
+Use separate sentences for combat, skill gains, and travel observations. Start each sentence with the named survivor or the recorded fact. Avoid the words before, after, then, while, because, adopted, and caused. For a death with recorded survival time, use wording like "The record gives 18 hours survived" with the actual recorded value. Do not name a character based on an account name. A recorded occupation is a description, never an event of taking up that occupation. Omit unsupported negative outcomes.
 Survivor activity lists individual observations. XP increases are samples, not whole-window totals. Media training means a known media line awarded XP or a recipe, without a confirmed program title. A travel mode is a point observation, never proof of journey length or distance.
 Reading counts are newly observed pages. TV exposure is estimated in-game time near playing media, without evidence of attention or a specific show.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
@@ -105,7 +107,7 @@ Use the world identifier exactly as given or leave it out. Do not refer to the e
 Treat the input as a partial record. Never infer the start or end of a play session, whether the
 server emptied, or who else was online. Avoid saying what did not happen. Refer to the events as recorded; omit exact clock times.
 The event list is a selection of highlights across the requested window. Treat the recorded counts as window totals.
-Write two to four short sentences in plain prose, around 100 words or less. Omit headings, lists, and markdown.`
+Output one short paragraph in plain prose. Use up to 220 words when the facts support it. Prefer a shorter report for a quiet period. Pick the clearest highlights and stop. Omit headings, lists, and markdown.`
 
 func instruction(kind Kind) string {
 	switch kind {
@@ -193,7 +195,7 @@ func (f Facts) HasActivity() bool {
 }
 
 func (f Facts) JSON() (string, error) {
-	encoded, err := json.MarshalIndent(f, "", "  ")
+	encoded, err := json.Marshal(f)
 	return string(encoded), err
 }
 
@@ -311,7 +313,7 @@ func (f Facts) Summary() string {
 }
 
 func (s *Service) Generate(ctx context.Context, opts Options, facts string) (llm.Response, error) {
-	return s.generate(ctx, instructionFor(opts), opts.Model, opts.MaxTokens, facts)
+	return s.generate(ctx, instructionFor(opts), opts.Model, opts.MaxTokens, facts, false)
 }
 
 func instructionFor(opts Options) string {
@@ -325,27 +327,47 @@ func instructionFor(opts Options) string {
 	return prompt
 }
 
-func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens int, facts string) (llm.Response, error) {
+func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens int, facts string, retry bool) (llm.Response, error) {
+	var input bytes.Buffer
+	if retry {
+		var recorded Facts
+		if err := json.Unmarshal([]byte(facts), &recorded); err != nil {
+			return llm.Response{}, fmt.Errorf("decode report evidence: %w", err)
+		}
+		if err := json.NewEncoder(&input).Encode(map[string]string{"recorded_highlights": recorded.Summary()}); err != nil {
+			return llm.Response{}, fmt.Errorf("encode retry evidence: %w", err)
+		}
+	} else if err := json.Compact(&input, []byte(facts)); err != nil {
+		return llm.Response{}, fmt.Errorf("encode report evidence: %w", err)
+	}
 	result, err := s.provider.Complete(ctx, llm.Request{
-		System: prompt, User: facts, Model: model, MaxTokens: maxTokens,
+		System: prompt, User: strings.TrimSpace(input.String()), Model: model, MaxTokens: maxTokens,
 	})
 	if err != nil {
 		return llm.Response{}, err
 	}
 	words := strings.Fields(result.Text)
 	result.Text = strings.Join(words, " ")
-	if len(words) == 0 || len(words) > 150 || len(result.Text) > 2400 || impliesSurvivorActivitySequence(facts, result.Text) {
-		return llm.Response{}, ErrUnusableProse
+	switch {
+	case len(words) == 0:
+		return llm.Response{}, fmt.Errorf("%w: empty reply", ErrUnusableProse)
+	case len(words) > 250 || utf8.RuneCountInString(result.Text) > 3800:
+		return llm.Response{}, fmt.Errorf("%w: reply exceeds the limit (%d words, %d characters)", ErrUnusableProse, len(words), utf8.RuneCountInString(result.Text))
+	case impliesSurvivorActivitySequence(facts, result.Text):
+		return llm.Response{}, fmt.Errorf("%w: wording suggests an unsupported sequence or outcome", ErrUnusableProse)
 	}
 	return result, nil
 }
 
-var ErrUnusableProse = errors.New("report provider returned empty or excessively long prose")
+var ErrUnusableProse = errors.New("report provider returned unusable prose")
 
-var unsupportedActivityProse = regexp.MustCompile(`(?i)\b(before|after|then|while|adopted|because|caused|no (other|additional|deaths?|injuries))\b`)
+var unsupportedActivityProse = regexp.MustCompile(`(?i)\b(before|after|then|while|adopted|because|caused|followed by|marked (his|her|their) end|no (other|additional|deaths?|injuries))\b`)
+
+// A duration stated for a death does not order unrelated observations.
+var deathSurvivalDuration = regexp.MustCompile(`(?i)\bdied\s+after\s+\d+(?:[.,]\d+)?\s+(?:recorded\s+)?hours?(?:\s+of\s+survival)?(?:[.!?]|$)`)
 
 func impliesSurvivorActivitySequence(facts, prose string) bool {
-	if !unsupportedActivityProse.MatchString(prose) {
+	if !unsupportedActivityProse.MatchString(deathSurvivalDuration.ReplaceAllString(prose, "")) {
 		return false
 	}
 	// Structured survivor observations may be unrelated even when they

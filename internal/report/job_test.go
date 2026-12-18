@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,6 +46,17 @@ func TestAcceptsReadableRecapAcrossLines(t *testing.T) {
 	result, err := New(nil, model, nil, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
 	if err != nil || result.Text != "Alice died after 18 hours. Bob took three hits." {
 		t.Fatalf("multiline prose = %#v, %v", result, err)
+	}
+}
+
+func TestReportLengthAllowsLongerProseWithinDiscordBudget(t *testing.T) {
+	service := New(nil, &reportModel{text: strings.Repeat("recorded ", 210)}, nil, nil)
+	if _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); err != nil {
+		t.Fatalf("rejected 210 words: %v", err)
+	}
+	service = New(nil, &reportModel{text: strings.Repeat("recorded ", 251)}, nil, nil)
+	if _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); !errors.Is(err, ErrUnusableProse) {
+		t.Fatalf("expected length error for 251 words, got %v", err)
 	}
 }
 
@@ -97,13 +109,20 @@ func TestReportRetriesSnapshotAndDeliversToOneRoute(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(model.requests) != 3 || model.requests[0] != model.requests[2] ||
-		strings.Contains(model.requests[2].User, "Past only") || !strings.Contains(model.requests[2].User, "Alice") {
+	if len(model.requests) != 3 || model.requests[1].User != model.requests[2].User ||
+		!strings.HasPrefix(model.requests[2].System, model.requests[0].System) ||
+		!strings.Contains(model.requests[2].System, "three to six standalone sentences") ||
+		strings.Contains(model.requests[0].User, "Past only") || !strings.Contains(model.requests[0].User, "Alice") ||
+		!strings.Contains(model.requests[2].User, "recorded_highlights") || strings.Contains(model.requests[2].User, "Changed later") {
 		t.Fatalf("retry did not use the captured evidence and instructions: %#v", model.requests)
 	}
 	records, err := service.Recent(ctx, "default")
-	if err != nil || len(records) != 1 || records[0].Model != "fixture" || records[0].Facts != model.requests[0].User {
+	if err != nil || len(records) != 1 || records[0].Model != "fixture" {
 		t.Fatalf("unexpected saved report: %#v %v", records, err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(records[0].Facts)); err != nil || compact.String() != model.requests[0].User {
+		t.Fatalf("provider did not receive the captured facts as compact JSON: %v", err)
 	}
 	if other, err := service.Recent(ctx, "past"); err != nil || len(other) != 0 {
 		t.Fatalf("cross-world history: %#v %v", other, err)

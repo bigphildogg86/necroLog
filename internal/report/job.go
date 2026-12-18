@@ -87,7 +87,10 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 		return nil
 	}
 
-	result, genErr := s.generate(ctx, prompt, record.Model, maxTokens, record.Facts)
+	if attempts > 0 {
+		prompt += "\nFor this retry, write three to six standalone sentences totaling at most 160 words. Use one recorded observation per sentence. Omit transitions, interpretations, and statements about what did not happen."
+	}
+	result, genErr := s.generate(ctx, prompt, record.Model, maxTokens, record.Facts, attempts > 0)
 	record.Status, record.Body = "ready", result.Text
 	if genErr != nil {
 		if ctx.Err() != nil {

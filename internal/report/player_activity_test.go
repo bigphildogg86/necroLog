@@ -66,6 +66,12 @@ func TestSurvivorProseRequiresIndependentObservations(t *testing.T) {
 	if !impliesSurvivorActivitySequence(facts, "Sam took two zombie hits while riding as a passenger.") {
 		t.Fatal("accepted an unobserved relationship")
 	}
+	if impliesSurvivorActivitySequence(facts, "Sam took two recorded zombie hits. Lee died after 18 hours of survival.") {
+		t.Fatal("rejected a recorded survival duration beside an independent encounter")
+	}
+	if !impliesSurvivorActivitySequence(facts, "Lee died after 18 hours while driving.") {
+		t.Fatal("accepted an unsupported circumstance alongside a survival duration")
+	}
 	if impliesSurvivorActivitySequence(facts, "Sam took two recorded zombie hits. Sam was also observed as a passenger.") {
 		t.Fatal("rejected independent observations")
 	}
