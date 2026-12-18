@@ -3,6 +3,7 @@ package report
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/Dmetrikx/necrolog/internal/ingest"
@@ -25,10 +26,30 @@ func (f *Facts) qualifyPlayers(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	type labelWindow struct {
-		player     *string
-		start, end time.Time
+	for index, label := range f.playerLabels() {
+		account := *label.player
+		name, err := repository.CharacterNameForDisplay(ctx, db, f.World, account, label.start.UnixMilli(), label.end.UnixMilli())
+		if err != nil {
+			return err
+		}
+		display := repository.SurvivorName(account, name)
+		if display != account {
+			if f.prosePlayers == nil {
+				f.prosePlayers = make(map[int]string)
+			}
+			f.prosePlayers[index] = account
+		}
+		*label.player = display
 	}
+	return nil
+}
+
+type labelWindow struct {
+	player     *string
+	start, end time.Time
+}
+
+func (f *Facts) playerLabels() []labelWindow {
 	var labels []labelWindow
 	for i := range f.SkillGains {
 		entry := &f.SkillGains[i]
@@ -54,12 +75,44 @@ func (f *Facts) qualifyPlayers(ctx context.Context, db *sql.DB) error {
 			labels = append(labels, labelWindow{&route.Player, route.First.At, route.Last.At})
 		}
 	}
-	for _, label := range labels {
-		name, err := repository.CharacterNameForDisplay(ctx, db, f.World, *label.player, label.start.UnixMilli(), label.end.UnixMilli())
-		if err != nil {
-			return err
-		}
-		*label.player = repository.SurvivorName(*label.player, name)
+	return labels
+}
+
+// reportEvidence keeps the originals for saved report cards and exact account
+// names for the model. The lookup avoids guessing where parentheses belong.
+type reportEvidence struct {
+	Facts
+	ProsePlayers map[int]string `json:"prose_player_names,omitempty"`
+}
+
+func (f Facts) savedJSON() (string, error) {
+	encoded, err := json.Marshal(reportEvidence{Facts: f, ProsePlayers: f.prosePlayers})
+	return string(encoded), err
+}
+
+func (f Facts) ProseFacts() (Facts, error) {
+	raw, err := f.JSON()
+	if err != nil {
+		return Facts{}, err
 	}
-	return nil
+	var prose Facts
+	if err := json.Unmarshal([]byte(raw), &prose); err != nil {
+		return Facts{}, err
+	}
+	prose.usePlayerNames(f.prosePlayers)
+	return prose, nil
+}
+
+func (f *Facts) usePlayerNames(accounts map[int]string) {
+	for i := range f.Events {
+		f.Events[i].Character = ""
+	}
+	for i := range f.KillHighlights {
+		f.KillHighlights[i].Character = ""
+	}
+	for index, label := range f.playerLabels() {
+		if account, ok := accounts[index]; ok {
+			*label.player = account
+		}
+	}
 }

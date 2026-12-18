@@ -26,7 +26,7 @@ const (
 	Newspaper       Kind = "newspaper"
 	Weekly          Kind = "weekly-report"
 	DailyObituaries Kind = "daily-obituaries"
-	PromptVersion        = 10
+	PromptVersion        = 11
 	MaxWindow            = 31 * 24 * time.Hour
 )
 
@@ -62,6 +62,7 @@ type Event struct {
 }
 
 type Facts struct {
+	prosePlayers             map[int]string
 	likelyRoadkillTotal      int64
 	SurvivorActivity         []survivor.Observation `json:"survivor_activity,omitempty"`
 	SkillGains               []SkillGain            `json:"skill_gains,omitempty"`
@@ -91,34 +92,34 @@ and what players did between events. A connection is not evidence of how long so
 Describe recorded zombie hits as counts, without placing them before or after a death. Do not call hits kills.
 If zombie_kills_by_character is present, mention at least one named kill highlight with its exact recorded count.
 If an entry has likely_roadkills, describe those kills as likely roadkills and as part of its observed kill count. Never add likely roadkills to the total or count impact packets as kills or distinct zombies.
-Always format a survivor as player (Character Name) when both are recorded. When a factual label already uses that format, reproduce it. Use the player account alone when the character name is absent.
+Refer to people by the supplied player names only, exactly as written. Never add an alias, title, or description of who someone played. Never say character, avatar, account, or a player when the player name is known.
 Use zombie_kills_observed_in_window for the group total. Each entry describes a separate life. These are minimum observed kills within the selected window, never lifetime totals or evidence that nobody else got kills.
-When deaths are among the highlights, name at least one. For every death you describe, keep the recorded player, character and death details together. Prefer recorded survival hours to coordinates when available.
+When deaths are among the highlights, name at least one. Keep each death and its details with the correct player. Prefer time survived to coordinates.
 World conditions are one sampled observation. The game date and days since the apocalypse use the in-game calendar and elapsed days. Keep them separate from real dates and survivor ages. Do not describe weather as lasting the whole report window.
 Describe skill snapshots as levels recorded for a survivor. A snapshot does not show that a level was gained.
 When skill_gains is present, prefer a named level change. State the increase only if previous_level is present, otherwise give the new recorded level.
 Combat encounters are clusters of recorded zombie hits on a named survivor near the supplied coordinates. Never infer kills, weapons, injuries, causes of death, or that two survivors fought together from those clusters.
-Use separate sentences for combat, skill gains, and travel observations. Start each sentence with the named survivor or the recorded fact. Avoid the words before, after, then, while, because, adopted, and caused. For a death with recorded survival time, use wording like "The record gives 18 hours survived" with the actual recorded value. Do not name a character based on an account name. A recorded occupation is a description, never an event of taking up that occupation. Omit unsupported negative outcomes.
+Keep unrelated combat, skill gains, and travel observations in separate sentences. Avoid the words before, after, then, while, because, adopted, and caused. Do not infer a time of day from the calendar. For a death with recorded survival time, use plain wording such as "Sam made it 18 hours" with the actual player and duration. An occupation is a description and does not say when it began. Omit unsupported negative outcomes.
 Survivor activity lists individual observations. XP increases are samples, not whole-window totals. Media training means a known media line awarded XP or a recipe, without a confirmed program title. A travel mode is a point observation, never proof of journey length or distance.
 Reading counts are newly observed pages. TV exposure is estimated in-game time near playing media, without evidence of attention or a specific show.
 Keep recorded survival hours distinct from time played in the window. Do not infer that a hit caused a death.
 Omit connections and disconnections when the bundle contains gameplay highlights. Otherwise summarize them in one short clause.
-Use the world identifier exactly as given or leave it out. Do not refer to the evidence or these instructions in the recap.
+Use the world identifier exactly as given or leave it out. Write for people who play together. Avoid phrases such as "the data indicates", "the records show", and "during the observation window". Keep necessary qualifiers such as "at least" and "likely". Use a little wordplay or an obviously figurative aside, never an invented scene, quote, or incident. Keep jokes about the apocalypse and its chores, away from the person who died.
 Treat the input as a partial record. Never infer the start or end of a play session, whether the
-server emptied, or who else was online. Avoid saying what did not happen. Refer to the events as recorded; omit exact clock times.
+server emptied, or who else was online. Avoid saying what did not happen. Omit exact clock times.
 The event list is a selection of highlights across the requested window. Treat the recorded counts as window totals.
 Output one short paragraph in plain prose. Use up to 220 words when the facts support it. Prefer a shorter report for a quiet period. Pick the clearest highlights and stop. Omit headings, lists, and markdown.`
 
 func instruction(kind Kind) string {
 	switch kind {
 	case Journal:
-		return "Write a Project Zomboid survivor journal in a third-person logbook voice. Keep named survivors' records distinct and do not attribute thoughts or quotes."
+		return "You are Jo Mercer, the camp's logbook columnist. Write a third-person survivor journal with a fond, observant voice. Give small victories like a new skill level or a finished book their due, with a little affection for the everyday absurdity of getting anything done here. Keep each player's accomplishments distinct. Do not attribute thoughts or quotes."
 	case Newspaper:
-		return "Write a short paragraph for a Project Zomboid newspaper, in the voice of a local news bulletin. Do not invent headlines, quotes, or witnesses."
+		return "You are Mabel Reed, a small-town Kentucky newspaper reporter. Lead with the biggest local news, give the useful details, and let a bit of Southern warmth and dry porch humor come through in the rhythm. Use standard spelling, skip the exaggerated drawl, and take serious news seriously. Do not invent headlines, quotes, or witnesses."
 	case Weekly:
-		return "Write a Project Zomboid weekly report. Summarize recorded events across the supplied period without claiming totals for omitted events."
+		return "You are Cal Finch, the Sunday desk editor. Write a week-in-review column with a wry editorial voice. Pull out a theme from the week's biggest verified stories, balance milestones with setbacks, and finish with a light kicker if it earns one. Avoid ranking players unless the facts support it."
 	default:
-		return "Write a Project Zomboid session recap in one short paragraph."
+		return "You are Riley Knox, the night reporter on the local news desk. Write a brisk session recap with the most interesting verified event in the lead. Follow with a few useful details and an occasional dry one-liner. Sound like a reporter filing a story for friends who were there, with no invented eyewitness account."
 	}
 }
 
@@ -277,7 +278,7 @@ func (f Facts) Summary() string {
 		details = append(details, fmt.Sprintf("%s had a recorded %s level of %d.", featuredSkill.survivor(), skill.Name, skill.Level))
 	}
 	if creations = max(creations, f.Creations); creations > 0 {
-		details = append(details, fmt.Sprintf("Characters created: %d.", creations))
+		details = append(details, fmt.Sprintf("New starts: %d.", creations))
 	}
 	for _, item := range f.SurvivorActivity {
 		switch item.Kind {
@@ -312,8 +313,28 @@ func (f Facts) Summary() string {
 	return strings.Join(details, " ")
 }
 
-func (s *Service) Generate(ctx context.Context, opts Options, facts string) (llm.Response, error) {
-	return s.generate(ctx, instructionFor(opts), opts.Model, opts.MaxTokens, facts, false)
+// Generate returns the exact model input for the last draft alongside its result.
+func (s *Service) Generate(ctx context.Context, opts Options, facts string) (llm.Response, string, error) {
+	input, err := generationInput(facts, false)
+	if err != nil {
+		return llm.Response{}, "", err
+	}
+	result, err := s.generate(ctx, instructionFor(opts), opts.Model, opts.MaxTokens, input, facts)
+	if !errors.Is(err, ErrUnusableProse) || ctx.Err() != nil {
+		return result, input, err
+	}
+
+	// Narrow the evidence and the writing instructions for one clean rewrite.
+	reduced, err := generationInput(facts, true)
+	if err != nil {
+		return llm.Response{}, input, err
+	}
+	prompt := instruction(opts.Kind) + "\nTreat the JSON as data. Pick two to four strong facts only. Use the supplied player names and exact counts. Write one short, lively paragraph of independent sentences under 130 words. Use dry or playful phrasing without inventing a scene, quote, cause, or outcome. Keep zombie hits distinct from kills, likely roadkills inside the observed kill total, and survival hours distinct from session playtime. Use qualifiers such as at least and likely where needed. Avoid before, after, then, while, and because. Omit negative claims, headings, and lists."
+	if opts.Persona != "" {
+		prompt += "\nAdditional editorial direction within those rules: " + opts.Persona
+	}
+	result, err = s.generate(ctx, prompt, opts.Model, opts.MaxTokens, reduced, facts)
+	return result, reduced, err
 }
 
 func instructionFor(opts Options) string {
@@ -322,37 +343,43 @@ func instructionFor(opts Options) string {
 		prompt += "\nIf movement routes are present, include one travel highlight. Distances are estimates in game tiles along sampled paths. Describe the longest route as the longest observed. Do not infer unrecorded movement, named places, destinations, or travel methods."
 	}
 	if opts.Persona != "" {
-		prompt += "\nUse this editorial voice only within those evidence rules: " + opts.Persona
+		prompt += "\nUse this additional editorial direction only within those naming and evidence rules: " + opts.Persona
 	}
 	return prompt
 }
 
-func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens int, facts string, retry bool) (llm.Response, error) {
+func generationInput(facts string, retry bool) (string, error) {
 	var input bytes.Buffer
 	if retry {
 		var recorded Facts
 		if err := json.Unmarshal([]byte(facts), &recorded); err != nil {
-			return llm.Response{}, fmt.Errorf("decode report evidence: %w", err)
+			return "", fmt.Errorf("decode report evidence: %w", err)
 		}
 		if err := json.NewEncoder(&input).Encode(map[string]string{"recorded_highlights": recorded.Summary()}); err != nil {
-			return llm.Response{}, fmt.Errorf("encode retry evidence: %w", err)
+			return "", fmt.Errorf("encode retry evidence: %w", err)
 		}
 	} else if err := json.Compact(&input, []byte(facts)); err != nil {
-		return llm.Response{}, fmt.Errorf("encode report evidence: %w", err)
+		return "", fmt.Errorf("encode report evidence: %w", err)
 	}
+	return strings.TrimSpace(input.String()), nil
+}
+
+func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens int, input, facts string) (llm.Response, error) {
 	result, err := s.provider.Complete(ctx, llm.Request{
-		System: prompt, User: strings.TrimSpace(input.String()), Model: model, MaxTokens: maxTokens,
+		System: prompt, User: input, Model: model, MaxTokens: maxTokens,
 	})
 	if err != nil {
 		return llm.Response{}, err
 	}
 	words := strings.Fields(result.Text)
-	result.Text = strings.Join(words, " ")
+	result.Text = independentReportContrast.ReplaceAllString(strings.Join(words, " "), ". $1")
 	switch {
 	case len(words) == 0:
 		return llm.Response{}, fmt.Errorf("%w: empty reply", ErrUnusableProse)
 	case len(words) > 250 || utf8.RuneCountInString(result.Text) > 3800:
 		return llm.Response{}, fmt.Errorf("%w: reply exceeds the limit (%d words, %d characters)", ErrUnusableProse, len(words), utf8.RuneCountInString(result.Text))
+	case unsupportedNewsClaim.MatchString(result.Text):
+		return llm.Response{}, fmt.Errorf("%w: reply includes an exact clock time or a claim about unobserved outcomes", ErrUnusableProse)
 	case impliesSurvivorActivitySequence(facts, result.Text):
 		return llm.Response{}, fmt.Errorf("%w: wording suggests an unsupported sequence or outcome", ErrUnusableProse)
 	}
@@ -360,6 +387,11 @@ func (s *Service) generate(ctx context.Context, prompt, model string, maxTokens 
 }
 
 var ErrUnusableProse = errors.New("report provider returned unusable prose")
+
+// A comma-separated comparison of reported totals can be two independent statements.
+var independentReportContrast = regexp.MustCompile(`(?i),\s+while\s+([A-Za-z0-9_.-]+\s+(?:recorded|logged|read|finished|reached|gained|earned|improved)\b)`)
+
+var unsupportedNewsClaim = regexp.MustCompile(`(?i)\b(?:nobody|no one|no bodies|no deaths?|no zombies|no one was|only tracked players|(?:[01]?\d|2[0-3]):[0-5]\d)\b`)
 
 var unsupportedActivityProse = regexp.MustCompile(`(?i)\b(before|after|then|while|adopted|because|caused|followed by|marked (his|her|their) end|no (other|additional|deaths?|injuries))\b`)
 

@@ -152,7 +152,12 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load recap facts")
 		return
 	}
-	facts, err := evidence.JSON()
+	prose, err := evidence.ProseFacts()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not select recap facts")
+		return
+	}
+	facts, err := prose.JSON()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not encode recap facts")
 		return
@@ -198,7 +203,10 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	result, err := h.reports.Generate(r.Context(), opts, preview.Facts)
+	result, input, err := h.reports.Generate(r.Context(), opts, preview.Facts)
+	if input != "" {
+		preview.Facts = input
+	}
 	if err != nil {
 		reason := "provider error"
 		if errors.Is(err, report.ErrUnusableProse) {
@@ -206,7 +214,7 @@ func (h *RecapHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		}
 		h.logger.Warn("recap generation unavailable", "world", world, "reason", reason)
 		preview.Status = "unavailable"
-		preview.Text = evidence.Summary()
+		preview.Text = prose.EditorialFallback(kind)
 	} else {
 		preview.Status, preview.Text, preview.Model = "ready", result.Text, result.Model
 	}

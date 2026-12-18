@@ -65,7 +65,7 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 		if !facts.HasActivity() {
 			return nil
 		}
-		encoded, err := facts.JSON()
+		encoded, err := facts.savedJSON()
 		if err != nil {
 			return err
 		}
@@ -87,10 +87,26 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 		return nil
 	}
 
+	modelFacts := record.Facts
+	if record.PromptVersion >= 11 {
+		var snapshot reportEvidence
+		if err := json.Unmarshal([]byte(record.Facts), &snapshot); err != nil {
+			return fmt.Errorf("decode saved report evidence: %w", err)
+		}
+		snapshot.Facts.usePlayerNames(snapshot.ProsePlayers)
+		modelFacts, err = snapshot.Facts.JSON()
+		if err != nil {
+			return err
+		}
+	}
 	if attempts > 0 {
 		prompt += "\nFor this retry, write three to six standalone sentences totaling at most 160 words. Use one recorded observation per sentence. Omit transitions, interpretations, and statements about what did not happen."
 	}
-	result, genErr := s.generate(ctx, prompt, record.Model, maxTokens, record.Facts, attempts > 0)
+	input, err := generationInput(modelFacts, attempts > 0)
+	if err != nil {
+		return err
+	}
+	result, genErr := s.generate(ctx, prompt, record.Model, maxTokens, input, modelFacts)
 	record.Status, record.Body = "ready", result.Text
 	if genErr != nil {
 		if ctx.Err() != nil {
@@ -105,10 +121,10 @@ func (s *Service) Run(ctx context.Context, opts Options, now time.Time, publishe
 			return fmt.Errorf("generate %s: %w", opts.Kind, genErr)
 		}
 		var facts Facts
-		if err := json.Unmarshal([]byte(record.Facts), &facts); err != nil {
+		if err := json.Unmarshal([]byte(modelFacts), &facts); err != nil {
 			return err
 		}
-		record.Status, record.Body = "facts-only", facts.Summary()
+		record.Status, record.Body = "facts-only", facts.EditorialFallback(opts.Kind)
 	} else {
 		record.Model = result.Model
 	}

@@ -43,20 +43,92 @@ func (p *reportModel) Complete(_ context.Context, req llm.Request) (llm.Response
 
 func TestAcceptsReadableRecapAcrossLines(t *testing.T) {
 	model := &reportModel{text: "\nAlice died after 18 hours.\r\n\r\nBob took three hits.\n"}
-	result, err := New(nil, model, nil, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
+	result, _, err := New(nil, model, nil, nil).Generate(context.Background(), Options{Kind: SessionRecap}, "{}")
 	if err != nil || result.Text != "Alice died after 18 hours. Bob took three hits." {
 		t.Fatalf("multiline prose = %#v, %v", result, err)
 	}
 }
 
+func TestReportPersonasShareNamingAndEvidenceRules(t *testing.T) {
+	for kind, voice := range map[Kind]string{
+		SessionRecap: "Riley Knox",
+		Journal:      "Jo Mercer",
+		Newspaper:    "Mabel Reed",
+		Weekly:       "Cal Finch",
+	} {
+		prompt := instructionFor(Options{Kind: kind, Persona: "Use a dry tone."})
+		if !strings.HasPrefix(prompt, "You are "+voice) ||
+			!strings.Contains(prompt, "Refer to people by the supplied player names only") ||
+			!strings.Contains(prompt, "Use only the recorded evidence.") ||
+			!strings.Contains(prompt, "Use a dry tone.") {
+			t.Errorf("%s prompt lost its persona or shared rules", kind)
+		}
+	}
+}
+
+func TestReportSeparatesIndependentTotalsWithoutAcceptingUnobservedSequence(t *testing.T) {
+	facts := `{"skill_gains":[{"player":"Sam"}]}`
+	model := &reportModel{text: "Sam recorded 12 kills, while Jo logged 9."}
+	service := New(nil, model, nil, nil)
+	result, _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, facts)
+	if err != nil || result.Text != "Sam recorded 12 kills. Jo logged 9." {
+		t.Fatalf("independent totals = %q, %v", result.Text, err)
+	}
+	model.text = "No one died. The clock showed 22:47."
+	if _, _, err := service.Generate(t.Context(), Options{Kind: Newspaper}, "{}"); !errors.Is(err, ErrUnusableProse) {
+		t.Fatalf("expected rejection for exact time and unobserved outcomes, got %v", err)
+	}
+	model.text = "Sam took two zombie hits while riding as a passenger."
+	if _, _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, facts); !errors.Is(err, ErrUnusableProse) {
+		t.Fatalf("expected rejection for an unsupported sequence, got %v", err)
+	}
+}
+
+func TestReportProseUsesAccountNamesAndPreservesSavedDetails(t *testing.T) {
+	facts := Facts{
+		Events:         []Event{{Player: "GroveFox", Character: "Marta Finch"}},
+		KillHighlights: []KillHighlight{{Player: "GroveFox", Character: "Marta Finch", Kills: 4}},
+		Encounters:     []Encounter{{Player: "GroveFox (Marta Finch)"}, {Player: "GroveFox (Marta Finch)"}},
+		prosePlayers:   map[int]string{0: "GroveFox"},
+	}
+	saved, err := facts.savedJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot reportEvidence
+	if err := json.Unmarshal([]byte(saved), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Facts.usePlayerNames(snapshot.ProsePlayers)
+	preview, err := facts.ProseFacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prose := range []Facts{snapshot.Facts, preview} {
+		if prose.Events[0].Character != "" || prose.KillHighlights[0].Character != "" ||
+			prose.Encounters[0].Player != "GroveFox" || prose.Encounters[1].Player != "GroveFox (Marta Finch)" {
+			t.Fatalf("incorrect prose naming: %+v", prose)
+		}
+	}
+	if facts.Events[0].Character != "Marta Finch" || facts.Encounters[0].Player != "GroveFox (Marta Finch)" {
+		t.Fatal("original display details were modified")
+	}
+}
+
 func TestReportLengthAllowsLongerProseWithinDiscordBudget(t *testing.T) {
 	service := New(nil, &reportModel{text: strings.Repeat("recorded ", 210)}, nil, nil)
-	if _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); err != nil {
+	if _, _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); err != nil {
 		t.Fatalf("rejected 210 words: %v", err)
 	}
-	service = New(nil, &reportModel{text: strings.Repeat("recorded ", 251)}, nil, nil)
-	if _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); !errors.Is(err, ErrUnusableProse) {
+	model := &reportModel{text: strings.Repeat("recorded ", 251)}
+	service = New(nil, model, nil, nil)
+	if _, _, err := service.Generate(t.Context(), Options{Kind: SessionRecap}, "{}"); !errors.Is(err, ErrUnusableProse) {
 		t.Fatalf("expected length error for 251 words, got %v", err)
+	}
+	if len(model.requests) != 2 || !strings.Contains(model.requests[1].User, "recorded_highlights") ||
+		!strings.HasPrefix(model.requests[1].System, "You are Riley Knox") ||
+		len(model.requests[1].System) >= len(model.requests[0].System) {
+		t.Fatalf("invalid preview should retry once with condensed facts and a shorter prompt")
 	}
 }
 
