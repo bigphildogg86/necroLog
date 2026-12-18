@@ -10,29 +10,29 @@ import { useWorldView } from '@/hooks/useWorldView'
 import { worldLink } from '@/lib/worlds'
 import { survivorName } from '@/lib/survivorName'
 import { formatDate, formatDuration, formatSurvival, formatTime } from '@/lib/format'
-import type { Skill } from '@/types/necrolog'
+import { groupRecordedSkills } from '@/lib/skills'
 import styles from '@/styles/shared.module.css'
 import local from './PlayerDetailPage.module.css'
 
 /** Project Zomboid perks cap at 10. */
 const MAX_LEVEL = 10
 
-function SkillBar({ skill }: { skill: Skill }) {
-  const pct = Math.min(100, (skill.level / MAX_LEVEL) * 100)
+function SkillBar({ name, level }: { name: string; level: number }) {
+  const pct = Math.min(100, (level / MAX_LEVEL) * 100)
   return (
     <div className={local.skill}>
-      <span className={local.skillName}>{skill.perk}</span>
+      <span className={local.skillName}>{name}</span>
       <div
         className={local.meter}
         role="meter"
-        aria-valuenow={skill.level}
+        aria-valuenow={level}
         aria-valuemin={0}
         aria-valuemax={MAX_LEVEL}
-        aria-label={`${skill.perk} level ${skill.level}`}
+        aria-label={`${name} level ${level}`}
       >
         <div className={local.fill} style={{ width: `${pct}%` }} />
       </div>
-      <span className={local.skillLevel}>{skill.level}</span>
+      <span className={local.skillLevel}>{level}</span>
     </div>
   )
 }
@@ -60,7 +60,7 @@ export default function PlayerDetailPage() {
       ((worldId ?? active?.id) && player.world_id !== (worldId ?? active?.id))) {
     return <p role="status">Loading survivor stats…</p>
   }
-  const skills = life ? life.skills : data.skills
+  const skillGroups = groupRecordedSkills(life ? life.skills : data.skills)
   const learning = life ? life.learning : data.learning
   const lifeDeath = deaths.find((death) => death.id === life?.death_id)
   const selectedCharacter = life?.death_id === undefined ? player.character_name : lifeDeath?.character_name
@@ -122,13 +122,18 @@ export default function PlayerDetailPage() {
       <section className={local.section} aria-labelledby="survivor-skills">
         <h2 className={styles.pageTitle} id="survivor-skills">{life ? 'Skills recorded in this life' : 'Latest recorded skills'}</h2>
         <div className={styles.card}>
-          {skills.length === 0 ? (
+          {skillGroups.length === 0 ? (
             <div className={styles.empty}>
               {life ? 'No skill snapshot recorded for this life.' : 'No skills recorded. Levels are logged when a player logs in.'}
             </div>
           ) : (
-            <div className={local.skills}>
-              {skills.map((s) => <SkillBar key={s.perk} skill={s} />)}
+            <div className={styles.stack}>
+              {skillGroups.map((group) => <section className={local.skillGroup} key={group.name}>
+                <h3 className={styles.sectionTitle}>{group.name}</h3>
+                <div className={local.skills}>
+                  {group.skills.map((skill) => <SkillBar key={skill.perk} name={skill.name} level={skill.level} />)}
+                </div>
+              </section>)}
             </div>
           )}
         </div>

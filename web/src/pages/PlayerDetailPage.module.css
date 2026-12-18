@@ -25,6 +25,17 @@
   overflow-wrap: anywhere;
 }
 
+.skillGroup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.skillGroup + .skillGroup {
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: 12px;
+}
+
 .skills {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
@@ -40,9 +51,7 @@
 }
 
 .skillName {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .meter {

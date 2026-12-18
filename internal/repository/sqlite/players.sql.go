@@ -1184,7 +1184,7 @@ func (q *Queries) ListSkillsForPlayer(ctx context.Context, playerID string) ([]L
 const listSkillsForPlayerInWorld = `-- name: ListSkillsForPlayerInWorld :many
 SELECT player_id, perk, level, updated_at
 FROM skill_levels
-WHERE world_id = ?1 AND player_id = ?2 AND level > 0
+WHERE world_id = ?1 AND player_id = ?2
 ORDER BY level DESC, perk ASC
 `
 

@@ -242,7 +242,7 @@ ORDER BY level DESC, perk ASC;
 -- name: ListSkillsForPlayerInWorld :many
 SELECT player_id, perk, level, updated_at
 FROM skill_levels
-WHERE world_id = sqlc.arg(requested_world_id) AND player_id = sqlc.arg(player_id) AND level > 0
+WHERE world_id = sqlc.arg(requested_world_id) AND player_id = sqlc.arg(player_id)
 ORDER BY level DESC, perk ASC;
 
 -- name: InsertSkillEvent :execrows
