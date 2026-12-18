@@ -98,10 +98,10 @@ export default function PlayerDetailPage() {
         </div>
       </div>
 
-      <section className={styles.card} aria-label="Survivor stats scope">
-        <label>
-          Stats for{' '}
-          <select value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value, offset: 0 })}>
+      <section className={`${styles.card} ${local.cardContent}`} aria-label="Survivor stats scope">
+        <label className={local.lifePicker}>
+          <span>Stats for</span>
+          <select className={styles.select} value={selectedLife} onChange={(event) => setSelection({ key: selectionKey, life: event.target.value, offset: 0 })}>
             <option value="">Account overview</option>
             <option value="current">{survivorName(player.display_name, player.character_name)} · current life</option>
             {deaths.map((death) => <option key={death.id} value={death.id}>
@@ -119,8 +119,8 @@ export default function PlayerDetailPage() {
         world={player.world_id} death={lifeDeath}
         onPage={(offset) => setSelection({ key: selectionKey, life: selectedLife, offset })} />}
 
-      <div>
-        <h2 className={styles.pageTitle}>{life ? 'Skills recorded in this life' : 'Latest recorded skills'}</h2>
+      <section className={local.section} aria-labelledby="survivor-skills">
+        <h2 className={styles.pageTitle} id="survivor-skills">{life ? 'Skills recorded in this life' : 'Latest recorded skills'}</h2>
         <div className={styles.card}>
           {skills.length === 0 ? (
             <div className={styles.empty}>
@@ -132,14 +132,14 @@ export default function PlayerDetailPage() {
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       <SurvivorObservations records={life?.telemetry} />
       <InjuryHistory records={life?.injuries} />
 
-      {killRecord && <section aria-labelledby="survivor-kills">
+      {killRecord && <section className={local.section} aria-labelledby="survivor-kills">
         <h2 id="survivor-kills" className={styles.pageTitle}>Zombie kills</h2>
-        <div className={styles.card}>
+        <div className={`${styles.card} ${local.cardContent}`}>
           <p>{killRecord.zombie_kills.toLocaleString()} account lifetime in this world</p>
           {data.likely_roadkills !== undefined && <p>{data.likely_roadkills.toLocaleString()} likely roadkills recorded for this account in this world</p>}
           <p>{killRecord.best_life_kills.toLocaleString()} best single life</p>
@@ -147,15 +147,15 @@ export default function PlayerDetailPage() {
         </div>
       </section>}
 
-      {learning && <section aria-labelledby="learning-and-media">
+      {learning && <section className={local.section} aria-labelledby="learning-and-media">
         <h2 id="learning-and-media" className={styles.pageTitle}>Learning &amp; Media</h2>
-        <div className={styles.card}>
+        <div className={`${styles.card} ${local.cardContent}`}>
           {learning.activity.pages_read !== undefined &&
             <p>{learning.activity.pages_read.toLocaleString()} pages read · {learning.activity.books_finished ?? 0} books finished</p>}
           {learning.activity.tv_exposure_game_seconds !== undefined && <p title="Estimated elapsed game time within the same room as a playing VHS">
             About {(learning.activity.tv_exposure_game_seconds / 60).toLocaleString(undefined, { maximumFractionDigits: 1 })} in-game minutes near a playing TV
           </p>}
-          {learning.books && <ul>
+          {learning.books && learning.books.length > 0 && <ul className={styles.insetList}>
             {learning.books.map((book) => <li key={book.type}>
               {book.title} · Last recorded progress {book.page.toLocaleString()} / {book.length.toLocaleString()} pages
             </li>)}
@@ -165,26 +165,26 @@ export default function PlayerDetailPage() {
 
       {life && !learning && <p className={styles.muted}>No reading or VHS activity was recorded for this life.</p>}
 
-      <div>
-        <h2 className={styles.pageTitle}>Deaths</h2>
+      <section className={local.section} aria-labelledby="survivor-deaths">
+        <h2 className={styles.pageTitle} id="survivor-deaths">Deaths</h2>
         <DataTable label="survivor deaths" rows={deaths} rowKey={(d) => d.id} empty="No deaths recorded." columns={[
           { ...deathDate, search: (d) => [formatTime(d.died_at), survivorName(player.display_name, d.character_name),
             d.obituary_title, d.obituary].join(' '),
-            cell: (d) => <>
+            cell: (d) => <div className={local.deathDetails}>
               <div><strong>{survivorName(player.display_name, d.character_name)}</strong></div>
               {formatTime(d.died_at)}
               {d.obituary_title && <p className={styles.proseTitle}>{d.obituary_title}</p>}
               {d.obituary && <p className={styles.prose}>{d.obituary}</p>}
-            </> },
+            </div> },
           deathCause, deathSurvived,
           { id: 'kills', label: 'Zombie kills', value: (d) => d.zombie_kills, className: styles.num,
             cell: (d) => d.zombie_kills?.toLocaleString() ?? '—' },
           deathLocation,
         ]} />
-      </div>
+      </section>
 
-      <div>
-        <h2 className={styles.pageTitle}>Sessions</h2>
+      <section className={local.section} aria-labelledby="survivor-sessions">
+        <h2 className={styles.pageTitle} id="survivor-sessions">Sessions</h2>
         <DataTable label="sessions" rows={sessions} rowKey={(s) => `${s.started_at}:${s.ended_at}`}
           empty="No sessions recorded." columns={[
             { id: 'started', label: 'Started', value: (s) => s.started_at, className: styles.muted,
@@ -196,7 +196,7 @@ export default function PlayerDetailPage() {
               cell: (s) => formatDuration(s.duration_ms), search: (s) => formatDuration(s.duration_ms) },
             { id: 'reason', label: 'End', value: (s) => s.end_reason || undefined, className: styles.muted },
           ]} />
-      </div>
+      </section>
     </div>
   )
 }

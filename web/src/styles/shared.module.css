@@ -318,6 +318,13 @@ h1.pageTitle {
   gap: 12px;
 }
 
+.insetList {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 1.35em;
+  overflow-wrap: anywhere;
+}
+
 .sectionTitle {
   font-size: 1.05rem;
   font-weight: 700;

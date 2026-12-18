@@ -1,12 +1,39 @@
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.cardContent {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.lifePicker {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 26rem);
+}
+
+.deathDetails {
+  width: max-content;
+  min-width: min(22ch, 65vw);
+  max-width: min(64ch, 65vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .skills {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 10px 24px;
 }
 
 .skill {
   display: grid;
-  grid-template-columns: 1fr 90px 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(24px, 90px) 24px;
   align-items: center;
   gap: 10px;
   font-size: 0.85rem;
