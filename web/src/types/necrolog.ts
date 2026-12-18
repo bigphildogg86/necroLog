@@ -134,7 +134,11 @@ export interface InjuryObservation {
   bleeding: number
 }
 
-export type LifeTimelineEntry = { at: Millis; x?: number; y?: number } & (
+export type ActivityRow = Omit<EventRow, 'payload'> & {
+  reading?: { title: string; first: number; last: number; end: Millis }
+}
+
+export type LifeTimelineEntry = { at: Millis; end?: Millis; x?: number; y?: number } & (
   | { kind: 'skill'; perk: string; level: number; previous_level: number | null }
   | { kind: 'kills'; total: number; previous_total: number | null }
   | { kind: 'reading'; title: string; pages: number; previous_pages: number; length: number }

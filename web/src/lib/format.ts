@@ -1,5 +1,9 @@
 import type { Millis } from '@/types/necrolog'
 
+export function formatPageRange(first: number, last: number): string {
+  return first === last ? `page ${first.toLocaleString()}` : `pages ${first.toLocaleString()} to ${last.toLocaleString()}`
+}
+
 /** Epoch millis to a locale date-time. Zero/undefined reads as "never". */
 export function formatTime(ms?: Millis): string {
   if (!ms) return 'never'

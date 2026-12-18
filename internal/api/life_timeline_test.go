@@ -70,10 +70,8 @@ func TestLifeTimelineCombinesRecordedEventsWithinLife(t *testing.T) {
 	}
 	assertEntries(page, []string{
 		`{"at":1700,"kind":"skill","perk":"Axe","level":3,"previous_level":2,"x":0,"y":420}`,
-		`{"at":1800,"kind":"kills","total":3,"previous_total":null}`,
-		`{"at":2100,"kind":"kills","total":5,"previous_total":3}`,
-		`{"at":2200,"kind":"reading","title":"A book","previous_pages":4,"pages":10,"length":14}`,
-		`{"at":2300,"kind":"reading","title":"A book","previous_pages":10,"pages":14,"length":14}`,
+		`{"at":1800,"end":2100,"kind":"kills","total":5,"previous_total":null}`,
+		`{"at":2200,"end":2300,"kind":"reading","title":"A book","previous_pages":4,"pages":14,"length":14}`,
 		`{"at":2400,"kind":"encounter","end":2450,"hits":2,"x":310,"y":420}`,
 		`{"at":2460,"kind":"encounter","end":2460,"hits":1,"x":400,"y":420}`,
 	})
@@ -92,17 +90,17 @@ func TestLifeTimelinePagesInChronologicalOrder(t *testing.T) {
 	db := harnessDB(t)
 	for i := int64(1); i <= lifeTimelineLimit+3; i++ {
 		_, err := db.Exec(`INSERT INTO events(world_id,ts,kind,actor,source,source_ref,payload)
-			VALUES ('default',?1,'player.zombie_kill_snapshot','sam','logs','timeline-page-'||?1,json_object('zombie_kills',?1))`, i)
+			VALUES ('default',?1*?2,'player.zombie_kill_snapshot','sam','logs','timeline-page-'||?1,json_object('zombie_kills',?1))`, i, activityRunGapMillis+1)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	h := NewDashboardHandler(db, "default")
-	newest, err := h.lifeTimeline(t.Context(), "default", "sam", 0, 9999, 0)
+	newest, err := h.lifeTimeline(t.Context(), "default", "sam", 0, currentLifeEnd, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	older, err := h.lifeTimeline(t.Context(), "default", "sam", 0, 9999, lifeTimelineLimit)
+	older, err := h.lifeTimeline(t.Context(), "default", "sam", 0, currentLifeEnd, lifeTimelineLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +114,7 @@ func TestLifeTimelinePagesInChronologicalOrder(t *testing.T) {
 		if err := json.Unmarshal(encoded, &item); err != nil {
 			t.Fatal(err)
 		}
-		if item.At != i+1 {
+		if item.At != (i+1)*(activityRunGapMillis+1) {
 			t.Fatalf("event %d has timestamp %d", i, item.At)
 		}
 	}

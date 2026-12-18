@@ -2,7 +2,7 @@ import { api } from './client'
 import { worldSearch } from '@/lib/worlds'
 import { tableParams, type TableQuery } from '@/lib/tableQuery'
 import type {
-  Basemap, Death, EventRow, IngestRun, Page, Player, PlayerDetail,
+  ActivityRow, Basemap, Death, IngestRun, Page, Player, PlayerDetail,
   MapLabel, MetricsRange, MetricsSnapshot, Movement, RecapPreview, ReportKind, SavedReport, ServerPing, ServerStatus, Stats, World, WorldTelemetry,
 } from '@/types/necrolog'
 
@@ -50,7 +50,7 @@ export const necrologApi = {
   deaths: (limit = 50, offset = 0, world?: string, death?: string, table?: TableQuery, signal?: AbortSignal) =>
     api.get<Page<Death>>(`/deaths${query(world, death ? { death } : { ...pageParams(limit, offset), ...tableParams(table) })}`, signal),
   activity: (limit = 50, offset = 0, kind?: string, world?: string, table?: TableQuery, signal?: AbortSignal) =>
-    api.get<Page<Omit<EventRow, 'payload'>>>(`/activity${query(world, {
+    api.get<Page<ActivityRow>>(`/activity${query(world, {
       ...pageParams(limit, offset), ...(kind ? { kind } : {}), ...tableParams(table),
     })}`, signal),
 

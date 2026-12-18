@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { formatTime } from '@/lib/format'
+import { formatPageRange, formatTime } from '@/lib/format'
 import { worldSearch } from '@/lib/worlds'
 import type { Death, LifeTimelineEntry, LifeTimelinePage } from '@/types/necrolog'
 import MapLocationLink from './MapLocationLink'
@@ -15,10 +15,10 @@ function eventSummary(entry: LifeTimelineEntry) {
         ? `Level ${entry.level} recorded` : `Level ${entry.previous_level} → ${entry.level}` }
     case 'kills':
       return { label: 'Zombie kills', details: entry.previous_total == null
-        ? `${count(entry.total, 'kill')} at the first tally`
-        : `+${count(entry.total - entry.previous_total, 'kill')} since the previous tally · ${entry.total.toLocaleString()} total` }
+        ? `${count(entry.total, 'kill')} ${entry.end === undefined ? 'at the first tally' : 'by the last tally'}`
+        : `+${count(entry.total - entry.previous_total, 'kill')} · ${entry.total.toLocaleString()} total` }
     case 'reading':
-      return { label: entry.title, details: `${entry.pages === entry.length ? 'Finished · ' : ''}${entry.previous_pages.toLocaleString()} → ${entry.pages.toLocaleString()} of ${count(entry.length, 'page')}` }
+      return { label: entry.title, details: `${entry.pages === entry.length ? 'Finished · ' : ''}Read ${formatPageRange(entry.previous_pages + 1, entry.pages)}` }
     case 'encounter':
       return { label: 'Zombie encounter', details: count(entry.hits, 'recorded hit') }
   }
@@ -43,13 +43,14 @@ export default function LifeTimeline({ page, death, world, onPage }: {
       {page.items.map((entry, index) => {
         const { label, details } = eventSummary(entry)
         return <li key={`${entry.at}:${entry.kind}:${index}`}>
-          <TimelineTime at={entry.at} />
+          <div><TimelineTime at={entry.at} />{entry.kind !== 'encounter' && entry.end !== undefined && entry.end > entry.at &&
+            <> – <TimelineTime at={entry.end} /></>}</div>
           <div><strong>{label}</strong> · {details}</div>
           {entry.kind === 'encounter' && entry.end > entry.at && <span className={shared.hint}>
             Last hit <TimelineTime at={entry.end} />
           </span>}
           <MapLocationLink point={entry} world={world} kind={entry.kind === 'encounter' ? 'encounter' : 'location'}
-            label="View on map" description={`View ${label} at ${formatTime(entry.at)} on map`} />
+            label="View on map" description={`View ${label} at ${formatTime(entry.kind === 'encounter' ? entry.at : entry.end ?? entry.at)} on map`} />
         </li>
       })}
       {ending && <li>

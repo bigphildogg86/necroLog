@@ -5,9 +5,9 @@ import { formatMapLocation } from '@/lib/mapLocation'
 import DataTable, { TablePagination, type TableColumn } from '@/components/DataTable'
 import { useTablePage } from '@/hooks/useTablePage'
 import { useWorldView } from '@/hooks/useWorldView'
-import { formatTime } from '@/lib/format'
+import { formatPageRange, formatTime } from '@/lib/format'
 import { survivorName } from '@/lib/survivorName'
-import type { EventRow } from '@/types/necrolog'
+import type { ActivityRow } from '@/types/necrolog'
 import styles from '@/styles/shared.module.css'
 
 const PAGE_SIZE = 50
@@ -19,6 +19,7 @@ const KINDS = [
   { value: 'player.died', label: 'Deaths' },
   { value: 'skill.snapshot', label: 'Skills' },
   { value: 'character.created', label: 'New characters' },
+  { value: 'player.book_pages', label: 'Reading' },
 ]
 
 const eventLabels: Record<string, string> = {
@@ -27,11 +28,15 @@ const eventLabels: Record<string, string> = {
   'player.died': 'Death',
   'skill.snapshot': 'Skill snapshot',
   'character.created': 'Character created',
+  'player.book_pages': 'Reading',
 }
 
-const columns: TableColumn<Omit<EventRow, 'payload'>>[] = [
-  { id: 'when', label: 'When', value: (e) => e.ts, className: styles.muted, cell: (e) => formatTime(e.ts) },
-  { id: 'kind', label: 'Kind', value: (e) => eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ') },
+const columns: TableColumn<ActivityRow>[] = [
+  { id: 'when', label: 'When', value: (e) => e.ts, className: styles.muted,
+    cell: (e) => e.reading && e.reading.end > e.ts ? `${formatTime(e.ts)} – ${formatTime(e.reading.end)}` : formatTime(e.ts) },
+  { id: 'kind', label: 'Kind', value: (e) => eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' '),
+    cell: (e) => e.reading ? `Read ${formatPageRange(e.reading.first, e.reading.last)} of ${e.reading.title}`
+      : eventLabels[e.kind] ?? e.kind.replace(/[._]/g, ' ') },
   { id: 'survivor', label: 'Survivor', value: (e) => e.actor ? survivorName(e.actor, e.character_name) : undefined },
   { id: 'location', label: 'Location', value: formatMapLocation, className: styles.muted,
     cell: (e) => <MapLocationLink point={e} kind={e.kind === 'player.died' ? 'death' : 'location'} /> },

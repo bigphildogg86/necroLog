@@ -11,6 +11,9 @@ import (
 
 const lifeTimelineLimit = 60
 
+// A pause longer than five minutes starts a new group of timeline actions.
+const activityRunGapMillis = 5 * 60 * 1000
+
 type lifeTimelinePage struct {
 	Items             []json.RawMessage `json:"items"`
 	Offset            int64             `json:"offset"`
@@ -44,7 +47,7 @@ func (h *DashboardHandler) lifeTimeline(ctx context.Context, world, player strin
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, lifeTimelineQuery, world, player, start, end, string(encoded), lifeTimelineLimit+1, offset)
+	rows, err := tx.QueryContext(ctx, lifeTimelineQuery, world, player, start, end, string(encoded), lifeTimelineLimit+1, offset, activityRunGapMillis)
 	if err != nil {
 		return nil, err
 	}
@@ -104,22 +107,38 @@ const lifeTimelineQuery = `
 			ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS previous
 		FROM reading WHERE book_type<>'' AND before_page>=0 AND page>before_page AND page<=length
 	), timeline AS (
-		SELECT ts,id,perk AS tie,0 AS rank,
+		SELECT ts,id,perk AS tie,0 AS rank,perk AS series,previous AS start_value,level AS end_value,
 			json_patch(json_object('kind','skill','at',ts,'perk',perk,'level',level,'previous_level',previous),point) AS item
 		FROM skill_levels WHERE kind='skill.level_changed' AND level>0 AND (previous IS NULL OR level>previous)
 		UNION ALL
-		SELECT ts,id,'',1,
+		SELECT ts,id,'',1,'kills',previous,kills,
 			json_patch(json_object('kind','kills','at',ts,'total',kills,'previous_total',previous),point)
 		FROM kill_progress WHERE kills>0 AND (previous IS NULL OR kills>previous)
 		UNION ALL
-		SELECT ts,id,'',2,
+		SELECT ts,id,'',2,book_type,MAX(before_page,COALESCE(previous,0)),page,
 			json_patch(json_object('kind','reading','at',ts,'title',COALESCE(NULLIF(title,''),book_type),
 				'pages',page,'previous_pages',MAX(before_page,COALESCE(previous,0)),'length',length),point)
 		FROM reading_progress WHERE page>MAX(before_page,COALESCE(previous,0))
 		UNION ALL
-		SELECT json_extract(value,'$.Start'),key,'',3,
+		SELECT json_extract(value,'$.Start'),key,'',3,NULL,NULL,NULL,
 			json_object('kind','encounter','at',json_extract(value,'$.Start'),'end',json_extract(value,'$.End'),
 				'hits',json_extract(value,'$.Hits'),'x',json_extract(value,'$.X'),'y',json_extract(value,'$.Y'))
 		FROM json_each(?5)
+	), boundaries AS (
+		SELECT *, CASE WHEN series IS NOT NULL
+			AND rank=LAG(rank) OVER chronological AND series=LAG(series) OVER chronological
+			AND start_value=LAG(end_value) OVER chronological
+			AND (rank<>2 OR json_extract(item,'$.length')=LAG(json_extract(item,'$.length')) OVER chronological)
+			AND ts-LAG(ts) OVER chronological<=?8 THEN 0 ELSE 1 END AS boundary
+		FROM timeline WINDOW chronological AS (ORDER BY ts,rank,id,tie)
+	), runs AS (
+		SELECT *, SUM(boundary) OVER (ORDER BY ts,rank,id,tie ROWS UNBOUNDED PRECEDING) AS run_id
+		FROM boundaries
+	), summaries AS (
+		SELECT *, FIRST_VALUE(ts) OVER run AS started, FIRST_VALUE(start_value) OVER run AS initial,
+			ROW_NUMBER() OVER (PARTITION BY run_id ORDER BY ts DESC,rank DESC,id DESC,tie DESC) AS newest
+		FROM runs WINDOW run AS (PARTITION BY run_id ORDER BY ts,rank,id,tie)
 	)
-	SELECT item FROM timeline ORDER BY ts DESC,rank DESC,id DESC,tie DESC LIMIT ?6 OFFSET ?7`
+	SELECT CASE WHEN boundary=1 THEN item ELSE json_set(item,'$.at',started,'$.end',ts,
+		CASE rank WHEN 0 THEN '$.previous_level' WHEN 1 THEN '$.previous_total' ELSE '$.previous_pages' END,initial) END
+	FROM summaries WHERE newest=1 ORDER BY started DESC,rank DESC,id DESC,tie DESC LIMIT ?6 OFFSET ?7`

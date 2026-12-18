@@ -72,6 +72,43 @@ func TestActivityPaginatesCanonicalDeaths(t *testing.T) {
 	}
 }
 
+func TestActivityGroupsReadingBeforeFilteringAndPaging(t *testing.T) {
+	db := harnessDB(t)
+	_, err := db.Exec(`
+		INSERT INTO players(world_id,id,display_name,first_seen_at,last_seen_at) VALUES
+			('default','sam','Sam',0,308000),('default','jo','Jo',0,308000);
+		INSERT INTO deaths(world_id,player_id,died_at) VALUES ('default','sam',5000);
+		INSERT INTO events(ts,kind,actor,source,source_ref,payload) VALUES
+			(1000,'player.book_pages','sam','logs','read-1','{"book_type":"Base.Carpentry","title":"Carpentry I","before":0,"page":20,"length":220}'),
+			(1500,'player.book_pages','jo','logs','read-2','{"book_type":"Base.Carpentry","title":"Carpentry I","before":0,"page":15,"length":220}'),
+			(2000,'player.book_pages','sam','logs','read-3','{"book_type":"Base.Carpentry","title":"Carpentry I","before":20,"page":40,"length":220}'),
+			(3000,'player.book_pages','sam','logs','read-4','{"book_type":"Base.Carpentry","title":"Carpentry I","before":40,"page":60,"length":220}'),
+			(4000,'player.book_pages','sam','logs','read-5','{"book_type":"Base.Carpentry","title":"Carpentry I","before":40,"page":60,"length":220}'),
+			(6000,'player.book_pages','sam','logs','read-6','{"book_type":"Base.Carpentry","title":"Carpentry I","before":60,"page":80,"length":220}'),
+			(7000,'player.book_pages','sam','logs','read-7','{"book_type":"Base.Carpentry","title":"Carpentry I","before":90,"page":100,"length":220}'),
+			(308000,'player.book_pages','sam','logs','read-8','{"book_type":"Base.Carpentry","title":"Carpentry I","before":100,"page":110,"length":220}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewDashboardHandler(db, "default")
+	rec := httptest.NewRecorder()
+	h.Activity(rec, httptest.NewRequest(http.MethodGet, "/activity?kind=player.book_pages&filter=Carpentry&sort=when&limit=1", nil))
+	var result struct {
+		Items []activityRow
+		Total int
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+		t.Fatalf("unexpected activity response: %d %s", rec.Code, rec.Body.String())
+	}
+	if result.Total != 5 || len(result.Items) != 1 {
+		t.Fatalf("expected five reading runs and one result on the first page: %s", rec.Body.String())
+	}
+	row := result.Items[0]
+	if row.Time != 1000 || row.Reading == nil || *row.Reading != (activityReading{"Carpentry I", 1, 60, 4000}) {
+		t.Fatalf("unexpected reading summary: %s", rec.Body.String())
+	}
+}
+
 func TestCharacterNameHonorsWorldAndLifeBoundaries(t *testing.T) {
 	db := harnessDB(t)
 	_, err := db.Exec(`
